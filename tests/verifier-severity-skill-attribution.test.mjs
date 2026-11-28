@@ -38,14 +38,6 @@ const ENV = {
 const llmFinding = (severity) =>
   `src/app.js:2: Finding: 入力をそのまま eval している Evidence: src/app.js の eval(input) が追加された Impact: 任意コードが実行される Fix: eval をやめて JSON.parse で読む Severity: ${severity} Confidence: high`;
 
-let originalFetch;
-beforeEach(() => {
-  originalFetch = globalThis.fetch;
-});
-afterEach(() => {
-  globalThis.fetch = originalFetch;
-});
-
 // The first call is the review; later calls (the Finding Critic) get `criticReply`.
 async function runWithLlm(t, reply, { env = {}, criticReply = 'NO_REPLY' } = {}) {
   let calls = 0;
@@ -75,6 +67,14 @@ async function runWithLlm(t, reply, { env = {}, criticReply = 'NO_REPLY' } = {})
 }
 
 describe('LLM findings are not capped by the first selected skill severity', () => {
+  let originalFetch;
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+  });
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
   it('a blocker and a warning reach issues and escalate the gate', async (t) => {
     const { exit, output } = await runWithLlm(
       t,
