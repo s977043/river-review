@@ -32,6 +32,8 @@ import {
   auditQaEvidence,
   qaEvidenceSkillInput,
 } from '../../lib/qa-evidence.mjs';
+import { serializeQaArtifact } from '../../lib/qa-completion.mjs';
+import { prepareQaCompletionEntry, reportQaCompletion } from './run-qa-completion.mjs';
 import { SkillLoaderError, resolveSkillSet } from '../../../runners/core/skill-loader.mjs';
 import CostEstimator from '../../core/cost-estimator.mjs';
 import { resolveDepthToReviewMode } from '../../lib/review-plan-generator.mjs';
@@ -368,7 +370,7 @@ export function qaEvidenceRedactor(security) {
  *
  * The content is written whole to a temporary `wx` file and hard-linked to the output path, so
  * the path appears only complete and an existing path is never overwritten. The descriptor is
- * kept open, so `writeQaSkillFindings` can check that the path still names this file.
+ * kept open, so `replaceQaAuditFile` can check that the path still names this file.
  *
  * @returns {Promise<{ audit: object, file: { fd: number, redact: Function } } | null>} null when
  *   the result could not be written
@@ -394,9 +396,10 @@ async function writeQaEvidenceAudit(parsed, evidence, targetPath, outputPath) {
         : {}),
     },
   });
+  const stored = serializeQaArtifact(result);
   let fd;
   try {
-    const temp = writeTempFile(outputPath, JSON.stringify(result, null, 2) + '\n');
+    const temp = writeTempFile(outputPath, stored.content);
     try {
       // link, unlike rename, fails on an existing path, so the output is still never overwritten.
       linkSync(temp.path, outputPath);
@@ -414,7 +417,10 @@ async function writeQaEvidenceAudit(parsed, evidence, targetPath, outputPath) {
   console.error(
     `QA evidence audit (${result.accepted ? 'accepted' : 'rejected'}) written: ${parsed.qaAuditOutput}`
   );
-  return { audit: result, file: { fd, path: outputPath, redact } };
+  return {
+    audit: result,
+    file: { fd, path: outputPath, redact, sha256: stored.sha256 },
+  };
 }
 
 function unlinkQuietly(file) {
@@ -506,21 +512,18 @@ function qaSkillReadCompleted(result) {
 }
 
 /**
- * Replace the audit file with one that adds `skillFindings`. Called only when the review passed
- * the evidence to a skill and every LLM call completed, so an absent `skillFindings` means no
- * skill finished reading the evidence.
+ * Replace the audit file with `content` (the `serializeQaArtifact` form of the new audit).
  *
- * The new content is written whole to a temporary file and renamed over the audit file, so the
- * audit written before the review stays until the replacement is complete. The rename happens
- * only while the path still names the file `writeQaEvidenceAudit` created (same device and
- * inode as the descriptor it kept), so a path swapped in the meantime is refused, not replaced.
+ * The content is written whole to a temporary file and renamed over the audit file, so the
+ * audit written before stays until the replacement is complete. The rename happens only while the
+ * path still names the file `writeQaEvidenceAudit` created (same device and inode as the
+ * descriptor it kept), so a path swapped in the meantime is refused, not replaced.
  *
  * @returns {boolean} false when the file could not be replaced
  */
-function writeQaSkillFindings(parsed, file, audit, findings) {
-  const content = { ...audit, skillFindings: qaSkillFindingsForAudit(findings, file.redact) };
+export function replaceQaAuditFile(file, { content, sha256 }) {
   try {
-    const temp = writeTempFile(file.path, JSON.stringify(content, null, 2) + '\n');
+    const temp = writeTempFile(file.path, content);
     try {
       const current = lstatSync(file.path, { bigint: true, throwIfNoEntry: false });
       const own = fstatSync(file.fd, { bigint: true });
@@ -535,14 +538,37 @@ function writeQaSkillFindings(parsed, file, audit, findings) {
     }
     closeSync(file.fd);
     file.fd = temp.fd;
+    file.sha256 = sha256;
   } catch (error) {
     console.error(`Error: cannot write --qa-audit-output: ${error.message}`);
     return false;
   }
+  return true;
+}
+
+/**
+ * Replace the audit file with one that adds `skillFindings`. Called only when the review passed
+ * the evidence to a skill and every LLM call completed, so an absent `skillFindings` means no
+ * skill finished reading the evidence.
+ *
+ * @returns {object | null} the audit as the file now holds it, null when it could not be replaced
+ */
+function writeQaSkillFindings(parsed, file, audit, findings) {
+  const content = { ...audit, skillFindings: qaSkillFindingsForAudit(findings, file.redact) };
+  if (!replaceQaAuditFile(file, serializeQaArtifact(content))) return null;
   console.error(
     `QA evidence skill findings (${content.skillFindings.length}) written: ${parsed.qaAuditOutput}`
   );
-  return true;
+  return content;
+}
+
+/**
+ * The writer `prepareQaCompletionCapability` stores the final audit with. The file already holds
+ * the final audit unless a later field was added without being written, so an equal sha256 is
+ * confirmed without a write, and only a different one replaces the file.
+ */
+export function qaFinalAuditWriter(file) {
+  return (stored) => stored.sha256 === file.sha256 || replaceQaAuditFile(file, stored);
 }
 
 /**
@@ -553,10 +579,24 @@ function writeQaSkillFindings(parsed, file, audit, findings) {
  * @returns {Promise<number>} process exit code.
  */
 export async function runRunCommand(parsed, targetPath) {
-  // The QA audit file's descriptor stays open from the audit to the review's QA findings.
-  const qa = { file: null };
+  // The QA audit file's descriptor stays open from the audit to the QA completion, so every
+  // replacement can check that the path still names it. `completion` is set only by a run with
+  // a QA entry that reached one of its normal ends, and runs after the exit code is decided.
+  const qa = { file: null, audit: null, completion: null };
   try {
-    return await runRunCommandWithQa(parsed, targetPath, qa);
+    const code = await runRunCommandWithQa(parsed, targetPath, qa);
+    if (qa.completion !== null && qa.completion.ready) {
+      await reportQaCompletion({
+        parsed,
+        document: qa.completion.document,
+        outputPath: qa.completion.outputPath,
+        finalAudit: qa.audit,
+        write: qaFinalAuditWriter(qa.file),
+        changedFiles: qa.completion.changedFiles,
+        reviewed: qa.completion.reviewed,
+      });
+    }
+    return code;
   } finally {
     if (qa.file !== null) closeSync(qa.file.fd);
   }
@@ -592,6 +632,11 @@ async function runRunCommandWithQa(parsed, targetPath, qa) {
       console.error(`Error: --qa-audit-output is refused: ${error.message}`);
       return 1;
     }
+    if (parsed.entry !== null) {
+      const entry = prepareQaCompletionEntry(parsed, qaAuditOutputPath);
+      if (entry === null) return 1;
+      qa.completion = { ...entry, ready: false, changedFiles: [], reviewed: false };
+    }
   }
   // Resolve --skill-set to its skill ids up front so an unknown name fails
   // fast with a clear message before any review work begins.
@@ -613,14 +658,19 @@ async function runRunCommandWithQa(parsed, targetPath, qa) {
   // Before planLocalReview (and so before its early returns), so the audit is written even when
   // there is nothing to review.
   let qaSkillInput = null;
-  let qaAudit = null;
   if (qaEvidence !== null) {
     const written = await writeQaEvidenceAudit(parsed, qaEvidence, targetPath, qaAuditOutputPath);
     if (written === null) return 1;
     qa.file = written.file;
-    qaAudit = written.audit;
-    qaSkillInput = qaEvidenceSkillInput(qaAudit);
+    qa.audit = written.audit;
+    qaSkillInput = qaEvidenceSkillInput(qa.audit);
   }
+  const completionReady = (reviewedFiles) => {
+    if (qa.completion === null) return;
+    qa.completion.ready = true;
+    qa.completion.changedFiles = reviewedFiles;
+    qa.completion.reviewed = reviewedFiles.length > 0;
+  };
 
   const context = await planLocalReview({
     cwd: targetPath,
@@ -673,6 +723,7 @@ Dependencies: ${
       : '(not specified)';
     console.log(`Review skipped: PR labels matched exclude patterns (${labels}).`);
     warnBaselineNotCompared(parsed, 'the review was skipped by PR labels');
+    completionReady([]);
     return 0;
   }
 
@@ -685,6 +736,7 @@ Dependencies: ${
       parsed,
       `there are no changes to review against ${context.defaultBranch}`
     );
+    completionReady([]);
     return 0;
   }
 
@@ -746,8 +798,10 @@ Dependencies: ${
       console.error(
         'QA evidence skill findings not written: the LLM review did not complete for every reviewer'
       );
-    } else if (!writeQaSkillFindings(parsed, qa.file, qaAudit, result.qaEvidenceFindings)) {
-      return 1;
+    } else {
+      const replaced = writeQaSkillFindings(parsed, qa.file, qa.audit, result.qaEvidenceFindings);
+      if (replaced === null) return 1;
+      qa.audit = replaced;
     }
   }
 
@@ -786,6 +840,7 @@ Dependencies: ${
   }
 
   await renderRunResult(result, parsed);
+  completionReady(context.changedFiles ?? []);
 
   // #1066 self-review: honor --fail-on / --warn-on / --advisory-only on
   // `river run` too. Previously these were parsed but silently ignored on
