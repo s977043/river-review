@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, describe, test } from 'node:test';
+import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { executeFlow } from '../src/lib/flow-runner.mjs';
@@ -34,10 +34,11 @@ const TASK_FLOW = readFlow('task-completion-review.flow.json');
 const FINAL_FLOW = readFlow('final-review.flow.json');
 
 const validateAssessment = compileCompletionAssessmentValidator();
-const workDir = mkdtempSync(join(tmpdir(), 'qa-flow-wiring-'));
-after(() => rmSync(workDir, { recursive: true, force: true }));
-let fileCount = 0;
-const nextPath = () => join(workDir, `audit-${(fileCount += 1)}.json`);
+function auditPath(t) {
+  const workDir = mkdtempSync(join(tmpdir(), 'qa-flow-wiring-'));
+  t.after(() => rmSync(workDir, { recursive: true, force: true }));
+  return join(workDir, 'audit.json');
+}
 
 function productionAudit(evidence = JSON.stringify(BASE.evidence)) {
   return auditQaEvidence({
@@ -130,9 +131,9 @@ const pinnedSha256 = (assessment) =>
     .note.match(/\(sha256 ([0-9a-f]{64})\)$/)?.[1];
 
 describe('the hash covers the final audit', () => {
-  test('the stored bytes, with skillFindings, are what the assessment pins', async () => {
+  test('the stored bytes, with skillFindings, are what the assessment pins', async (t) => {
     const audit = await finalAudit();
-    const path = nextPath();
+    const path = auditPath(t);
     const { write } = fileWriter();
     const prepared = await prepareQaCompletionCapability({
       finalAudit: audit,
@@ -154,10 +155,10 @@ describe('the hash covers the final audit', () => {
     assert.ok(step.result.assessment.evidence.some((entry) => entry.note?.includes(path)));
   });
 
-  test('the writer is called once, with the content and hash of the final audit', async () => {
+  test('the writer is called once, with the content and hash of the final audit', async (t) => {
     const audit = await finalAudit();
     const { write, calls } = fileWriter();
-    const path = nextPath();
+    const path = auditPath(t);
     await prepareQaCompletionCapability({
       finalAudit: audit,
       path,
@@ -172,8 +173,8 @@ describe('the hash covers the final audit', () => {
   });
 });
 
-test('the capability comes only after a slow writer finished storing', async () => {
-  const path = nextPath();
+test('the capability comes only after a slow writer finished storing', async (t) => {
+  const path = auditPath(t);
   const prepared = await prepareQaCompletionCapability({
     finalAudit: await finalAudit(),
     path,
@@ -209,10 +210,10 @@ describe('no capability without a confirmed store', () => {
     'the writer confirms nothing': { write: () => undefined, reason: 'write-refused' },
   };
   for (const [name, { write, reason }] of Object.entries(cases)) {
-    test(name, async () => {
+    test(name, async (t) => {
       const prepared = await prepareQaCompletionCapability({
         finalAudit: await finalAudit(),
-        path: nextPath(),
+        path: auditPath(t),
         purpose: 'task-completion',
         judge: taskJudge(),
         write,
@@ -225,11 +226,11 @@ describe('no capability without a confirmed store', () => {
 });
 
 describe('no capability without the judge parts', () => {
-  test('task scope without tasks', async () => {
+  test('task scope without tasks', async (t) => {
     const judge = taskJudge();
     delete judge.tasks;
     const { write, calls } = fileWriter();
-    const path = nextPath();
+    const path = auditPath(t);
     const prepared = await prepareQaCompletionCapability({
       finalAudit: await finalAudit(),
       path,
@@ -245,10 +246,10 @@ describe('no capability without the judge parts', () => {
     assert.equal(prepared.qaArtifact.sha256, calls[0].sha256);
   });
 
-  test('final scope without validation and requirements', async () => {
+  test('final scope without validation and requirements', async (t) => {
     const prepared = await prepareQaCompletionCapability({
       finalAudit: await finalAudit(),
-      path: nextPath(),
+      path: auditPath(t),
       purpose: 'final-convergence',
       judge: taskJudge(),
       write: fileWriter().write,
@@ -271,12 +272,12 @@ describe('the assessment conforms and is never COMPLETE', () => {
     'no QA evidence': { make: () => null },
   };
   for (const [name, { make, judge }] of Object.entries(audits)) {
-    test(name, async () => {
+    test(name, async (t) => {
       const audit = await make();
       const { write, calls } = fileWriter();
       const prepared = await prepareQaCompletionCapability({
         finalAudit: audit,
-        path: nextPath(),
+        path: auditPath(t),
         purpose: 'task-completion',
         judge: taskJudge(judge),
         write,
@@ -302,7 +303,7 @@ describe('the scope comes from the Flow purpose, as the capability resolves it',
 
   for (const document of [TASK_FLOW, FINAL_FLOW]) {
     const { purpose } = document.intent;
-    test(`${purpose}: the prepared capability assesses the scope createQaCompletionCapability uses`, async () => {
+    test(`${purpose}: the prepared capability assesses the scope createQaCompletionCapability uses`, async (t) => {
       const audit = await projectedAudit();
       const reference = await runFlow(
         document,
@@ -319,7 +320,7 @@ describe('the scope comes from the Flow purpose, as the capability resolves it',
 
       const prepared = await prepareQaCompletionCapability({
         finalAudit: audit,
-        path: nextPath(),
+        path: auditPath(t),
         purpose,
         judge: bothScopesJudge(),
         write: fileWriter().write,
@@ -332,14 +333,14 @@ describe('the scope comes from the Flow purpose, as the capability resolves it',
     });
   }
 
-  test('the dry run checks the scope of the purpose it was given', async () => {
+  test('the dry run checks the scope of the purpose it was given', async (t) => {
     const judge = taskJudge({
       requirements: { total: 1, satisfied: 1, violated: 0, unverified: 0 },
     });
     const prepare = (purpose) =>
       prepareQaCompletionCapability({
         finalAudit: null,
-        path: nextPath(),
+        path: auditPath(t),
         purpose,
         judge: {
           ...judge,
@@ -357,10 +358,10 @@ describe('the scope comes from the Flow purpose, as the capability resolves it',
     ['final-convergence', TASK_FLOW],
   ];
   for (const [purpose, document] of mismatches) {
-    test(`a capability prepared for ${purpose} refuses a ${document.intent.purpose} Flow`, async () => {
+    test(`a capability prepared for ${purpose} refuses a ${document.intent.purpose} Flow`, async (t) => {
       const prepared = await prepareQaCompletionCapability({
         finalAudit: await projectedAudit(),
-        path: nextPath(),
+        path: auditPath(t),
         purpose,
         judge: bothScopesJudge(),
         write: fileWriter().write,
@@ -374,12 +375,12 @@ describe('the scope comes from the Flow purpose, as the capability resolves it',
   }
 
   for (const purpose of [undefined, 'task', 'final', 'toString', 'plan-review']) {
-    test(`purpose ${String(purpose)} throws before anything is written`, async () => {
+    test(`purpose ${String(purpose)} throws before anything is written`, async (t) => {
       const { write, calls } = fileWriter();
       await assert.rejects(
         prepareQaCompletionCapability({
           finalAudit: await finalAudit(),
-          path: nextPath(),
+          path: auditPath(t),
           purpose,
           judge: taskJudge(),
           write,
@@ -395,14 +396,14 @@ describe('the scope comes from the Flow purpose, as the capability resolves it',
 });
 
 describe('a failure outside the judge parts is not judge-invalid', () => {
-  test('an audit whose projection disagrees with its criteria throws before it is stored', async () => {
+  test('an audit whose projection disagrees with its criteria throws before it is stored', async (t) => {
     const audit = await projectedAudit();
     audit.projection.total += 1;
     const { write, calls } = fileWriter();
     await assert.rejects(
       prepareQaCompletionCapability({
         finalAudit: audit,
-        path: nextPath(),
+        path: auditPath(t),
         purpose: 'task-completion',
         judge: bothScopesJudge(),
         write,
@@ -412,10 +413,10 @@ describe('a failure outside the judge parts is not judge-invalid', () => {
     assert.equal(calls.length, 0);
   });
 
-  test('a judge that cannot be copied is judge-invalid', async () => {
+  test('a judge that cannot be copied is judge-invalid', async (t) => {
     const prepared = await prepareQaCompletionCapability({
       finalAudit: await finalAudit(),
-      path: nextPath(),
+      path: auditPath(t),
       purpose: 'task-completion',
       judge: { ...taskJudge(), tasks: () => ({ total: 1 }) },
       write: fileWriter().write,
@@ -426,11 +427,11 @@ describe('a failure outside the judge parts is not judge-invalid', () => {
 });
 
 describe('the capability uses the judge as it was checked', () => {
-  test('changing the judge after prepare does not reach the capability', async () => {
+  test('changing the judge after prepare does not reach the capability', async (t) => {
     const judge = taskJudge();
     const prepared = await prepareQaCompletionCapability({
       finalAudit: await finalAudit(),
-      path: nextPath(),
+      path: auditPath(t),
       purpose: 'task-completion',
       judge,
       write: fileWriter().write,
@@ -453,10 +454,10 @@ describe('the capability uses the judge as it was checked', () => {
     );
   });
 
-  test('the checked judge cannot be changed through an assessment', async () => {
+  test('the checked judge cannot be changed through an assessment', async (t) => {
     const prepared = await prepareQaCompletionCapability({
       finalAudit: await finalAudit(),
-      path: nextPath(),
+      path: auditPath(t),
       purpose: 'task-completion',
       judge: taskJudge(),
       write: fileWriter().write,
