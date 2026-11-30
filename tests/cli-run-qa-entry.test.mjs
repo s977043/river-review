@@ -432,3 +432,19 @@ describe('the final audit writer (rename with an inode check)', () => {
     assert.equal(file.sha256, before);
   });
 });
+
+// ncc rewrites the schema's `new URL(…, import.meta.url)` into a bundled asset, so the committed
+// Action dist must hold the same schema the source reads (plan risk: the lazy read in the bundle).
+describe('the Action dist carries the completion-assessment schema', () => {
+  test('as an asset equal to schemas/completion-assessment.schema.json, read by the bundle', () => {
+    const dist = new URL('../runners/github-action/dist/', import.meta.url);
+    assert.equal(
+      readFileSync(new URL('completion-assessment.schema.json', dist), 'utf8'),
+      readFileSync(new URL('../schemas/completion-assessment.schema.json', import.meta.url), 'utf8')
+    );
+    assert.match(
+      readFileSync(new URL('index.mjs', dist), 'utf8'),
+      /__nccwpck_require__\.ab \+ "completion-assessment\.schema\.json"/
+    );
+  });
+});

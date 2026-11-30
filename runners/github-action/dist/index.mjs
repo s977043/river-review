@@ -38377,9 +38377,10 @@ function formatUnmatchedFeedbackFingerprintWarning({ fingerprint, likelyAlgo }) 
 /* harmony export */   FlowLoaderError: () => (/* binding */ FlowLoaderError),
 /* harmony export */   d2: () => (/* binding */ listFlowEntryNames),
 /* harmony export */   resolveFlowEntry: () => (/* binding */ resolveFlowEntry),
-/* harmony export */   sp: () => (/* binding */ requiredInputNames)
+/* harmony export */   sp: () => (/* binding */ requiredInputNames),
+/* harmony export */   uV: () => (/* binding */ loadFlowRegistry)
 /* harmony export */ });
-/* unused harmony exports FLOWS_DIR_ENV, ENTRY_MAP_FILENAME, FLOW_SCHEMA_FILENAMES, DEFAULT_FLOWS_DIR, SCHEMAS_DIR, resolveFlowsDir, loadFlowRegistry */
+/* unused harmony exports FLOWS_DIR_ENV, ENTRY_MAP_FILENAME, FLOW_SCHEMA_FILENAMES, DEFAULT_FLOWS_DIR, SCHEMAS_DIR, resolveFlowsDir */
 /* harmony import */ var node_fs__WEBPACK_IMPORTED_MODULE_0__ = __nccwpck_require__(3024);
 /* harmony import */ var node_path__WEBPACK_IMPORTED_MODULE_1__ = __nccwpck_require__(6760);
 /* harmony import */ var node_process__WEBPACK_IMPORTED_MODULE_2__ = __nccwpck_require__(1708);
@@ -38736,6 +38737,482 @@ function resolveFlowEntry(entryName, options) {
     document,
     intent,
   };
+}
+
+
+/***/ }),
+
+/***/ 5550:
+/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
+
+/* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
+/* harmony export */   executeFlow: () => (/* binding */ executeFlow)
+/* harmony export */ });
+/* unused harmony exports STEP_OUTCOMES, FLOW_RUN_MODES, ON_UNSATISFIED_OUTCOMES, REVIEWER_CAPABILITY_KEY, RESERVED_PRIMITIVES, STOP_REASON_MISSING_INPUT, STOP_REASON_NOT_EXECUTED, FlowRunnerError */
+/* harmony import */ var _gate_decision_mjs__WEBPACK_IMPORTED_MODULE_0__ = __nccwpck_require__(2773);
+/* harmony import */ var _flow_loader_mjs__WEBPACK_IMPORTED_MODULE_1__ = __nccwpck_require__(4357);
+/* harmony import */ var _promotion_candidates_mjs__WEBPACK_IMPORTED_MODULE_2__ = __nccwpck_require__(3077);
+// Flow runner skeleton (Epic #2011 AC7, P1 of 5).
+//
+// Walks the `steps[]` of one Flow document in index order and records, for
+// every step, what a conforming runtime does with it. P1 is the skeleton:
+// it decides the order, the `when` gating and the stop / skip / degrade
+// bookkeeping, and it dispatches to a capability only when the caller has
+// injected one. Nothing here reviews, selects, verifies or gates.
+//
+// Boundaries (ADR-009 D3, RA-1..RA-4):
+//   - this module never reads the Flow assets from disk. The document arrives
+//     already loaded and validated as `resolveFlowEntry().document`
+//     (src/lib/flow-loader.mjs); the observe-mode scan in
+//     tests/flow-definitions.test.mjs keeps flow-loader the ONLY reader;
+//   - this module holds no judgment vocabulary. No severity, no gate, no
+//     threshold, no decision. `derive-gate` and `human-escalation` are
+//     reserved primitives that P1 records as `not-implemented` even when a
+//     capability is injected under their name, so a Flow cannot reach a gate
+//     or a human through this module yet. Human authority is unchanged
+//     (`canApproveMerge: false` in agents/contracts/*.agent.json, pinned by
+//     tests/flow-runner.test.mjs);
+//   - the only reason codes it emits are imported from the existing gate
+//     vocabulary (`GATE_REASON_CODES`, src/lib/gate-decision.mjs). There is no
+//     second reason-code system.
+//
+// Contract:
+//   executeFlow({ document, capabilities = {}, inputs = {}, judgment = {},
+//                 inputSources?, unboundInputNames?, mode = 'observe' })
+//     -> { steps: StepOutcome[], stopped: boolean, stopReason?: GateReasonCode,
+//          missingInputs: string[], mode }
+//
+//   StepOutcome = { index, id, kind: 'primitive' | 'reviewer', parallel,
+//                   parallelRun: number | null, outcome, reason?, result? }
+//   outcome is one of STEP_OUTCOMES (closed set):
+//     executed         an injected capability ran for this step
+//     skipped          the step was not run and `onUnsatisfied: "skip"`
+//     degraded         the step ran in reduced form (or could not run) and
+//                      `onUnsatisfied: "degrade"`
+//     stopped          the step could not run and `onUnsatisfied` is absent
+//                      or "stop"; the walk ends here
+//     not-implemented  observe mode only: no capability injected for the
+//                      step, or a reserved primitive; recorded, walk continues
+//
+//   Three events make a step "unsatisfied" (schema `$defs/onUnsatisfied`):
+//   its `when` clause does not hold, its capability is not injected, or the
+//   capability throws. All three are handled by the step's `onUnsatisfied`
+//   (absent means `stop`, the safe side) — except that in observe mode a
+//   missing capability is `not-implemented` instead: observe mode exists to
+//   record what WOULD run for every step, so it must not stop on the very
+//   thing it is observing. Transition table (event x onUnsatisfied):
+//
+//     event                | stop     | skip     | degrade
+//     ---------------------+----------+----------+------------------------------
+//     when unsatisfied     | stopped  | skipped  | degraded (capability called
+//                          |          |          |   with `degraded: true`)
+//     capability missing   | stopped* | skipped* | degraded*
+//     capability throws    | stopped  | skipped  | degraded (not re-called)
+//       * execute mode; observe mode records `not-implemented` and continues.
+//
+//   Stop reasons: `DETERMINISTIC_UNRUNNABLE` for a missing input (required
+//   input before the first step, or a `when` that must stop);
+//   `NOT_EXECUTED` for a capability that is missing or threw.
+//
+//   A required input (`document.inputs[].required === true`) missing from
+//   `inputs` stops the Flow before the first step (`stopped: true`,
+//   `missingInputs` lists them). Execute mode returns `steps: []`; observe
+//   mode still enumerates EVERY step in Flow order, each `stopped` with
+//   reason `required input missing: <names>`, so `steps.length` always
+//   equals `document.steps.length` in observe mode.
+//
+//   Capabilities are addressed by the primitive name for `use` steps and by
+//   the key `reviewer` for `reviewer` steps (keys and input names are NFC
+//   normalised before lookup, own properties only). A capability is a
+//   function `(context) => unknown | Promise<unknown>` receiving
+//   `{ step, index, inputs, document, degraded, reason }`; `degraded` is true
+//   only when the step is dispatched in reduced form (`when` unsatisfied +
+//   `onUnsatisfied: "degrade"`), with `reason` saying why. The return value
+//   is stored verbatim as `result`.
+//
+//   `judgment` is the connection point through which a gate is derived (P4).
+//   `derive-gate` dispatches only when `judgment.deriveGate` is injected —
+//   never through `capabilities`, so a caller cannot smuggle a gate in as an
+//   ordinary capability. Without the injection it stays `not-implemented`,
+//   and `human-escalation` is always record-only whatever is injected.
+//
+//   **This module builds no argument for the gate.** `deriveGate` is called
+//   with the same `context` every other step receives, and the injector is
+//   expected to close over whatever the decision needs. The reason is that
+//   `deriveGateDecision` (`src/lib/gate-decision.mjs`) takes 18 named inputs
+//   that live outside the Flow vocabulary — artifact findings, risk-map
+//   digests, `strictBlock`, `deterministicUnrunnable`. Both existing callers
+//   already assemble those themselves before calling it
+//   (`src/lib/review-plan.mjs`, `src/lib/run-gate.mjs`); notably each counts
+//   `blockingFindings` from its own artifact. Having the runner assemble them
+//   instead would drag severity vocabulary into a module that deliberately
+//   holds none, and would route this run's own results back into the
+//   judgment (RA-1).
+//
+//   Steps marked `parallel: true` form contiguous runs (schema `steps`
+//   description). P1 does not run them concurrently; it walks them in index
+//   order (each capability awaited before the next) and tags each member
+//   with its `parallelRun` ordinal, so the outcome array is always in `steps`
+//   order and two calls with the same input are deepEqual.
+
+
+
+
+
+/** Closed outcome vocabulary of one step record. */
+const STEP_OUTCOMES = Object.freeze([
+  'executed',
+  'skipped',
+  'degraded',
+  'stopped',
+  'not-implemented',
+]);
+
+/** Run modes. `observe` records; `execute` enforces `onUnsatisfied` fully. */
+const FLOW_RUN_MODES = Object.freeze(['observe', 'execute']);
+
+/** Schema `onUnsatisfied` value -> step outcome. Absent key means `stop`. */
+const ON_UNSATISFIED_OUTCOMES = Object.freeze({
+  stop: 'stopped',
+  skip: 'skipped',
+  degrade: 'degraded',
+});
+
+/** Capability key under which every `reviewer:` step is dispatched. */
+const REVIEWER_CAPABILITY_KEY = 'reviewer';
+
+/**
+ * Primitives P1 never dispatches, whatever the caller injects. Both are the
+ * points where a Flow would touch judgment (a gate) or a human; wiring them is
+ * a later phase (`judgment.deriveGate`, P4) with its own review, not a
+ * capability key.
+ */
+const RESERVED_PRIMITIVES = Object.freeze(['derive-gate', 'human-escalation']);
+
+/**
+ * Pick one reason code out of the gate vocabulary. Throws at module load if
+ * the name is not in `GATE_REASON_CODES`, so this module can never carry a
+ * reason the gate does not know.
+ */
+function gateReasonCode(name) {
+  if (!_gate_decision_mjs__WEBPACK_IMPORTED_MODULE_0__/* .GATE_REASON_CODES */ .QS.includes(name)) {
+    throw new Error(`flow-runner: "${name}" is not a GATE_REASON_CODES value`);
+  }
+  return name;
+}
+
+/** Stop reason for a missing required input or a `when` that must stop. */
+const STOP_REASON_MISSING_INPUT = gateReasonCode('DETERMINISTIC_UNRUNNABLE');
+
+/** Stop reason for a capability that is not injected or that threw (execute mode). */
+const STOP_REASON_NOT_EXECUTED = gateReasonCode('NOT_EXECUTED');
+
+class FlowRunnerError extends Error {
+  constructor(message, options) {
+    super(message, options);
+    this.name = 'FlowRunnerError';
+  }
+}
+
+const isPlainObject = (value) =>
+  value != null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * Own enumerable entries of `object`, keyed by the NFC-normalised key.
+ * Prototype properties (`constructor`, ...) never appear, so a Flow naming
+ * one cannot reach them.
+ */
+function normalisedEntries(object) {
+  const map = new Map();
+  for (const key of Object.keys(object)) {
+    const name = (0,_promotion_candidates_mjs__WEBPACK_IMPORTED_MODULE_2__/* .nonEmptyNfcString */ .bS)(key);
+    if (name != null) map.set(name, object[key]);
+  }
+  return map;
+}
+
+/** An input counts as present when the key exists and the value is not nullish. */
+const isInputPresent = (inputs, name) => inputs.has(name) && inputs.get(name) != null;
+
+/** `{ id, kind }` of a step, from its single `use` / `reviewer` key. */
+function describeStep(step, index) {
+  if (!isPlainObject(step)) {
+    throw new FlowRunnerError(`step[${index}] is not an object.`);
+  }
+  const use = (0,_promotion_candidates_mjs__WEBPACK_IMPORTED_MODULE_2__/* .nonEmptyNfcString */ .bS)(step.use);
+  const reviewer = (0,_promotion_candidates_mjs__WEBPACK_IMPORTED_MODULE_2__/* .nonEmptyNfcString */ .bS)(step.reviewer);
+  if (use != null && reviewer == null) return { id: use, kind: 'primitive' };
+  if (reviewer != null && use == null) return { id: reviewer, kind: 'reviewer' };
+  throw new FlowRunnerError(`step[${index}] must carry exactly one of "use" or "reviewer".`);
+}
+
+/**
+ * Evaluate a step's `when` clause against the inputs. Returns `null` when the
+ * step has no clause or the clause holds, else the reason it does not. A
+ * clause naming an input the document does not declare is a Flow author
+ * error and throws.
+ */
+function unsatisfiedWhen(step, inputs, declaredInputs, index) {
+  const when = step.when;
+  if (when == null) return null;
+  const name = (0,_promotion_candidates_mjs__WEBPACK_IMPORTED_MODULE_2__/* .nonEmptyNfcString */ .bS)(when?.input);
+  const state = when?.state;
+  if (name == null || (state !== 'present' && state !== 'absent')) {
+    throw new FlowRunnerError(`step[${index}] has an invalid "when" clause.`);
+  }
+  if (!declaredInputs.has(name)) {
+    throw new FlowRunnerError(
+      `step[${index}] "when" names input "${name}", which document.inputs does not declare.`
+    );
+  }
+  const present = isInputPresent(inputs, name);
+  if ((state === 'present') === present) return null;
+  return `when: input "${name}" is ${present ? 'present' : 'absent'}, required ${state}`;
+}
+
+/** Outcome for an unsatisfied step, from `onUnsatisfied` (absent -> stop). */
+function unsatisfiedOutcome(step, index) {
+  const key = step.onUnsatisfied ?? 'stop';
+  const outcome = ON_UNSATISFIED_OUTCOMES[key];
+  if (outcome == null) {
+    throw new FlowRunnerError(`step[${index}] has an unknown onUnsatisfied "${key}".`);
+  }
+  return outcome;
+}
+
+/** Input names the document declares (NFC), used to validate `when`. */
+function declaredInputNames(document) {
+  const names = new Set();
+  for (const input of Array.isArray(document.inputs) ? document.inputs : []) {
+    const name = (0,_promotion_candidates_mjs__WEBPACK_IMPORTED_MODULE_2__/* .nonEmptyNfcString */ .bS)(input?.name);
+    if (name != null) names.add(name);
+  }
+  return names;
+}
+
+/**
+ * Execute (P1: walk) one Flow document.
+ *
+ * @param {object} params
+ * @param {object} params.document  `resolveFlowEntry().document`
+ * @param {Record<string, Function>} [params.capabilities]
+ * @param {Record<string, unknown>} [params.inputs]
+ * @param {object} [params.judgment]  `{ deriveGate }` is the only path through
+ *   which `derive-gate` dispatches (P4). Omit it and that step stays
+ *   `not-implemented`. `deriveGate` receives the ordinary step `context` and
+ *   NO gate arguments: the injector closes over what the decision needs. See
+ *   the `judgment` note at the top of this file for why.
+ * @param {'observe'|'execute'} [params.mode]  `observe` (default) records a
+ *   missing capability as `not-implemented` and continues; `execute` treats
+ *   it as unsatisfied per `onUnsatisfied`.
+ * @param {Record<string, {id?: string, path?: string}>} [params.inputSources]
+ *   Optional CLI binding metadata, ignored when it is not a plain object. Only
+ *   the artifact `id` reaches the reason text: the resolved `path` stays out of
+ *   the Review Artifact, which is written to `--output-file` and echoed by the
+ *   Action. When a role is both unbound and bound-but-missing, unbound wins,
+ *   because that is the case the user can act on without guessing a path.
+ *   When supplied with `unboundInputNames`, it
+ *   makes a missing required input's user-facing reason actionable.
+ * @param {string[]} [params.unboundInputNames] Optional names with no binding,
+ *   ignored when it is not an array.
+ * @returns {Promise<{ steps: object[], stopped: boolean, stopReason?: string, missingInputs: string[], mode: string }>}
+ */
+async function executeFlow({
+  document,
+  capabilities = {},
+  inputs = {},
+  judgment = {},
+  inputSources,
+  unboundInputNames,
+  mode = 'observe',
+} = {}) {
+  if (!isPlainObject(document) || !Array.isArray(document.steps)) {
+    throw new FlowRunnerError('executeFlow: "document" must be a Flow document with steps[].');
+  }
+  if (!isPlainObject(capabilities)) {
+    throw new FlowRunnerError('executeFlow: "capabilities" must be an object.');
+  }
+  if (!isPlainObject(inputs)) {
+    throw new FlowRunnerError('executeFlow: "inputs" must be an object.');
+  }
+  if (!isPlainObject(judgment)) {
+    throw new FlowRunnerError('executeFlow: "judgment" must be an object.');
+  }
+  // #2011 AC7 P4-1: `deriveGate` は「注入されたら関数でなければならない」。
+  // 未注入（undefined）は正常で、その場合 `derive-gate` は P3 までと同じく
+  // `not-implemented` のまま動かない。**関数以外を渡す**のは呼び出し側の誤りなので
+  // 例外にする。`capabilities` 側に同名を置いても効かないことは意図的で、
+  // 判定の注入口を 1 つに保つための設計である（本ファイル冒頭の注記）。
+  if (judgment.deriveGate !== undefined && typeof judgment.deriveGate !== 'function') {
+    throw new FlowRunnerError('executeFlow: "judgment.deriveGate" must be a function.');
+  }
+  // These two are OPTIONAL diagnostics, not part of the execution contract: a
+  // caller that passes a wrong shape gets the generic reason, not an exception.
+  // Throwing here would have been a backward-compatibility break, since every
+  // one of these values was an ignored extra property before this argument
+  // existed (#2011 AC7 P3-3 review).
+  const bindingSources = isPlainObject(inputSources) ? inputSources : undefined;
+  const unboundNames = Array.isArray(unboundInputNames) ? unboundInputNames : undefined;
+  if (!FLOW_RUN_MODES.includes(mode)) {
+    throw new FlowRunnerError(
+      `executeFlow: unknown mode "${mode}" (expected ${FLOW_RUN_MODES.join(' | ')}).`
+    );
+  }
+
+  const inputMap = normalisedEntries(inputs);
+  const inputSourceMap = bindingSources === undefined ? null : normalisedEntries(bindingSources);
+  const unboundInputSet = new Set(
+    (unboundNames ?? [])
+      .filter((name) => typeof name === 'string')
+      .map((name) => name.normalize('NFC'))
+  );
+  const capabilityMap = normalisedEntries(capabilities);
+  const declaredInputs = declaredInputNames(document);
+  const observe = mode === 'observe';
+
+  const missingInputs = (0,_flow_loader_mjs__WEBPACK_IMPORTED_MODULE_1__/* .requiredInputNames */ .sp)(document).filter(
+    (name) => !isInputPresent(inputMap, name)
+  );
+  const missingInputReason = () => {
+    // The optional metadata is deliberately opt-in: direct callers that omit
+    // it retain P1's exact reason text.
+    if (inputSourceMap === null && unboundNames === undefined) {
+      return `required input missing: ${missingInputs.join(', ')}`;
+    }
+    return missingInputs
+      .map((name) => {
+        if (unboundInputSet.has(name.normalize('NFC'))) {
+          return `input not bound: ${name}; supply it with --artifact ${name}=<path>`;
+        }
+        const source = inputSourceMap?.get(name);
+        if (source && typeof source === 'object' && typeof source.id === 'string') {
+          // Report the artifact ID, never the resolved path. The Review
+          // Artifact is written to `--output-file` and echoed by the Action, so
+          // an absolute path here would carry the user's directory layout into
+          // an externally shared document (#2011 AC7 P3-3 review).
+          return `bound artifact missing: ${source.id}`;
+        }
+        return `required input missing: ${name}`;
+      })
+      .join('; ');
+  };
+  const steps = [];
+  const stoppedResult = (stopReason) => ({ steps, stopped: true, stopReason, missingInputs, mode });
+  let parallelRun = -1;
+  let previousParallel = false;
+  const describe = (index) => {
+    const step = document.steps[index];
+    const { id, kind } = describeStep(step, index);
+    const parallel = step.parallel === true;
+    if (parallel && !previousParallel) parallelRun += 1;
+    previousParallel = parallel;
+    return {
+      step,
+      record: { index, id, kind, parallel, parallelRun: parallel ? parallelRun : null },
+    };
+  };
+
+  if (missingInputs.length > 0) {
+    // Execute mode stops before the first step. Observe mode never leaves
+    // `steps` empty: its purpose is the list of what WOULD have run, so every
+    // step is enumerated in Flow order, each recorded as `stopped`.
+    if (observe) {
+      const reason = missingInputReason();
+      for (let index = 0; index < document.steps.length; index += 1) {
+        steps.push({ ...describe(index).record, outcome: 'stopped', reason });
+      }
+    }
+    return stoppedResult(STOP_REASON_MISSING_INPUT);
+  }
+
+  for (let index = 0; index < document.steps.length; index += 1) {
+    const { step, record } = describe(index);
+    const { id, kind } = record;
+
+    // 予約 primitive のうち **`human-escalation` は常に record-only** で、P4 でも動かない。
+    // `derive-gate` だけが `judgment.deriveGate` の注入時に dispatch する（#2011 AC7 P4）。
+    // 注入が無ければ P3 までと同じ `not-implemented` に留まる。
+    //
+    // dispatch そのものは下の共通経路へ委ねる。ここで独自に呼ぶと、`when` の評価と
+    // `onUnsatisfied` の 3 値が効かない別経路になる（P4 の敵対的レビューで blocker 2 件）。
+    const gateInjected = id === 'derive-gate' && typeof judgment.deriveGate === 'function';
+    if (kind === 'primitive' && RESERVED_PRIMITIVES.includes(id) && !gateInjected) {
+      steps.push({ ...record, outcome: 'not-implemented', reason: `reserved primitive "${id}"` });
+      continue;
+    }
+    if (gateInjected && observe) {
+      // observe は「何が動くはずか」を並べるモードで、副作用を持たせない。
+      // 注入済みでも呼ばず、動く見込みであることだけを記録する。
+      steps.push({
+        ...record,
+        outcome: 'not-implemented',
+        reason: 'derive-gate: judgment injected (observe mode does not dispatch)',
+      });
+      continue;
+    }
+
+    const capabilityKey = kind === 'reviewer' ? REVIEWER_CAPABILITY_KEY : id;
+    // `derive-gate` の実体は `judgment.deriveGate` であって `capabilities` ではない。
+    // 注入口を 1 つに保つ設計（本ファイル冒頭）を守りつつ、`when` / `onUnsatisfied` /
+    // 例外処理は他の step と同じ共通経路に載せるため、ここで解決だけ差し替える。
+    const capability = gateInjected ? judgment.deriveGate : capabilityMap.get(capabilityKey);
+    const hasCapability = typeof capability === 'function';
+
+    // Event 1: `when` does not hold.
+    const whenReason = unsatisfiedWhen(step, inputMap, declaredInputs, index);
+    let degradedReason = null;
+    if (whenReason != null) {
+      const outcome = unsatisfiedOutcome(step, index);
+      if (outcome === 'stopped') {
+        steps.push({ ...record, outcome, reason: whenReason });
+        return stoppedResult(STOP_REASON_MISSING_INPUT);
+      }
+      if (outcome === 'skipped') {
+        steps.push({ ...record, outcome, reason: whenReason });
+        continue;
+      }
+      degradedReason = whenReason;
+    }
+
+    // Event 2: no capability injected.
+    if (!hasCapability) {
+      const reason = `no capability "${capabilityKey}"`;
+      if (observe) {
+        steps.push({ ...record, outcome: 'not-implemented', reason });
+        continue;
+      }
+      const outcome = unsatisfiedOutcome(step, index);
+      steps.push({ ...record, outcome, reason: `${reason} (capability unavailable)` });
+      if (outcome === 'stopped') return stoppedResult(STOP_REASON_NOT_EXECUTED);
+      continue;
+    }
+
+    // Dispatch (full or degraded). Event 3: the capability throws.
+    const context = {
+      step,
+      index,
+      inputs,
+      document,
+      degraded: degradedReason != null,
+      reason: degradedReason,
+    };
+    try {
+      const result = await capability(context);
+      steps.push({
+        ...record,
+        outcome: degradedReason == null ? 'executed' : 'degraded',
+        ...(degradedReason == null ? {} : { reason: degradedReason }),
+        result,
+      });
+    } catch (error) {
+      const outcome = unsatisfiedOutcome(step, index);
+      const reason = `capability "${capabilityKey}" failed: ${error?.message ?? error}`;
+      steps.push({ ...record, outcome, reason });
+      if (outcome === 'stopped') return stoppedResult(STOP_REASON_NOT_EXECUTED);
+    }
+  }
+
+  return { steps, stopped: false, missingInputs, mode };
 }
 
 
@@ -43076,6 +43553,376 @@ async function readFeedbackJsonl(inputPath) {
 
 /***/ }),
 
+/***/ 2119:
+/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
+
+
+// EXPORTS
+__nccwpck_require__.d(__webpack_exports__, {
+  ro: () => (/* binding */ COMPLETION_PURPOSES),
+  XX: () => (/* binding */ buildQaCompletionAssessment),
+  Sq: () => (/* binding */ classifyQaAudit),
+  Qe: () => (/* binding */ completionScopeForPurpose),
+  JH: () => (/* binding */ createQaCompletionCapability),
+  pm: () => (/* binding */ serializeQaArtifact),
+  $m: () => (/* binding */ validateCompletionAssessment)
+});
+
+// UNUSED EXPORTS: QA_COMPLETION_OUTCOMES, QA_COMPLETION_SCHEMA_VERSION
+
+// EXTERNAL MODULE: external "node:crypto"
+var external_node_crypto_ = __nccwpck_require__(7598);
+// EXTERNAL MODULE: external "node:fs"
+var external_node_fs_ = __nccwpck_require__(3024);
+// EXTERNAL MODULE: ./node_modules/ajv/dist/2020.js
+var _2020 = __nccwpck_require__(2210);
+;// CONCATENATED MODULE: ./src/lib/qa-evidence-projection.mjs
+// Partial projection of a QA evidence result onto completion-assessment (ADR-017 D3).
+//
+// The SSoT is docs/development/qa-evidence-contract.md §8. Only the acceptance-criterion counts and
+// the completion reasonCode are projected: `state` belongs to completion-judge (§8.2), the tests
+// evidence is never made `present`, and the QA_* reasonCodes stay in the audit result (§8.1).
+
+// A member of `$defs.completionReasonCode` in schemas/completion-assessment.schema.json;
+// tests/qa-evidence-projection.test.mjs pins that against the schema.
+const QA_PROJECTION_REASON_CODE = 'ACCEPTANCE_CRITERION_UNVERIFIED';
+
+/**
+ * §8.1: project a `judgeQaEvidence` / `auditQaEvidence` result. Pure.
+ *
+ * @param {{ projection: { total: number, verified: number, unverified: number } | null }} result
+ * @returns {{ acceptanceCriteria: { total: number, verified: number, unverified: number },
+ *   reasonCodes: string[] } | null} null when the AC population is not determined
+ */
+function projectQaEvidence(result) {
+  const projection = result?.projection;
+  if (projection === null || projection === undefined) return null;
+  const { total, verified, unverified } = projection;
+  return {
+    acceptanceCriteria: { total, verified, unverified },
+    reasonCodes: unverified > 0 ? [QA_PROJECTION_REASON_CODE] : [],
+  };
+}
+
+;// CONCATENATED MODULE: ./src/lib/qa-completion.mjs
+// Completion capability for QA evidence (ADR-017 D3, docs/development/qa-evidence-contract.md §8).
+//
+// Assembles a full completion-assessment from three inputs: the audit result of `auditQaEvidence`
+// (src/lib/qa-evidence.mjs), its partial projection (`projectQaEvidence`, imported, never
+// recomputed) and a pinned reference to the stored audit result (the QA artifact). The parts only
+// completion-judge can supply (tasks, requirement counts, goal validation, its own evidence) come
+// in as `judge`. The document is checked against schemas/completion-assessment.schema.json before
+// it is returned, and an invalid document throws instead of being returned.
+//
+// QA evidence alone never yields COMPLETE: the projection never makes the tests evidence
+// `present` (§8.1), and COMPLETE stays with completion-judge (§8.2). This module neither reads nor
+// writes a gate.
+
+
+
+
+
+
+
+const QA_COMPLETION_SCHEMA_VERSION = '0.1.0';
+
+// The state table. `outcome` is what the audit says about the QA population; the state is the one
+// the schema allows for it (§8.2). COMPLETE is not a value of this table.
+const QA_COMPLETION_OUTCOMES = Object.freeze({
+  'evidence-absent': 'UNVERIFIED',
+  'evidence-rejected': 'UNVERIFIED',
+  'population-undetermined': 'UNVERIFIED',
+  'all-verified': 'UNVERIFIED',
+  'unconfirmed-only': 'UNVERIFIED',
+  'failed-only': 'INCOMPLETE',
+  mixed: 'INCOMPLETE',
+});
+
+// An AC whose only unmet §5 conditions are the reported failure itself: the run was trusted and
+// it did not pass. Every other reasonCode means the result could not be confirmed.
+const FAILURE_REASON_CODES = new Set([
+  'QA_VERIFICATION_NOT_PASS',
+  'QA_VERIFICATION_ASSERTIONS_MISSING',
+]);
+// Evidence states that forbid INCOMPLETE (§8.2; schema "missing ... forbids INCOMPLETE").
+const UNCHECKED_EVIDENCE_STATES = new Set(['missing', 'unreadable']);
+const UNSATISFIED_STATES = new Set(['UNVERIFIED', 'INCOMPLETE']);
+const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+// QA Only and Review + QA judge one task, so they share the task scope (ADR-017 D6).
+const SCOPE_BY_INTENT = Object.freeze({
+  'task-completion': 'task',
+  'final-convergence': 'final',
+  'qa-only': 'task',
+  'review-qa': 'task',
+});
+const COMPLETION_PURPOSES = Object.freeze(Object.keys(SCOPE_BY_INTENT));
+
+// Read on first use, as schemaValidator in qa-evidence.mjs does, so importing this module reads
+// no file.
+let schema = null;
+function completionSchema() {
+  if (!schema) {
+    schema = JSON.parse(
+      (0,external_node_fs_.readFileSync)(
+        __nccwpck_require__.ab + "completion-assessment.schema.json",
+        'utf8'
+      )
+    );
+  }
+  return schema;
+}
+const reasonCodeOrder = () => completionSchema().$defs.completionReasonCode.enum;
+
+let compiledSchema = null;
+function schemaValidator() {
+  if (!compiledSchema) {
+    // Ajv's default strictness, as compileCompletionAssessmentValidator (tests/helpers) uses:
+    // the schema's if/then branches omit `type` and do not compile with `strict: true`.
+    const ajv = new _2020({ allErrors: true, logger: false });
+    compiledSchema = ajv.compile(completionSchema());
+  }
+  return compiledSchema;
+}
+
+/**
+ * Schema check plus the rules the schema delegates to code: one evidence entry per kind, and
+ * `tasks.unsupportedClaims` equal to the length of `unsupportedClaims` (an absent list is empty).
+ *
+ * @param {unknown} document
+ * @returns {{ valid: boolean, errors: object[] }}
+ */
+function validateCompletionAssessment(document) {
+  const validate = schemaValidator();
+  const errors = validate(document) ? [] : [...validate.errors];
+  const kinds = Array.isArray(document?.evidence)
+    ? document.evidence.map((entry) => entry?.kind)
+    : [];
+  const duplicate = kinds.find((kind, index) => kinds.indexOf(kind) !== index);
+  if (duplicate !== undefined) {
+    errors.push({ instancePath: '/evidence', message: `duplicate evidence kind: ${duplicate}` });
+  }
+  if (document?.tasks !== undefined) {
+    const listed = Array.isArray(document.unsupportedClaims)
+      ? document.unsupportedClaims.length
+      : 0;
+    if (document.tasks?.unsupportedClaims !== listed) {
+      errors.push({
+        instancePath: '/tasks/unsupportedClaims',
+        message: `tasks.unsupportedClaims must equal the ${listed} listed unsupportedClaims`,
+      });
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * The stored form of an audit result and its sha256. The host writes `content` and passes
+ * `{ path, sha256 }` back as the QA artifact, so the assessment names the exact audit it reflects.
+ *
+ * @param {object} audit - an `auditQaEvidence` / `judgeQaEvidence` result
+ */
+function serializeQaArtifact(audit) {
+  const content = `${JSON.stringify(audit, null, 2)}\n`;
+  return { content, sha256: (0,external_node_crypto_.createHash)('sha256').update(content).digest('hex') };
+}
+
+/**
+ * Classify an audit result into a row of `QA_COMPLETION_OUTCOMES`. Pure.
+ *
+ * @param {object | null} audit - null when the run had no QA evidence
+ * @returns {{ outcome: string, confirmedFailures: string[], unconfirmed: string[] }}
+ */
+function classifyQaAudit(audit) {
+  const none = { confirmedFailures: [], unconfirmed: [] };
+  if (audit === null || audit === undefined) return { outcome: 'evidence-absent', ...none };
+  const projected = projectQaEvidence(audit);
+  if (projected !== null) {
+    const { total, verified, unverified } = projected.acceptanceCriteria;
+    const verifiedCriteria = audit.criteria.filter((criterion) => criterion.verified).length;
+    if (total !== verified + unverified || verified !== verifiedCriteria) {
+      throw new Error('QA audit projection is not consistent with its criteria');
+    }
+  }
+  if (audit.accepted !== true) return { outcome: 'evidence-rejected', ...none };
+  if (projected === null) return { outcome: 'population-undetermined', ...none };
+
+  const confirmedFailures = [];
+  const unconfirmed = [];
+  for (const criterion of audit.criteria) {
+    if (criterion.verified) continue;
+    const failureOnly =
+      criterion.status === 'FAIL' &&
+      criterion.reasonCodes.every((code) => FAILURE_REASON_CODES.has(code));
+    (failureOnly ? confirmedFailures : unconfirmed).push(criterion.acId);
+  }
+  if (confirmedFailures.length + unconfirmed.length !== projected.acceptanceCriteria.unverified) {
+    throw new Error('QA audit criteria disagree with its projection');
+  }
+  let outcome = 'all-verified';
+  if (confirmedFailures.length > 0) outcome = unconfirmed.length > 0 ? 'mixed' : 'failed-only';
+  else if (unconfirmed.length > 0) outcome = 'unconfirmed-only';
+  return { outcome, confirmedFailures, unconfirmed };
+}
+
+function acceptanceEvidenceState(outcome) {
+  if (outcome === 'evidence-absent') return 'missing';
+  if (outcome === 'evidence-rejected') return 'unreadable';
+  if (outcome === 'population-undetermined') return 'partial';
+  return 'present';
+}
+
+function qaArtifactNote(audit, qaArtifact) {
+  if (audit === null || audit === undefined) return 'No QA evidence was supplied.';
+  const path = typeof qaArtifact?.path === 'string' ? qaArtifact.path.trim() : '';
+  const sha256 = typeof qaArtifact?.sha256 === 'string' ? qaArtifact.sha256.toLowerCase() : '';
+  if (path === '' || !SHA256_PATTERN.test(sha256)) {
+    throw new TypeError('qaArtifact needs a path and a sha256 when QA evidence is present');
+  }
+  if (serializeQaArtifact(audit).sha256 !== sha256) {
+    throw new Error('qaArtifact.sha256 does not match the audit result');
+  }
+  return `QA audit result: ${path} (sha256 ${sha256})`;
+}
+
+function acceptanceCounts(projected, judgeCounts) {
+  if (projected) return projected.acceptanceCriteria;
+  if (judgeCounts === undefined) return undefined;
+  // Without a determined QA population nothing was verified by QA (§8.1).
+  if (judgeCounts.verified !== 0 || judgeCounts.unverified !== judgeCounts.total) {
+    throw new Error(
+      'acceptanceCriteria must have verified 0 and unverified = total when the QA population is undetermined'
+    );
+  }
+  return judgeCounts;
+}
+
+function overallState(table, { validation, blockedBy, evidence }) {
+  if (validation?.state === 'REQUIRES_HUMAN_JUDGMENT') return 'HUMAN_JUDGMENT_REQUIRED';
+  if (Array.isArray(blockedBy) && blockedBy.length > 0) return 'BLOCKED';
+  if (table === 'INCOMPLETE' && evidence.some((e) => UNCHECKED_EVIDENCE_STATES.has(e.state))) {
+    return 'UNVERIFIED';
+  }
+  return table;
+}
+
+/**
+ * Build and validate the completion-assessment for a QA run.
+ *
+ * Scope responsibilities: `task` needs `judge.tasks`; `final` needs `judge.requirements` and
+ * `judge.validation`, and acceptance-criterion counts from the projection or, when the population
+ * is undetermined, `judge.acceptanceCriteria` with `verified: 0`. `verification` is emitted
+ * whenever AC counts exist, so `judge.requirements` is then required at either scope.
+ *
+ * @param {object} input
+ * @param {'task' | 'final'} input.scope
+ * @param {object | null} input.audit - `auditQaEvidence` result, null when no QA evidence was given
+ * @param {{ path: string, sha256: string }} [input.qaArtifact] - required when `audit` is not null
+ * @param {object} [input.judge]
+ * @returns {{ assessment: object, qa: ReturnType<typeof classifyQaAudit> }}
+ */
+function buildQaCompletionAssessment({ scope, audit, qaArtifact, judge = {} }) {
+  const qa = classifyQaAudit(audit);
+  const projected = qa.outcome === 'evidence-absent' ? null : projectQaEvidence(audit);
+  const judgeEvidence = Array.isArray(judge.evidence) ? judge.evidence : [];
+  if (judgeEvidence.some((entry) => entry?.kind === 'acceptanceCriteria')) {
+    throw new Error('the acceptanceCriteria evidence entry belongs to the QA capability');
+  }
+  const evidence = [
+    ...judgeEvidence,
+    {
+      kind: 'acceptanceCriteria',
+      state: acceptanceEvidenceState(qa.outcome),
+      note: qaArtifactNote(audit, qaArtifact),
+    },
+  ];
+
+  const judgeReasonCodes = Array.isArray(judge.reasonCodes) ? judge.reasonCodes : [];
+  const order = reasonCodeOrder();
+  const unknownCode = judgeReasonCodes.find((code) => !order.includes(code));
+  if (unknownCode !== undefined) {
+    throw new Error(
+      `judge.reasonCodes has a value outside the completion vocabulary: ${unknownCode}`
+    );
+  }
+  const reasonCodes = new Set(judgeReasonCodes);
+  if (projected) projected.reasonCodes.forEach((code) => reasonCodes.add(code));
+  if (!projected || projected.reasonCodes.length === 0) {
+    reasonCodes.add('EVIDENCE_SOURCE_UNAVAILABLE');
+  }
+  if (!projected) reasonCodes.add('ACCEPTANCE_CRITERION_UNVERIFIED');
+
+  const assessment = {
+    schemaVersion: QA_COMPLETION_SCHEMA_VERSION,
+    scope,
+    mode: 'observe',
+    state: overallState(QA_COMPLETION_OUTCOMES[qa.outcome], {
+      validation: judge.validation,
+      blockedBy: judge.blockedBy,
+      evidence,
+    }),
+    reasonCodes: order.filter((code) => reasonCodes.has(code)),
+  };
+  if (UNSATISFIED_STATES.has(assessment.state) && reasonCodes.has('ALL_REQUIREMENTS_SATISFIED')) {
+    throw new Error(`ALL_REQUIREMENTS_SATISFIED contradicts state ${assessment.state}`);
+  }
+  const acceptanceCriteria = acceptanceCounts(projected, judge.acceptanceCriteria);
+  if (acceptanceCriteria !== undefined || scope === 'final') {
+    if (acceptanceCriteria === undefined) {
+      throw new TypeError('final scope needs acceptance-criterion counts');
+    }
+    if (judge.requirements === undefined) {
+      throw new TypeError('verification needs judge.requirements');
+    }
+    assessment.verification = { requirements: judge.requirements, acceptanceCriteria };
+  }
+  if (scope === 'final') assessment.validation = judge.validation;
+  for (const key of ['tasks', 'unsupportedClaims', 'unresolvedRefs', 'humanJudgment']) {
+    if (judge[key] !== undefined) assessment[key] = judge[key];
+  }
+  assessment.evidence = evidence;
+  if (assessment.state === 'BLOCKED') assessment.blockedBy = judge.blockedBy;
+
+  const { valid, errors } = validateCompletionAssessment(assessment);
+  if (!valid) {
+    throw new Error(`completion-assessment failed validation: ${JSON.stringify(errors)}`);
+  }
+  return { assessment, qa };
+}
+
+/**
+ * The completion scope a Flow intent resolves to, as `$defs/completionScope` in the schema pairs
+ * them (`qa-only` and `review-qa` are task scope). `undefined` for any other purpose, inherited
+ * property names included.
+ *
+ * @param {unknown} purpose - a Flow's `intent.purpose`
+ * @returns {'task' | 'final' | undefined}
+ */
+function completionScopeForPurpose(purpose) {
+  return Object.hasOwn(SCOPE_BY_INTENT, purpose) ? SCOPE_BY_INTENT[purpose] : undefined;
+}
+
+/**
+ * The `evaluate-completion` capability for `executeFlow` (src/lib/flow-runner.mjs), injected as
+ * `capabilities['evaluate-completion']`. The scope follows the Flow's intent
+ * (`completionScopeForPurpose`).
+ *
+ * @param {Omit<Parameters<typeof buildQaCompletionAssessment>[0], 'scope'>} input
+ */
+function createQaCompletionCapability({ audit, qaArtifact, judge = {} }) {
+  return (context) => {
+    const scope = completionScopeForPurpose(context?.document?.intent?.purpose);
+    if (scope === undefined) {
+      throw new Error(
+        `evaluate-completion runs only in a Flow whose purpose is one of ${COMPLETION_PURPOSES.join(', ')}`
+      );
+    }
+    return buildQaCompletionAssessment({ scope, audit, qaArtifact, judge });
+  };
+}
+
+
+/***/ }),
+
 /***/ 1337:
 /***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
 
@@ -44121,6 +44968,219 @@ function qaEvidencePublicPaths(input) {
   return refs
     .filter((ref) => ref?.sensitivity === 'public' && typeof ref.path === 'string' && ref.path)
     .map((ref) => ref.path);
+}
+
+
+/***/ }),
+
+/***/ 5945:
+/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
+
+/* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
+/* harmony export */   W1: () => (/* binding */ runQaCompletionFlow),
+/* harmony export */   dW: () => (/* binding */ QA_FLOW_IDS),
+/* harmony export */   v4: () => (/* binding */ listQaEntryNames)
+/* harmony export */ });
+/* unused harmony export prepareQaCompletionCapability */
+/* harmony import */ var _flow_loader_mjs__WEBPACK_IMPORTED_MODULE_0__ = __nccwpck_require__(4357);
+/* harmony import */ var _flow_runner_mjs__WEBPACK_IMPORTED_MODULE_1__ = __nccwpck_require__(5550);
+/* harmony import */ var _qa_completion_mjs__WEBPACK_IMPORTED_MODULE_2__ = __nccwpck_require__(2119);
+// Host-side wiring of the QA completion capability (ADR-017 T12,
+// docs/development/qa-evidence-contract.md §8.3.1).
+//
+// Fixes the order the contract requires: the final audit result (with `skillFindings` and any
+// other later field) is serialized once, that content is stored, the store is confirmed, and only
+// then is the capability built from the same audit and `{ path, sha256 }`. Serialization and the
+// hash come from `serializeQaArtifact`, the scope from `completionScopeForPurpose`, and the judge
+// check is a dry run of `buildQaCompletionAssessment`, so none of them is re-derived here. This
+// module writes nothing itself: the caller supplies the writer, and owns that the stored bytes are
+// `content`.
+
+
+
+
+/** The Flows the QA completion capability may be injected into (ADR-017 D6). */
+const QA_FLOW_IDS = Object.freeze(['qa-only-review', 'qa-review']);
+
+/**
+ * The entry names of the entry map that resolve to a QA Flow, sorted.
+ *
+ * @param {Parameters<typeof loadFlowRegistry>[0]} [options]
+ * @returns {string[]}
+ */
+function listQaEntryNames(options) {
+  const { registry } = (0,_flow_loader_mjs__WEBPACK_IMPORTED_MODULE_0__/* .loadFlowRegistry */ .uV)(options);
+  return Object.keys(registry.entries)
+    .filter((name) => QA_FLOW_IDS.includes(registry.entries[name]?.flow))
+    .sort();
+}
+
+function deepFreeze(value) {
+  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    Object.values(value).forEach(deepFreeze);
+  }
+  return value;
+}
+
+/**
+ * Store the final QA audit result and build the `evaluate-completion` capability for it.
+ *
+ * `write({ path, content, sha256 })` must store `content` whole at `path` and return (or resolve
+ * to) `true` once the store is complete. Any other value means it refused to store or replace
+ * the file; a throw or rejection means the store failed. The writer is not called when
+ * `finalAudit` is null (no QA evidence), and no QA artifact is then pinned.
+ *
+ * The audit is stored before the judge parts are checked, so a run whose judge parts are
+ * incomplete still keeps its audit result; it only gets no capability. The judge is copied and
+ * frozen before the check, and the capability uses that copy, so a later change to `judge` cannot
+ * reach a capability that was checked against the earlier value. The capability runs only in a
+ * Flow whose intent is `purpose`, the one the check used.
+ *
+ * Throws, instead of returning `judge-invalid`, when the failure does not come from the judge:
+ * an unknown `purpose`, an audit whose projection disagrees with its criteria, or a completion
+ * schema that cannot be read or compiled. All three throw before the writer is called, so nothing
+ * is stored.
+ *
+ * @param {object} input
+ * @param {object | null} input.finalAudit - the audit result after every later field was added
+ * @param {string} input.path - the path the assessment records for the stored audit
+ * @param {string} input.purpose - the Flow's `intent.purpose` (one of `COMPLETION_PURPOSES`)
+ * @param {object} [input.judge] - the completion-judge parts (`tasks` for task scope, ...)
+ * @param {(file: { path: string, content: string, sha256: string }) => unknown} input.write
+ * @returns {Promise<
+ *   | { ok: true, capability: Function, qaArtifact: { path: string, sha256: string } | undefined }
+ *   | { ok: false, reason: 'write-failed' | 'write-refused' | 'judge-invalid', message: string,
+ *       qaArtifact?: { path: string, sha256: string } }
+ * >}
+ */
+async function prepareQaCompletionCapability({
+  finalAudit,
+  path,
+  purpose,
+  judge = {},
+  write,
+}) {
+  const scope = (0,_qa_completion_mjs__WEBPACK_IMPORTED_MODULE_2__/* .completionScopeForPurpose */ .Qe)(purpose);
+  if (scope === undefined) {
+    throw new TypeError(`purpose must be one of ${_qa_completion_mjs__WEBPACK_IMPORTED_MODULE_2__/* .COMPLETION_PURPOSES */ .ro.join(', ')}: ${purpose}`);
+  }
+  if (typeof write !== 'function') throw new TypeError('write must be a function');
+  // The checks that do not depend on the judge run before the store and throw, so an
+  // inconsistent audit is not stored and whatever the dry run below throws comes from the judge.
+  (0,_qa_completion_mjs__WEBPACK_IMPORTED_MODULE_2__/* .classifyQaAudit */ .Sq)(finalAudit);
+  (0,_qa_completion_mjs__WEBPACK_IMPORTED_MODULE_2__/* .validateCompletionAssessment */ .$m)({});
+
+  let qaArtifact;
+  if (finalAudit !== null && finalAudit !== undefined) {
+    const { content, sha256 } = (0,_qa_completion_mjs__WEBPACK_IMPORTED_MODULE_2__/* .serializeQaArtifact */ .pm)(finalAudit);
+    let stored;
+    try {
+      stored = await write({ path, content, sha256 });
+    } catch (error) {
+      return { ok: false, reason: 'write-failed', message: error?.message ?? String(error) };
+    }
+    if (stored !== true) {
+      return {
+        ok: false,
+        reason: 'write-refused',
+        message: 'the writer did not confirm that the QA audit result was stored',
+      };
+    }
+    qaArtifact = { path, sha256 };
+  }
+
+  let checkedJudge;
+  try {
+    checkedJudge = deepFreeze(structuredClone(judge));
+    (0,_qa_completion_mjs__WEBPACK_IMPORTED_MODULE_2__/* .buildQaCompletionAssessment */ .XX)({ scope, audit: finalAudit, qaArtifact, judge: checkedJudge });
+  } catch (error) {
+    return { ok: false, reason: 'judge-invalid', message: error.message, qaArtifact };
+  }
+  const evaluate = (0,_qa_completion_mjs__WEBPACK_IMPORTED_MODULE_2__/* .createQaCompletionCapability */ .JH)({
+    audit: finalAudit,
+    qaArtifact,
+    judge: checkedJudge,
+  });
+  return {
+    ok: true,
+    capability: (context) => {
+      const flowPurpose = context?.document?.intent?.purpose;
+      if (flowPurpose !== purpose) {
+        throw new Error(
+          `evaluate-completion was prepared for a ${purpose} Flow, not ${flowPurpose}`
+        );
+      }
+      return evaluate(context);
+    },
+    qaArtifact,
+  };
+}
+
+/**
+ * Run a QA Flow in observe mode with the completion capability `prepareQaCompletionCapability`
+ * builds for it, and nothing else: the other steps stay `not-implemented` or `skipped`, and the
+ * result feeds no gate. Throws for a Flow outside `QA_FLOW_IDS` before anything is stored, so
+ * the capability is never injected into a Review Only Flow.
+ *
+ * `judge` undefined means the caller has no source for the completion-judge parts. The audit is
+ * still pinned through `write`, and the failed check is then reported as `judge-unavailable`
+ * rather than `judge-invalid`.
+ *
+ * @param {object} input
+ * @param {object} input.document - a QA Flow document
+ * @param {object | null} input.finalAudit
+ * @param {string} input.path
+ * @param {object} [input.judge]
+ * @param {(file: { path: string, content: string, sha256: string }) => unknown} input.write
+ * @param {Record<string, unknown>} [input.inputs] - the Flow inputs the caller can vouch for
+ * @returns {Promise<{
+ *   prepared: Awaited<ReturnType<typeof prepareQaCompletionCapability>>,
+ *   flow: Awaited<ReturnType<typeof executeFlow>>,
+ *   completion: object | undefined,
+ *   assessment: object | null,
+ * }>}
+ */
+async function runQaCompletionFlow({
+  document,
+  finalAudit,
+  path,
+  judge,
+  write,
+  inputs = {},
+}) {
+  if (!QA_FLOW_IDS.includes(document?.id)) {
+    throw new TypeError(
+      `the QA completion capability runs only in ${QA_FLOW_IDS.join(', ')}: ${document?.id}`
+    );
+  }
+  let prepared = await prepareQaCompletionCapability({
+    finalAudit,
+    path,
+    purpose: document.intent?.purpose,
+    judge: judge ?? {},
+    write,
+  });
+  if (judge === undefined && prepared.reason === 'judge-invalid') {
+    prepared = {
+      ...prepared,
+      reason: 'judge-unavailable',
+      message: 'no source supplies the completion-judge parts on this path yet',
+    };
+  }
+  const flow = await (0,_flow_runner_mjs__WEBPACK_IMPORTED_MODULE_1__.executeFlow)({
+    document,
+    capabilities: prepared.ok ? { 'evaluate-completion': prepared.capability } : {},
+    inputs,
+    mode: 'observe',
+  });
+  const completion = flow.steps.find((step) => step.id === 'evaluate-completion');
+  return {
+    prepared,
+    flow,
+    completion,
+    assessment: completion?.outcome === 'executed' ? (completion.result?.assessment ?? null) : null,
+  };
 }
 
 
@@ -52556,6 +53616,8 @@ var review_plan_generator = __nccwpck_require__(8069);
 var expires_at = __nccwpck_require__(5009);
 // EXTERNAL MODULE: ./src/lib/flow-loader.mjs
 var flow_loader = __nccwpck_require__(4357);
+// EXTERNAL MODULE: ./src/lib/qa-flow-wiring.mjs
+var qa_flow_wiring = __nccwpck_require__(5945);
 ;// CONCATENATED MODULE: ./src/cli/parse/positionals.mjs
 // `parseArgs` の positional 取り込み。src/cli.mjs から純粋に移設したもので、
 // 判定も副作用も変えていない（#2011 AC7 後のリファクタリング Step 1）。
@@ -53128,7 +54190,12 @@ function consumeOption(parsed, arg, args) {
     else parsed.planFeedbackTask = value;
     return 'continue';
   }
-  if (arg === '--qa-evidence' || arg === '--qa-artifacts' || arg === '--qa-audit-output') {
+  if (
+    arg === '--qa-evidence' ||
+    arg === '--qa-artifacts' ||
+    arg === '--qa-audit-output' ||
+    arg === '--qa-completion-output'
+  ) {
     const value = args.shift();
     if (!value || value.startsWith('-')) {
       console.error('Error: ' + arg + ' option requires a path.');
@@ -53136,7 +54203,8 @@ function consumeOption(parsed, arg, args) {
     }
     if (arg === '--qa-evidence') parsed.qaEvidenceFile = value;
     else if (arg === '--qa-artifacts') parsed.qaArtifactsDir = value;
-    else parsed.qaAuditOutput = value;
+    else if (arg === '--qa-audit-output') parsed.qaAuditOutput = value;
+    else parsed.qaCompletionOutput = value;
     return 'continue';
   }
   if (arg === '--format') {
@@ -53942,7 +55010,7 @@ async function runReviewCommand(parsed) {
     // and `exec --dry-run` / `exec --plan` keep the pin only: they run no
     // review, so there is nothing for a step to record.
     if (resolvedFlow !== null && isExecExecute) {
-      const { executeFlow } = await __nccwpck_require__.e(/* import() */ 550).then(__nccwpck_require__.bind(__nccwpck_require__, 5550));
+      const { executeFlow } = await Promise.resolve(/* import() */).then(__nccwpck_require__.bind(__nccwpck_require__, 5550));
       const flowInputs = resolvedFlowInputs(
         artifact,
         parsed.entry,
@@ -116649,6 +117717,169 @@ Dependencies: ${
 
 // EXTERNAL MODULE: ./src/lib/qa-evidence.mjs
 var qa_evidence = __nccwpck_require__(1337);
+// EXTERNAL MODULE: ./src/lib/qa-completion.mjs + 1 modules
+var qa_completion = __nccwpck_require__(2119);
+;// CONCATENATED MODULE: ./src/cli/commands/run-qa-completion.mjs
+// `river run --qa-evidence … --entry <QA entry>` (ADR-017 D6, Experimental).
+//
+// After the review, the QA Flow the entry names runs in observe mode with the QA completion
+// capability (`runQaCompletionFlow`), and its result is printed to stderr. Nothing here reaches
+// the review output, the gate or the exit code: the run's exit code is decided before this
+// module is called, and every failure here is reported and swallowed.
+
+
+
+
+
+
+
+/**
+ * Resolve the entry and check `--qa-completion-output` before anything is reviewed. The output
+ * is created, never overwritten, so an existing path (a symlink included), the evidence file and
+ * the audit file are refused.
+ *
+ * @returns {{ document: object, outputPath: string | null } | null} null after printing why the
+ *   run stops (exit 1)
+ */
+function prepareQaCompletionEntry(parsed, auditOutputPath) {
+  let document;
+  try {
+    ({ document } = (0,flow_loader.resolveFlowEntry)(parsed.entry));
+  } catch (error) {
+    if (error instanceof flow_loader.FlowLoaderError) {
+      console.error(`Error: ${error.message}`);
+      return null;
+    }
+    throw error;
+  }
+  if (!qa_flow_wiring/* QA_FLOW_IDS */.dW.includes(document.id)) {
+    console.error(`Error: river run --entry accepts only a QA entry, not ${parsed.entry}.`);
+    return null;
+  }
+  if (parsed.qaCompletionOutput === null) return { document, outputPath: null };
+  try {
+    return { document, outputPath: resolveCompletionOutput(parsed, auditOutputPath) };
+  } catch (error) {
+    console.error(`Error: --qa-completion-output is refused: ${error.message}`);
+    return null;
+  }
+}
+
+function resolveCompletionOutput(parsed, auditOutputPath) {
+  const output = external_node_path_.resolve(external_node_process_.cwd(), parsed.qaCompletionOutput);
+  if (output === external_node_path_.resolve(external_node_process_.cwd(), parsed.qaEvidenceFile)) {
+    throw new Error('it is the --qa-evidence file');
+  }
+  if ((0,external_node_fs_.lstatSync)(output, { throwIfNoEntry: false })) throw new Error('the path already exists');
+  let parent;
+  try {
+    parent = (0,external_node_fs_.realpathSync)(external_node_path_.dirname(output));
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error('its parent directory does not exist');
+    throw error;
+  }
+  if (!(0,external_node_fs_.statSync)(parent).isDirectory()) throw new Error('its parent is not a directory');
+  const target = external_node_path_.join(parent, external_node_path_.basename(output));
+  if (target === auditOutputPath) throw new Error('it is the --qa-audit-output file');
+  return target;
+}
+
+// The Flow inputs this run can vouch for: the evidence file, the task record named by
+// `--artifact tasks=<file>` when it is a file, and the reviewed files for a Flow that takes a diff.
+function flowInputs(parsed, document, changedFiles) {
+  const declared = new Set((document.inputs ?? []).map((input) => input?.name));
+  const inputs = { 'qa-evidence': parsed.qaEvidenceFile };
+  const tasks = parsed.cliArtifacts?.tasks;
+  if (typeof tasks === 'string' && (0,external_node_fs_.existsSync)(tasks) && (0,external_node_fs_.statSync)(tasks).isFile()) {
+    inputs.tasks = tasks;
+  }
+  if (declared.has('diff') && changedFiles.length > 0) inputs.diff = changedFiles;
+  return inputs;
+}
+
+function describeStop(flow, parsed) {
+  if (flow.missingInputs?.includes('tasks')) {
+    const tasks = parsed.cliArtifacts?.tasks;
+    return typeof tasks === 'string'
+      ? `the Flow stopped: --artifact tasks=${tasks} is not a readable file`
+      : 'the Flow stopped: its required tasks input was not supplied (--artifact tasks=<file>)';
+  }
+  return `the Flow stopped (${flow.stopReason ?? 'unknown reason'})`;
+}
+
+/**
+ * Run the QA Flow and print its completion result. Never throws and never returns an exit code.
+ *
+ * @param {object} input
+ * @param {object} input.parsed
+ * @param {object} input.document - the QA Flow document `prepareQaCompletionEntry` resolved
+ * @param {string | null} input.outputPath - the checked `--qa-completion-output` path
+ * @param {object} input.finalAudit - the audit result as the audit file holds it
+ * @param {Function} input.write - stores the final audit; see `prepareQaCompletionCapability`
+ * @param {string[]} input.changedFiles - the files the review covered
+ * @param {boolean} input.reviewed - whether the review ran on changes
+ * @param {object} [input.judge] - the completion-judge parts; absent on the CLI path
+ */
+async function reportQaCompletion({
+  parsed,
+  document,
+  outputPath,
+  finalAudit,
+  write,
+  changedFiles,
+  reviewed,
+  judge,
+}) {
+  const label = `QA completion (${parsed.entry})`;
+  if (document.id === 'qa-only-review' && reviewed) {
+    console.error(
+      `Note: ${parsed.entry} does not skip the review; the changes were reviewed as river run ` +
+        'reviews them without --entry.'
+    );
+  }
+  let run;
+  try {
+    run = await (0,qa_flow_wiring/* runQaCompletionFlow */.W1)({
+      document,
+      finalAudit,
+      // The path the person named, as the audit messages print it.
+      path: parsed.qaAuditOutput,
+      judge,
+      write,
+      inputs: flowInputs(parsed, document, changedFiles),
+    });
+  } catch (error) {
+    console.error(`${label}: not evaluated: ${error?.message ?? error}`);
+    return;
+  }
+  const { prepared, flow, completion, assessment } = run;
+  if (!prepared.ok) {
+    console.error(`${label}: assessment not generated: ${prepared.reason}: ${prepared.message}`);
+  }
+  if (flow.stopped) {
+    console.error(`${label}: not evaluated: ${describeStop(flow, parsed)}`);
+  } else if (completion?.outcome === 'executed' && assessment !== null) {
+    console.error(
+      `${label}: ${assessment.state} (scope ${assessment.scope}; ` +
+        `${assessment.reasonCodes.join(', ') || 'no reason codes'})`
+    );
+  } else if (completion && completion.outcome !== 'not-implemented') {
+    console.error(`${label}: ${completion.outcome}: ${completion.reason ?? 'no reason recorded'}`);
+  }
+  if (outputPath === null) return;
+  if (assessment === null) {
+    console.error(`${label}: --qa-completion-output not written: no assessment was produced`);
+    return;
+  }
+  try {
+    (0,external_node_fs_.writeFileSync)(outputPath, `${JSON.stringify(assessment, null, 2)}\n`, { flag: 'wx' });
+  } catch (error) {
+    console.error(`Error: cannot write --qa-completion-output: ${error.message}`);
+    return;
+  }
+  console.error(`${label}: assessment written: ${parsed.qaCompletionOutput}`);
+}
+
 ;// CONCATENATED MODULE: ./src/core/cost-estimator.mjs
 const cost_estimator_DEFAULT_MODEL = 'gpt-4-turbo';
 const PRICING_LAST_UPDATED = '2026-05-14'; // adjust when pricing changes
@@ -116786,6 +118017,8 @@ Pricing last updated: ${this.lastUpdated}`;
 // and exit codes are unchanged; only the enclosing function and the relative
 // import depth (static and dynamic imports) differ from the original inline
 // block. The shared render helpers live in src/cli/render.mjs.
+
+
 
 
 
@@ -117121,7 +118354,7 @@ function qaEvidenceRedactor(security) {
  *
  * The content is written whole to a temporary `wx` file and hard-linked to the output path, so
  * the path appears only complete and an existing path is never overwritten. The descriptor is
- * kept open, so `writeQaSkillFindings` can check that the path still names this file.
+ * kept open, so `replaceQaAuditFile` can check that the path still names this file.
  *
  * @returns {Promise<{ audit: object, file: { fd: number, redact: Function } } | null>} null when
  *   the result could not be written
@@ -117147,9 +118380,10 @@ async function writeQaEvidenceAudit(parsed, evidence, targetPath, outputPath) {
         : {}),
     },
   });
+  const stored = (0,qa_completion/* serializeQaArtifact */.pm)(result);
   let fd;
   try {
-    const temp = writeTempFile(outputPath, JSON.stringify(result, null, 2) + '\n');
+    const temp = writeTempFile(outputPath, stored.content);
     try {
       // link, unlike rename, fails on an existing path, so the output is still never overwritten.
       (0,external_node_fs_.linkSync)(temp.path, outputPath);
@@ -117167,7 +118401,10 @@ async function writeQaEvidenceAudit(parsed, evidence, targetPath, outputPath) {
   console.error(
     `QA evidence audit (${result.accepted ? 'accepted' : 'rejected'}) written: ${parsed.qaAuditOutput}`
   );
-  return { audit: result, file: { fd, path: outputPath, redact } };
+  return {
+    audit: result,
+    file: { fd, path: outputPath, redact, sha256: stored.sha256 },
+  };
 }
 
 function unlinkQuietly(file) {
@@ -117259,21 +118496,18 @@ function qaSkillReadCompleted(result) {
 }
 
 /**
- * Replace the audit file with one that adds `skillFindings`. Called only when the review passed
- * the evidence to a skill and every LLM call completed, so an absent `skillFindings` means no
- * skill finished reading the evidence.
+ * Replace the audit file with `content` (the `serializeQaArtifact` form of the new audit).
  *
- * The new content is written whole to a temporary file and renamed over the audit file, so the
- * audit written before the review stays until the replacement is complete. The rename happens
- * only while the path still names the file `writeQaEvidenceAudit` created (same device and
- * inode as the descriptor it kept), so a path swapped in the meantime is refused, not replaced.
+ * The content is written whole to a temporary file and renamed over the audit file, so the
+ * audit written before stays until the replacement is complete. The rename happens only while the
+ * path still names the file `writeQaEvidenceAudit` created (same device and inode as the
+ * descriptor it kept), so a path swapped in the meantime is refused, not replaced.
  *
  * @returns {boolean} false when the file could not be replaced
  */
-function writeQaSkillFindings(parsed, file, audit, findings) {
-  const content = { ...audit, skillFindings: qaSkillFindingsForAudit(findings, file.redact) };
+function replaceQaAuditFile(file, { content, sha256 }) {
   try {
-    const temp = writeTempFile(file.path, JSON.stringify(content, null, 2) + '\n');
+    const temp = writeTempFile(file.path, content);
     try {
       const current = (0,external_node_fs_.lstatSync)(file.path, { bigint: true, throwIfNoEntry: false });
       const own = (0,external_node_fs_.fstatSync)(file.fd, { bigint: true });
@@ -117288,14 +118522,37 @@ function writeQaSkillFindings(parsed, file, audit, findings) {
     }
     (0,external_node_fs_.closeSync)(file.fd);
     file.fd = temp.fd;
+    file.sha256 = sha256;
   } catch (error) {
     console.error(`Error: cannot write --qa-audit-output: ${error.message}`);
     return false;
   }
+  return true;
+}
+
+/**
+ * Replace the audit file with one that adds `skillFindings`. Called only when the review passed
+ * the evidence to a skill and every LLM call completed, so an absent `skillFindings` means no
+ * skill finished reading the evidence.
+ *
+ * @returns {object | null} the audit as the file now holds it, null when it could not be replaced
+ */
+function writeQaSkillFindings(parsed, file, audit, findings) {
+  const content = { ...audit, skillFindings: qaSkillFindingsForAudit(findings, file.redact) };
+  if (!replaceQaAuditFile(file, (0,qa_completion/* serializeQaArtifact */.pm)(content))) return null;
   console.error(
     `QA evidence skill findings (${content.skillFindings.length}) written: ${parsed.qaAuditOutput}`
   );
-  return true;
+  return content;
+}
+
+/**
+ * The writer `prepareQaCompletionCapability` stores the final audit with. The file already holds
+ * the final audit unless a later field was added without being written, so an equal sha256 is
+ * confirmed without a write, and only a different one replaces the file.
+ */
+function qaFinalAuditWriter(file) {
+  return (stored) => stored.sha256 === file.sha256 || replaceQaAuditFile(file, stored);
 }
 
 /**
@@ -117306,10 +118563,24 @@ function writeQaSkillFindings(parsed, file, audit, findings) {
  * @returns {Promise<number>} process exit code.
  */
 async function runRunCommand(parsed, targetPath) {
-  // The QA audit file's descriptor stays open from the audit to the review's QA findings.
-  const qa = { file: null };
+  // The QA audit file's descriptor stays open from the audit to the QA completion, so every
+  // replacement can check that the path still names it. `completion` is set only by a run with
+  // a QA entry that reached one of its normal ends, and runs after the exit code is decided.
+  const qa = { file: null, audit: null, completion: null };
   try {
-    return await runRunCommandWithQa(parsed, targetPath, qa);
+    const code = await runRunCommandWithQa(parsed, targetPath, qa);
+    if (qa.completion !== null && qa.completion.ready) {
+      await reportQaCompletion({
+        parsed,
+        document: qa.completion.document,
+        outputPath: qa.completion.outputPath,
+        finalAudit: qa.audit,
+        write: qaFinalAuditWriter(qa.file),
+        changedFiles: qa.completion.changedFiles,
+        reviewed: qa.completion.reviewed,
+      });
+    }
+    return code;
   } finally {
     if (qa.file !== null) (0,external_node_fs_.closeSync)(qa.file.fd);
   }
@@ -117345,6 +118616,11 @@ async function runRunCommandWithQa(parsed, targetPath, qa) {
       console.error(`Error: --qa-audit-output is refused: ${error.message}`);
       return 1;
     }
+    if (parsed.entry !== null) {
+      const entry = prepareQaCompletionEntry(parsed, qaAuditOutputPath);
+      if (entry === null) return 1;
+      qa.completion = { ...entry, ready: false, changedFiles: [], reviewed: false };
+    }
   }
   // Resolve --skill-set to its skill ids up front so an unknown name fails
   // fast with a clear message before any review work begins.
@@ -117366,14 +118642,19 @@ async function runRunCommandWithQa(parsed, targetPath, qa) {
   // Before planLocalReview (and so before its early returns), so the audit is written even when
   // there is nothing to review.
   let qaSkillInput = null;
-  let qaAudit = null;
   if (qaEvidence !== null) {
     const written = await writeQaEvidenceAudit(parsed, qaEvidence, targetPath, qaAuditOutputPath);
     if (written === null) return 1;
     qa.file = written.file;
-    qaAudit = written.audit;
-    qaSkillInput = (0,qa_evidence/* qaEvidenceSkillInput */.Fw)(qaAudit);
+    qa.audit = written.audit;
+    qaSkillInput = (0,qa_evidence/* qaEvidenceSkillInput */.Fw)(qa.audit);
   }
+  const completionReady = (reviewedFiles) => {
+    if (qa.completion === null) return;
+    qa.completion.ready = true;
+    qa.completion.changedFiles = reviewedFiles;
+    qa.completion.reviewed = reviewedFiles.length > 0;
+  };
 
   const context = await planLocalReview({
     cwd: targetPath,
@@ -117426,6 +118707,7 @@ Dependencies: ${
       : '(not specified)';
     console.log(`Review skipped: PR labels matched exclude patterns (${labels}).`);
     warnBaselineNotCompared(parsed, 'the review was skipped by PR labels');
+    completionReady([]);
     return 0;
   }
 
@@ -117438,6 +118720,7 @@ Dependencies: ${
       parsed,
       `there are no changes to review against ${context.defaultBranch}`
     );
+    completionReady([]);
     return 0;
   }
 
@@ -117499,8 +118782,10 @@ Dependencies: ${
       console.error(
         'QA evidence skill findings not written: the LLM review did not complete for every reviewer'
       );
-    } else if (!writeQaSkillFindings(parsed, qa.file, qaAudit, result.qaEvidenceFindings)) {
-      return 1;
+    } else {
+      const replaced = writeQaSkillFindings(parsed, qa.file, qa.audit, result.qaEvidenceFindings);
+      if (replaced === null) return 1;
+      qa.audit = replaced;
     }
   }
 
@@ -117539,6 +118824,7 @@ Dependencies: ${
   }
 
   await renderRunResult(result, parsed);
+  completionReady(context.changedFiles ?? []);
 
   // #1066 self-review: honor --fail-on / --warn-on / --advisory-only on
   // `river run` too. Previously these were parsed but silently ignored on
@@ -119934,6 +121220,7 @@ async function runReplay(parsed, output) {
 
 
 
+
 function printHelp() {
   console.log(`Usage: river <command> <path> [options]
 
@@ -120054,6 +121341,9 @@ Options:
                              qaEvidence context; their findings go to this file (skillFindings),
                              not to the review issues, score or gate.
                              Input/output errors stop the run with exit 1
+  --qa-completion-output <file>  (run --entry, Experimental) File that receives the QA
+                             completion assessment, created only when one is assessed.
+                             Never changes the exit code
   --format <mode>   (review) Output format for review plan|exec|verify|route: text|markdown|json. Takes
                     precedence over --output; plan|exec reject a conflicting explicit pair.
                     Default: json (text is parsed but not implemented for review yet)
@@ -120069,6 +121359,10 @@ Options:
                     (review-plan|review-task|review-final|... from the entry map).
                     Adds flow and evidenceRequirements to the artifact; review exec also
                     records the Flow's per-step outcomes as steps. No other output changes.
+                    (run, Experimental) Only a QA entry (review-qa-only|review-qa), with
+                    --qa-evidence: runs that QA Flow after the review and prints its
+                    completion result to stderr. The review, output and exit code are unchanged.
+                    --artifact tasks=<file> supplies the Flow's required tasks input.
   --skill-set <name> Restrict review to a named skill set from skills/registry.yaml
                     (e.g. basic, typescript, comprehensive). Default: all applicable skills
   --depth <name>    Force review depth: quick|standard|thorough. Default: auto-detected from diff size
@@ -120257,14 +121551,16 @@ const BASE_CONSUMING_SURFACES = new Set([
  * `src/lib/flow-runner.mjs` and records the per-step outcomes as `steps`.
  * `exec --dry-run` / `exec --plan` share the `review exec` surface word, so
  * the parse layer lets the token through for them too; the handler attaches
- * the pin there and runs no steps. Same INVARIANT as `--base` above: every
+ * the pin there and runs no steps. `run` (ADR-017 D6, Experimental) reads it only
+ * for a QA entry with `--qa-evidence`, and runs that QA Flow with the QA completion
+ * capability after the review (`src/cli/commands/run.mjs`). Same INVARIANT as `--base` above: every
  * other surface accepted the token and never read it (before #2054 PR-3 it was
  * an unknown option on all of them), so dropping it restores the previous
  * behavior exactly.
  *
  * @type {Set<string>}
  */
-const ENTRY_CONSUMING_SURFACES = new Set(['review plan', 'review exec']);
+const ENTRY_CONSUMING_SURFACES = new Set(['review plan', 'review exec', 'run']);
 
 /** The surface that reads the QA evidence flags (`src/cli/commands/run.mjs`). */
 const QA_EVIDENCE_CONSUMING_SURFACES = new Set(['run']);
@@ -120321,6 +121617,7 @@ const COMMAND_SCOPED_OPTIONS = [
     ['--qa-evidence', 'qaEvidenceFile'],
     ['--qa-artifacts', 'qaArtifactsDir'],
     ['--qa-audit-output', 'qaAuditOutput'],
+    ['--qa-completion-output', 'qaCompletionOutput'],
   ].map(([token, field]) => ({
     token,
     given: (parsed) => parsed[field] !== null,
@@ -120575,6 +121872,7 @@ const KNOWN_OPTION_TOKENS = new Set([
   '--qa-evidence',
   '--qa-artifacts',
   '--qa-audit-output',
+  '--qa-completion-output',
   '--format',
   '--context',
   '--dependency',
@@ -121400,6 +122698,7 @@ function parseArgs(argv) {
     qaEvidenceFile: null,
     qaArtifactsDir: null,
     qaAuditOutput: null,
+    qaCompletionOutput: null,
     base: null,
     entry: null,
     skillSet: null,
@@ -121676,12 +122975,47 @@ function parseArgs(argv) {
     console.error('Error: --qa-evidence and --qa-audit-output cannot be combined with --estimate.');
     usageError(parsed);
   }
+  if (!parsed.usageError && parsed.command === 'run') checkRunQaEntry(parsed);
 
   if (applyPhaseFallback(parsed)) {
     usageError(parsed);
   }
 
   return parsed;
+}
+
+/**
+ * `run --entry` (ADR-017 D6, Experimental): only a QA entry, only with the QA evidence flags,
+ * and `--qa-completion-output` only with it. When the Flow assets cannot be read, the entry is
+ * left to the handler, which reports the loader error itself.
+ *
+ * @param {object} parsed
+ * @returns {void}
+ */
+function checkRunQaEntry(parsed) {
+  if (parsed.entry === null) {
+    if (parsed.qaCompletionOutput !== null) {
+      console.error('Error: --qa-completion-output requires --entry with a QA entry.');
+      usageError(parsed);
+    }
+    return;
+  }
+  let qaEntries = null;
+  try {
+    qaEntries = (0,qa_flow_wiring/* listQaEntryNames */.v4)();
+  } catch {
+    qaEntries = null;
+  }
+  if (qaEntries !== null && !qaEntries.includes(parsed.entry)) {
+    console.error(
+      `Error: river run --entry accepts only a QA entry (${qaEntries.join(', ')}); ` +
+        `use river review exec --entry ${parsed.entry} for the other entries.`
+    );
+    usageError(parsed);
+  } else if (parsed.qaEvidenceFile === null) {
+    console.error('Error: river run --entry requires --qa-evidence and --qa-audit-output.');
+    usageError(parsed);
+  }
 }
 
 async function main(argv = external_node_process_.argv.slice(2)) {
