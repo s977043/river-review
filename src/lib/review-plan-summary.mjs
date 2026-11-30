@@ -5,6 +5,7 @@
  * `--output markdown` (#976 gap). The JSON Review Artifact remains the
  * machine-readable contract and is unaffected.
  */
+import { QA_FLOW_IDS } from './qa-flow-wiring.mjs';
 
 function bullet(line) {
   return `- ${line}`;
@@ -45,6 +46,21 @@ export function formatReviewPlanSummaryMarkdown(artifact) {
       : ['_None._']),
     '',
   ];
+
+  // A QA entry pins the Flow only: the skills above came from the usual review path, which
+  // QA Only readers would otherwise take for the QA (ADR-017 D6). Other entries print nothing.
+  if (QA_FLOW_IDS.includes(artifact?.flow?.id)) {
+    lines.push(
+      '## QA Flow (Experimental)',
+      '',
+      bullet(`Entry: \`${artifact.flow.entry}\` (\`${artifact.flow.id}\`)`),
+      bullet(
+        '`--entry` records the Flow only: the skills above were selected as without it, and ' +
+          'no QA completion is assessed here. Use `river run --qa-evidence … --entry` for that.'
+      ),
+      ''
+    );
+  }
 
   const findings = Array.isArray(artifact?.findings) ? artifact.findings : [];
   if (findings.length) {
