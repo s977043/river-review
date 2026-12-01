@@ -38377,10 +38377,9 @@ function formatUnmatchedFeedbackFingerprintWarning({ fingerprint, likelyAlgo }) 
 /* harmony export */   FlowLoaderError: () => (/* binding */ FlowLoaderError),
 /* harmony export */   d2: () => (/* binding */ listFlowEntryNames),
 /* harmony export */   resolveFlowEntry: () => (/* binding */ resolveFlowEntry),
-/* harmony export */   sp: () => (/* binding */ requiredInputNames),
-/* harmony export */   uV: () => (/* binding */ loadFlowRegistry)
+/* harmony export */   sp: () => (/* binding */ requiredInputNames)
 /* harmony export */ });
-/* unused harmony exports FLOWS_DIR_ENV, ENTRY_MAP_FILENAME, FLOW_SCHEMA_FILENAMES, DEFAULT_FLOWS_DIR, SCHEMAS_DIR, resolveFlowsDir */
+/* unused harmony exports FLOWS_DIR_ENV, ENTRY_MAP_FILENAME, FLOW_SCHEMA_FILENAMES, DEFAULT_FLOWS_DIR, SCHEMAS_DIR, resolveFlowsDir, loadFlowRegistry */
 /* harmony import */ var node_fs__WEBPACK_IMPORTED_MODULE_0__ = __nccwpck_require__(3024);
 /* harmony import */ var node_path__WEBPACK_IMPORTED_MODULE_1__ = __nccwpck_require__(6760);
 /* harmony import */ var node_process__WEBPACK_IMPORTED_MODULE_2__ = __nccwpck_require__(1708);
@@ -38657,14 +38656,18 @@ function loadFlowRegistry({ flowsDir = null, env = node_process__WEBPACK_IMPORTE
 }
 
 /**
- * The entry names a caller may pass to `--entry`, sorted.
+ * The entry names a caller may pass to `--entry`, sorted. `flowIds` keeps only the entries that
+ * resolve to one of those Flows.
  *
  * @param {Parameters<typeof loadFlowRegistry>[0]} [options]
+ * @param {{ flowIds?: readonly string[] }} [filter]
  * @returns {string[]}
  */
-function listFlowEntryNames(options) {
+function listFlowEntryNames(options, { flowIds } = {}) {
   const { registry } = loadFlowRegistry(options);
-  return Object.keys(registry.entries).sort(compareStrings);
+  return Object.keys(registry.entries)
+    .filter((name) => flowIds === undefined || flowIds.includes(registry.entries[name]?.flow))
+    .sort(compareStrings);
 }
 
 /**
@@ -43553,376 +43556,6 @@ async function readFeedbackJsonl(inputPath) {
 
 /***/ }),
 
-/***/ 2119:
-/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
-
-
-// EXPORTS
-__nccwpck_require__.d(__webpack_exports__, {
-  ro: () => (/* binding */ COMPLETION_PURPOSES),
-  XX: () => (/* binding */ buildQaCompletionAssessment),
-  Sq: () => (/* binding */ classifyQaAudit),
-  Qe: () => (/* binding */ completionScopeForPurpose),
-  JH: () => (/* binding */ createQaCompletionCapability),
-  pm: () => (/* binding */ serializeQaArtifact),
-  $m: () => (/* binding */ validateCompletionAssessment)
-});
-
-// UNUSED EXPORTS: QA_COMPLETION_OUTCOMES, QA_COMPLETION_SCHEMA_VERSION
-
-// EXTERNAL MODULE: external "node:crypto"
-var external_node_crypto_ = __nccwpck_require__(7598);
-// EXTERNAL MODULE: external "node:fs"
-var external_node_fs_ = __nccwpck_require__(3024);
-// EXTERNAL MODULE: ./node_modules/ajv/dist/2020.js
-var _2020 = __nccwpck_require__(2210);
-;// CONCATENATED MODULE: ./src/lib/qa-evidence-projection.mjs
-// Partial projection of a QA evidence result onto completion-assessment (ADR-017 D3).
-//
-// The SSoT is docs/development/qa-evidence-contract.md §8. Only the acceptance-criterion counts and
-// the completion reasonCode are projected: `state` belongs to completion-judge (§8.2), the tests
-// evidence is never made `present`, and the QA_* reasonCodes stay in the audit result (§8.1).
-
-// A member of `$defs.completionReasonCode` in schemas/completion-assessment.schema.json;
-// tests/qa-evidence-projection.test.mjs pins that against the schema.
-const QA_PROJECTION_REASON_CODE = 'ACCEPTANCE_CRITERION_UNVERIFIED';
-
-/**
- * §8.1: project a `judgeQaEvidence` / `auditQaEvidence` result. Pure.
- *
- * @param {{ projection: { total: number, verified: number, unverified: number } | null }} result
- * @returns {{ acceptanceCriteria: { total: number, verified: number, unverified: number },
- *   reasonCodes: string[] } | null} null when the AC population is not determined
- */
-function projectQaEvidence(result) {
-  const projection = result?.projection;
-  if (projection === null || projection === undefined) return null;
-  const { total, verified, unverified } = projection;
-  return {
-    acceptanceCriteria: { total, verified, unverified },
-    reasonCodes: unverified > 0 ? [QA_PROJECTION_REASON_CODE] : [],
-  };
-}
-
-;// CONCATENATED MODULE: ./src/lib/qa-completion.mjs
-// Completion capability for QA evidence (ADR-017 D3, docs/development/qa-evidence-contract.md §8).
-//
-// Assembles a full completion-assessment from three inputs: the audit result of `auditQaEvidence`
-// (src/lib/qa-evidence.mjs), its partial projection (`projectQaEvidence`, imported, never
-// recomputed) and a pinned reference to the stored audit result (the QA artifact). The parts only
-// completion-judge can supply (tasks, requirement counts, goal validation, its own evidence) come
-// in as `judge`. The document is checked against schemas/completion-assessment.schema.json before
-// it is returned, and an invalid document throws instead of being returned.
-//
-// QA evidence alone never yields COMPLETE: the projection never makes the tests evidence
-// `present` (§8.1), and COMPLETE stays with completion-judge (§8.2). This module neither reads nor
-// writes a gate.
-
-
-
-
-
-
-
-const QA_COMPLETION_SCHEMA_VERSION = '0.1.0';
-
-// The state table. `outcome` is what the audit says about the QA population; the state is the one
-// the schema allows for it (§8.2). COMPLETE is not a value of this table.
-const QA_COMPLETION_OUTCOMES = Object.freeze({
-  'evidence-absent': 'UNVERIFIED',
-  'evidence-rejected': 'UNVERIFIED',
-  'population-undetermined': 'UNVERIFIED',
-  'all-verified': 'UNVERIFIED',
-  'unconfirmed-only': 'UNVERIFIED',
-  'failed-only': 'INCOMPLETE',
-  mixed: 'INCOMPLETE',
-});
-
-// An AC whose only unmet §5 conditions are the reported failure itself: the run was trusted and
-// it did not pass. Every other reasonCode means the result could not be confirmed.
-const FAILURE_REASON_CODES = new Set([
-  'QA_VERIFICATION_NOT_PASS',
-  'QA_VERIFICATION_ASSERTIONS_MISSING',
-]);
-// Evidence states that forbid INCOMPLETE (§8.2; schema "missing ... forbids INCOMPLETE").
-const UNCHECKED_EVIDENCE_STATES = new Set(['missing', 'unreadable']);
-const UNSATISFIED_STATES = new Set(['UNVERIFIED', 'INCOMPLETE']);
-const SHA256_PATTERN = /^[0-9a-f]{64}$/;
-// QA Only and Review + QA judge one task, so they share the task scope (ADR-017 D6).
-const SCOPE_BY_INTENT = Object.freeze({
-  'task-completion': 'task',
-  'final-convergence': 'final',
-  'qa-only': 'task',
-  'review-qa': 'task',
-});
-const COMPLETION_PURPOSES = Object.freeze(Object.keys(SCOPE_BY_INTENT));
-
-// Read on first use, as schemaValidator in qa-evidence.mjs does, so importing this module reads
-// no file.
-let schema = null;
-function completionSchema() {
-  if (!schema) {
-    schema = JSON.parse(
-      (0,external_node_fs_.readFileSync)(
-        __nccwpck_require__.ab + "completion-assessment.schema.json",
-        'utf8'
-      )
-    );
-  }
-  return schema;
-}
-const reasonCodeOrder = () => completionSchema().$defs.completionReasonCode.enum;
-
-let compiledSchema = null;
-function schemaValidator() {
-  if (!compiledSchema) {
-    // Ajv's default strictness, as compileCompletionAssessmentValidator (tests/helpers) uses:
-    // the schema's if/then branches omit `type` and do not compile with `strict: true`.
-    const ajv = new _2020({ allErrors: true, logger: false });
-    compiledSchema = ajv.compile(completionSchema());
-  }
-  return compiledSchema;
-}
-
-/**
- * Schema check plus the rules the schema delegates to code: one evidence entry per kind, and
- * `tasks.unsupportedClaims` equal to the length of `unsupportedClaims` (an absent list is empty).
- *
- * @param {unknown} document
- * @returns {{ valid: boolean, errors: object[] }}
- */
-function validateCompletionAssessment(document) {
-  const validate = schemaValidator();
-  const errors = validate(document) ? [] : [...validate.errors];
-  const kinds = Array.isArray(document?.evidence)
-    ? document.evidence.map((entry) => entry?.kind)
-    : [];
-  const duplicate = kinds.find((kind, index) => kinds.indexOf(kind) !== index);
-  if (duplicate !== undefined) {
-    errors.push({ instancePath: '/evidence', message: `duplicate evidence kind: ${duplicate}` });
-  }
-  if (document?.tasks !== undefined) {
-    const listed = Array.isArray(document.unsupportedClaims)
-      ? document.unsupportedClaims.length
-      : 0;
-    if (document.tasks?.unsupportedClaims !== listed) {
-      errors.push({
-        instancePath: '/tasks/unsupportedClaims',
-        message: `tasks.unsupportedClaims must equal the ${listed} listed unsupportedClaims`,
-      });
-    }
-  }
-  return { valid: errors.length === 0, errors };
-}
-
-/**
- * The stored form of an audit result and its sha256. The host writes `content` and passes
- * `{ path, sha256 }` back as the QA artifact, so the assessment names the exact audit it reflects.
- *
- * @param {object} audit - an `auditQaEvidence` / `judgeQaEvidence` result
- */
-function serializeQaArtifact(audit) {
-  const content = `${JSON.stringify(audit, null, 2)}\n`;
-  return { content, sha256: (0,external_node_crypto_.createHash)('sha256').update(content).digest('hex') };
-}
-
-/**
- * Classify an audit result into a row of `QA_COMPLETION_OUTCOMES`. Pure.
- *
- * @param {object | null} audit - null when the run had no QA evidence
- * @returns {{ outcome: string, confirmedFailures: string[], unconfirmed: string[] }}
- */
-function classifyQaAudit(audit) {
-  const none = { confirmedFailures: [], unconfirmed: [] };
-  if (audit === null || audit === undefined) return { outcome: 'evidence-absent', ...none };
-  const projected = projectQaEvidence(audit);
-  if (projected !== null) {
-    const { total, verified, unverified } = projected.acceptanceCriteria;
-    const verifiedCriteria = audit.criteria.filter((criterion) => criterion.verified).length;
-    if (total !== verified + unverified || verified !== verifiedCriteria) {
-      throw new Error('QA audit projection is not consistent with its criteria');
-    }
-  }
-  if (audit.accepted !== true) return { outcome: 'evidence-rejected', ...none };
-  if (projected === null) return { outcome: 'population-undetermined', ...none };
-
-  const confirmedFailures = [];
-  const unconfirmed = [];
-  for (const criterion of audit.criteria) {
-    if (criterion.verified) continue;
-    const failureOnly =
-      criterion.status === 'FAIL' &&
-      criterion.reasonCodes.every((code) => FAILURE_REASON_CODES.has(code));
-    (failureOnly ? confirmedFailures : unconfirmed).push(criterion.acId);
-  }
-  if (confirmedFailures.length + unconfirmed.length !== projected.acceptanceCriteria.unverified) {
-    throw new Error('QA audit criteria disagree with its projection');
-  }
-  let outcome = 'all-verified';
-  if (confirmedFailures.length > 0) outcome = unconfirmed.length > 0 ? 'mixed' : 'failed-only';
-  else if (unconfirmed.length > 0) outcome = 'unconfirmed-only';
-  return { outcome, confirmedFailures, unconfirmed };
-}
-
-function acceptanceEvidenceState(outcome) {
-  if (outcome === 'evidence-absent') return 'missing';
-  if (outcome === 'evidence-rejected') return 'unreadable';
-  if (outcome === 'population-undetermined') return 'partial';
-  return 'present';
-}
-
-function qaArtifactNote(audit, qaArtifact) {
-  if (audit === null || audit === undefined) return 'No QA evidence was supplied.';
-  const path = typeof qaArtifact?.path === 'string' ? qaArtifact.path.trim() : '';
-  const sha256 = typeof qaArtifact?.sha256 === 'string' ? qaArtifact.sha256.toLowerCase() : '';
-  if (path === '' || !SHA256_PATTERN.test(sha256)) {
-    throw new TypeError('qaArtifact needs a path and a sha256 when QA evidence is present');
-  }
-  if (serializeQaArtifact(audit).sha256 !== sha256) {
-    throw new Error('qaArtifact.sha256 does not match the audit result');
-  }
-  return `QA audit result: ${path} (sha256 ${sha256})`;
-}
-
-function acceptanceCounts(projected, judgeCounts) {
-  if (projected) return projected.acceptanceCriteria;
-  if (judgeCounts === undefined) return undefined;
-  // Without a determined QA population nothing was verified by QA (§8.1).
-  if (judgeCounts.verified !== 0 || judgeCounts.unverified !== judgeCounts.total) {
-    throw new Error(
-      'acceptanceCriteria must have verified 0 and unverified = total when the QA population is undetermined'
-    );
-  }
-  return judgeCounts;
-}
-
-function overallState(table, { validation, blockedBy, evidence }) {
-  if (validation?.state === 'REQUIRES_HUMAN_JUDGMENT') return 'HUMAN_JUDGMENT_REQUIRED';
-  if (Array.isArray(blockedBy) && blockedBy.length > 0) return 'BLOCKED';
-  if (table === 'INCOMPLETE' && evidence.some((e) => UNCHECKED_EVIDENCE_STATES.has(e.state))) {
-    return 'UNVERIFIED';
-  }
-  return table;
-}
-
-/**
- * Build and validate the completion-assessment for a QA run.
- *
- * Scope responsibilities: `task` needs `judge.tasks`; `final` needs `judge.requirements` and
- * `judge.validation`, and acceptance-criterion counts from the projection or, when the population
- * is undetermined, `judge.acceptanceCriteria` with `verified: 0`. `verification` is emitted
- * whenever AC counts exist, so `judge.requirements` is then required at either scope.
- *
- * @param {object} input
- * @param {'task' | 'final'} input.scope
- * @param {object | null} input.audit - `auditQaEvidence` result, null when no QA evidence was given
- * @param {{ path: string, sha256: string }} [input.qaArtifact] - required when `audit` is not null
- * @param {object} [input.judge]
- * @returns {{ assessment: object, qa: ReturnType<typeof classifyQaAudit> }}
- */
-function buildQaCompletionAssessment({ scope, audit, qaArtifact, judge = {} }) {
-  const qa = classifyQaAudit(audit);
-  const projected = qa.outcome === 'evidence-absent' ? null : projectQaEvidence(audit);
-  const judgeEvidence = Array.isArray(judge.evidence) ? judge.evidence : [];
-  if (judgeEvidence.some((entry) => entry?.kind === 'acceptanceCriteria')) {
-    throw new Error('the acceptanceCriteria evidence entry belongs to the QA capability');
-  }
-  const evidence = [
-    ...judgeEvidence,
-    {
-      kind: 'acceptanceCriteria',
-      state: acceptanceEvidenceState(qa.outcome),
-      note: qaArtifactNote(audit, qaArtifact),
-    },
-  ];
-
-  const judgeReasonCodes = Array.isArray(judge.reasonCodes) ? judge.reasonCodes : [];
-  const order = reasonCodeOrder();
-  const unknownCode = judgeReasonCodes.find((code) => !order.includes(code));
-  if (unknownCode !== undefined) {
-    throw new Error(
-      `judge.reasonCodes has a value outside the completion vocabulary: ${unknownCode}`
-    );
-  }
-  const reasonCodes = new Set(judgeReasonCodes);
-  if (projected) projected.reasonCodes.forEach((code) => reasonCodes.add(code));
-  if (!projected || projected.reasonCodes.length === 0) {
-    reasonCodes.add('EVIDENCE_SOURCE_UNAVAILABLE');
-  }
-  if (!projected) reasonCodes.add('ACCEPTANCE_CRITERION_UNVERIFIED');
-
-  const assessment = {
-    schemaVersion: QA_COMPLETION_SCHEMA_VERSION,
-    scope,
-    mode: 'observe',
-    state: overallState(QA_COMPLETION_OUTCOMES[qa.outcome], {
-      validation: judge.validation,
-      blockedBy: judge.blockedBy,
-      evidence,
-    }),
-    reasonCodes: order.filter((code) => reasonCodes.has(code)),
-  };
-  if (UNSATISFIED_STATES.has(assessment.state) && reasonCodes.has('ALL_REQUIREMENTS_SATISFIED')) {
-    throw new Error(`ALL_REQUIREMENTS_SATISFIED contradicts state ${assessment.state}`);
-  }
-  const acceptanceCriteria = acceptanceCounts(projected, judge.acceptanceCriteria);
-  if (acceptanceCriteria !== undefined || scope === 'final') {
-    if (acceptanceCriteria === undefined) {
-      throw new TypeError('final scope needs acceptance-criterion counts');
-    }
-    if (judge.requirements === undefined) {
-      throw new TypeError('verification needs judge.requirements');
-    }
-    assessment.verification = { requirements: judge.requirements, acceptanceCriteria };
-  }
-  if (scope === 'final') assessment.validation = judge.validation;
-  for (const key of ['tasks', 'unsupportedClaims', 'unresolvedRefs', 'humanJudgment']) {
-    if (judge[key] !== undefined) assessment[key] = judge[key];
-  }
-  assessment.evidence = evidence;
-  if (assessment.state === 'BLOCKED') assessment.blockedBy = judge.blockedBy;
-
-  const { valid, errors } = validateCompletionAssessment(assessment);
-  if (!valid) {
-    throw new Error(`completion-assessment failed validation: ${JSON.stringify(errors)}`);
-  }
-  return { assessment, qa };
-}
-
-/**
- * The completion scope a Flow intent resolves to, as `$defs/completionScope` in the schema pairs
- * them (`qa-only` and `review-qa` are task scope). `undefined` for any other purpose, inherited
- * property names included.
- *
- * @param {unknown} purpose - a Flow's `intent.purpose`
- * @returns {'task' | 'final' | undefined}
- */
-function completionScopeForPurpose(purpose) {
-  return Object.hasOwn(SCOPE_BY_INTENT, purpose) ? SCOPE_BY_INTENT[purpose] : undefined;
-}
-
-/**
- * The `evaluate-completion` capability for `executeFlow` (src/lib/flow-runner.mjs), injected as
- * `capabilities['evaluate-completion']`. The scope follows the Flow's intent
- * (`completionScopeForPurpose`).
- *
- * @param {Omit<Parameters<typeof buildQaCompletionAssessment>[0], 'scope'>} input
- */
-function createQaCompletionCapability({ audit, qaArtifact, judge = {} }) {
-  return (context) => {
-    const scope = completionScopeForPurpose(context?.document?.intent?.purpose);
-    if (scope === undefined) {
-      throw new Error(
-        `evaluate-completion runs only in a Flow whose purpose is one of ${COMPLETION_PURPOSES.join(', ')}`
-      );
-    }
-    return buildQaCompletionAssessment({ scope, audit, qaArtifact, judge });
-  };
-}
-
-
-/***/ }),
-
 /***/ 1337:
 /***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
 
@@ -44973,215 +44606,21 @@ function qaEvidencePublicPaths(input) {
 
 /***/ }),
 
-/***/ 5945:
+/***/ 9677:
 /***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
 
 /* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
-/* harmony export */   W1: () => (/* binding */ runQaCompletionFlow),
-/* harmony export */   dW: () => (/* binding */ QA_FLOW_IDS),
-/* harmony export */   v4: () => (/* binding */ listQaEntryNames)
+/* harmony export */   b: () => (/* binding */ QA_ONLY_FLOW_ID),
+/* harmony export */   d: () => (/* binding */ QA_FLOW_IDS)
 /* harmony export */ });
-/* unused harmony export prepareQaCompletionCapability */
-/* harmony import */ var _flow_loader_mjs__WEBPACK_IMPORTED_MODULE_0__ = __nccwpck_require__(4357);
-/* harmony import */ var _flow_runner_mjs__WEBPACK_IMPORTED_MODULE_1__ = __nccwpck_require__(5550);
-/* harmony import */ var _qa_completion_mjs__WEBPACK_IMPORTED_MODULE_2__ = __nccwpck_require__(2119);
-// Host-side wiring of the QA completion capability (ADR-017 T12,
-// docs/development/qa-evidence-contract.md §8.3.1).
-//
-// Fixes the order the contract requires: the final audit result (with `skillFindings` and any
-// other later field) is serialized once, that content is stored, the store is confirmed, and only
-// then is the capability built from the same audit and `{ path, sha256 }`. Serialization and the
-// hash come from `serializeQaArtifact`, the scope from `completionScopeForPurpose`, and the judge
-// check is a dry run of `buildQaCompletionAssessment`, so none of them is re-derived here. This
-// module writes nothing itself: the caller supplies the writer, and owns that the stored bytes are
-// `content`.
+// The QA Flows (ADR-017 D6). Kept free of imports so the parse layer and the Markdown summary can
+// tell a QA Flow apart without loading the Flow runner (`qa-flow-wiring.mjs` imports it).
 
-
-
-
-/** The Flows the QA completion capability may be injected into (ADR-017 D6). */
+/** The Flows the QA completion capability may be injected into. */
 const QA_FLOW_IDS = Object.freeze(['qa-only-review', 'qa-review']);
 
-/**
- * The entry names of the entry map that resolve to a QA Flow, sorted.
- *
- * @param {Parameters<typeof loadFlowRegistry>[0]} [options]
- * @returns {string[]}
- */
-function listQaEntryNames(options) {
-  const { registry } = (0,_flow_loader_mjs__WEBPACK_IMPORTED_MODULE_0__/* .loadFlowRegistry */ .uV)(options);
-  return Object.keys(registry.entries)
-    .filter((name) => QA_FLOW_IDS.includes(registry.entries[name]?.flow))
-    .sort();
-}
-
-function deepFreeze(value) {
-  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    Object.values(value).forEach(deepFreeze);
-  }
-  return value;
-}
-
-/**
- * Store the final QA audit result and build the `evaluate-completion` capability for it.
- *
- * `write({ path, content, sha256 })` must store `content` whole at `path` and return (or resolve
- * to) `true` once the store is complete. Any other value means it refused to store or replace
- * the file; a throw or rejection means the store failed. The writer is not called when
- * `finalAudit` is null (no QA evidence), and no QA artifact is then pinned.
- *
- * The audit is stored before the judge parts are checked, so a run whose judge parts are
- * incomplete still keeps its audit result; it only gets no capability. The judge is copied and
- * frozen before the check, and the capability uses that copy, so a later change to `judge` cannot
- * reach a capability that was checked against the earlier value. The capability runs only in a
- * Flow whose intent is `purpose`, the one the check used.
- *
- * Throws, instead of returning `judge-invalid`, when the failure does not come from the judge:
- * an unknown `purpose`, an audit whose projection disagrees with its criteria, or a completion
- * schema that cannot be read or compiled. All three throw before the writer is called, so nothing
- * is stored.
- *
- * @param {object} input
- * @param {object | null} input.finalAudit - the audit result after every later field was added
- * @param {string} input.path - the path the assessment records for the stored audit
- * @param {string} input.purpose - the Flow's `intent.purpose` (one of `COMPLETION_PURPOSES`)
- * @param {object} [input.judge] - the completion-judge parts (`tasks` for task scope, ...)
- * @param {(file: { path: string, content: string, sha256: string }) => unknown} input.write
- * @returns {Promise<
- *   | { ok: true, capability: Function, qaArtifact: { path: string, sha256: string } | undefined }
- *   | { ok: false, reason: 'write-failed' | 'write-refused' | 'judge-invalid', message: string,
- *       qaArtifact?: { path: string, sha256: string } }
- * >}
- */
-async function prepareQaCompletionCapability({
-  finalAudit,
-  path,
-  purpose,
-  judge = {},
-  write,
-}) {
-  const scope = (0,_qa_completion_mjs__WEBPACK_IMPORTED_MODULE_2__/* .completionScopeForPurpose */ .Qe)(purpose);
-  if (scope === undefined) {
-    throw new TypeError(`purpose must be one of ${_qa_completion_mjs__WEBPACK_IMPORTED_MODULE_2__/* .COMPLETION_PURPOSES */ .ro.join(', ')}: ${purpose}`);
-  }
-  if (typeof write !== 'function') throw new TypeError('write must be a function');
-  // The checks that do not depend on the judge run before the store and throw, so an
-  // inconsistent audit is not stored and whatever the dry run below throws comes from the judge.
-  (0,_qa_completion_mjs__WEBPACK_IMPORTED_MODULE_2__/* .classifyQaAudit */ .Sq)(finalAudit);
-  (0,_qa_completion_mjs__WEBPACK_IMPORTED_MODULE_2__/* .validateCompletionAssessment */ .$m)({});
-
-  let qaArtifact;
-  if (finalAudit !== null && finalAudit !== undefined) {
-    const { content, sha256 } = (0,_qa_completion_mjs__WEBPACK_IMPORTED_MODULE_2__/* .serializeQaArtifact */ .pm)(finalAudit);
-    let stored;
-    try {
-      stored = await write({ path, content, sha256 });
-    } catch (error) {
-      return { ok: false, reason: 'write-failed', message: error?.message ?? String(error) };
-    }
-    if (stored !== true) {
-      return {
-        ok: false,
-        reason: 'write-refused',
-        message: 'the writer did not confirm that the QA audit result was stored',
-      };
-    }
-    qaArtifact = { path, sha256 };
-  }
-
-  let checkedJudge;
-  try {
-    checkedJudge = deepFreeze(structuredClone(judge));
-    (0,_qa_completion_mjs__WEBPACK_IMPORTED_MODULE_2__/* .buildQaCompletionAssessment */ .XX)({ scope, audit: finalAudit, qaArtifact, judge: checkedJudge });
-  } catch (error) {
-    return { ok: false, reason: 'judge-invalid', message: error.message, qaArtifact };
-  }
-  const evaluate = (0,_qa_completion_mjs__WEBPACK_IMPORTED_MODULE_2__/* .createQaCompletionCapability */ .JH)({
-    audit: finalAudit,
-    qaArtifact,
-    judge: checkedJudge,
-  });
-  return {
-    ok: true,
-    capability: (context) => {
-      const flowPurpose = context?.document?.intent?.purpose;
-      if (flowPurpose !== purpose) {
-        throw new Error(
-          `evaluate-completion was prepared for a ${purpose} Flow, not ${flowPurpose}`
-        );
-      }
-      return evaluate(context);
-    },
-    qaArtifact,
-  };
-}
-
-/**
- * Run a QA Flow in observe mode with the completion capability `prepareQaCompletionCapability`
- * builds for it, and nothing else: the other steps stay `not-implemented` or `skipped`, and the
- * result feeds no gate. Throws for a Flow outside `QA_FLOW_IDS` before anything is stored, so
- * the capability is never injected into a Review Only Flow.
- *
- * `judge` undefined means the caller has no source for the completion-judge parts. The audit is
- * still pinned through `write`, and the failed check is then reported as `judge-unavailable`
- * rather than `judge-invalid`.
- *
- * @param {object} input
- * @param {object} input.document - a QA Flow document
- * @param {object | null} input.finalAudit
- * @param {string} input.path
- * @param {object} [input.judge]
- * @param {(file: { path: string, content: string, sha256: string }) => unknown} input.write
- * @param {Record<string, unknown>} [input.inputs] - the Flow inputs the caller can vouch for
- * @returns {Promise<{
- *   prepared: Awaited<ReturnType<typeof prepareQaCompletionCapability>>,
- *   flow: Awaited<ReturnType<typeof executeFlow>>,
- *   completion: object | undefined,
- *   assessment: object | null,
- * }>}
- */
-async function runQaCompletionFlow({
-  document,
-  finalAudit,
-  path,
-  judge,
-  write,
-  inputs = {},
-}) {
-  if (!QA_FLOW_IDS.includes(document?.id)) {
-    throw new TypeError(
-      `the QA completion capability runs only in ${QA_FLOW_IDS.join(', ')}: ${document?.id}`
-    );
-  }
-  let prepared = await prepareQaCompletionCapability({
-    finalAudit,
-    path,
-    purpose: document.intent?.purpose,
-    judge: judge ?? {},
-    write,
-  });
-  if (judge === undefined && prepared.reason === 'judge-invalid') {
-    prepared = {
-      ...prepared,
-      reason: 'judge-unavailable',
-      message: 'no source supplies the completion-judge parts on this path yet',
-    };
-  }
-  const flow = await (0,_flow_runner_mjs__WEBPACK_IMPORTED_MODULE_1__.executeFlow)({
-    document,
-    capabilities: prepared.ok ? { 'evaluate-completion': prepared.capability } : {},
-    inputs,
-    mode: 'observe',
-  });
-  const completion = flow.steps.find((step) => step.id === 'evaluate-completion');
-  return {
-    prepared,
-    flow,
-    completion,
-    assessment: completion?.outcome === 'executed' ? (completion.result?.assessment ?? null) : null,
-  };
-}
+/** QA Only: no code review, so `river run` selects no skill and reviews nothing. */
+const QA_ONLY_FLOW_ID = 'qa-only-review';
 
 
 /***/ }),
@@ -53616,8 +53055,8 @@ var review_plan_generator = __nccwpck_require__(8069);
 var expires_at = __nccwpck_require__(5009);
 // EXTERNAL MODULE: ./src/lib/flow-loader.mjs
 var flow_loader = __nccwpck_require__(4357);
-// EXTERNAL MODULE: ./src/lib/qa-flow-wiring.mjs
-var qa_flow_wiring = __nccwpck_require__(5945);
+// EXTERNAL MODULE: ./src/lib/qa-flows.mjs
+var qa_flows = __nccwpck_require__(9677);
 ;// CONCATENATED MODULE: ./src/cli/parse/positionals.mjs
 // `parseArgs` の positional 取り込み。src/cli.mjs から純粋に移設したもので、
 // 判定も副作用も変えていない（#2011 AC7 後のリファクタリング Step 1）。
@@ -117717,29 +117156,701 @@ Dependencies: ${
 
 // EXTERNAL MODULE: ./src/lib/qa-evidence.mjs
 var qa_evidence = __nccwpck_require__(1337);
-// EXTERNAL MODULE: ./src/lib/qa-completion.mjs + 1 modules
-var qa_completion = __nccwpck_require__(2119);
+;// CONCATENATED MODULE: ./src/lib/qa-evidence-projection.mjs
+// Partial projection of a QA evidence result onto completion-assessment (ADR-017 D3).
+//
+// The SSoT is docs/development/qa-evidence-contract.md §8. Only the acceptance-criterion counts and
+// the completion reasonCode are projected: `state` belongs to completion-judge (§8.2), the tests
+// evidence is never made `present`, and the QA_* reasonCodes stay in the audit result (§8.1).
+
+// A member of `$defs.completionReasonCode` in schemas/completion-assessment.schema.json;
+// tests/qa-evidence-projection.test.mjs pins that against the schema.
+const QA_PROJECTION_REASON_CODE = 'ACCEPTANCE_CRITERION_UNVERIFIED';
+
+/**
+ * §8.1: project a `judgeQaEvidence` / `auditQaEvidence` result. Pure.
+ *
+ * @param {{ projection: { total: number, verified: number, unverified: number } | null }} result
+ * @returns {{ acceptanceCriteria: { total: number, verified: number, unverified: number },
+ *   reasonCodes: string[] } | null} null when the AC population is not determined
+ */
+function projectQaEvidence(result) {
+  const projection = result?.projection;
+  if (projection === null || projection === undefined) return null;
+  const { total, verified, unverified } = projection;
+  return {
+    acceptanceCriteria: { total, verified, unverified },
+    reasonCodes: unverified > 0 ? [QA_PROJECTION_REASON_CODE] : [],
+  };
+}
+
+;// CONCATENATED MODULE: ./src/lib/qa-completion.mjs
+// Completion capability for QA evidence (ADR-017 D3, docs/development/qa-evidence-contract.md §8).
+//
+// Assembles a full completion-assessment from three inputs: the audit result of `auditQaEvidence`
+// (src/lib/qa-evidence.mjs), its partial projection (`projectQaEvidence`, imported, never
+// recomputed) and a pinned reference to the stored audit result (the QA artifact). The parts only
+// completion-judge can supply (tasks, requirement counts, goal validation, its own evidence) come
+// in as `judge`. The document is checked against schemas/completion-assessment.schema.json before
+// it is returned, and an invalid document throws instead of being returned.
+//
+// QA evidence alone never yields COMPLETE: the projection never makes the tests evidence
+// `present` (§8.1), and COMPLETE stays with completion-judge (§8.2). This module neither reads nor
+// writes a gate.
+
+
+
+
+
+
+
+const QA_COMPLETION_SCHEMA_VERSION = '0.1.0';
+
+// The state table. `outcome` is what the audit says about the QA population; the state is the one
+// the schema allows for it (§8.2). COMPLETE is not a value of this table.
+const QA_COMPLETION_OUTCOMES = Object.freeze({
+  'evidence-absent': 'UNVERIFIED',
+  'evidence-rejected': 'UNVERIFIED',
+  'population-undetermined': 'UNVERIFIED',
+  'all-verified': 'UNVERIFIED',
+  'unconfirmed-only': 'UNVERIFIED',
+  'failed-only': 'INCOMPLETE',
+  mixed: 'INCOMPLETE',
+});
+
+// An AC whose only unmet §5 conditions are the reported failure itself: the run was trusted and
+// it did not pass. Every other reasonCode means the result could not be confirmed.
+const FAILURE_REASON_CODES = new Set([
+  'QA_VERIFICATION_NOT_PASS',
+  'QA_VERIFICATION_ASSERTIONS_MISSING',
+]);
+// Evidence states that forbid INCOMPLETE (§8.2; schema "missing ... forbids INCOMPLETE").
+const UNCHECKED_EVIDENCE_STATES = new Set(['missing', 'unreadable']);
+const UNSATISFIED_STATES = new Set(['UNVERIFIED', 'INCOMPLETE']);
+const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+// QA Only and Review + QA judge one task, so they share the task scope (ADR-017 D6).
+const SCOPE_BY_INTENT = Object.freeze({
+  'task-completion': 'task',
+  'final-convergence': 'final',
+  'qa-only': 'task',
+  'review-qa': 'task',
+});
+const COMPLETION_PURPOSES = Object.freeze(Object.keys(SCOPE_BY_INTENT));
+
+// Read on first use, as schemaValidator in qa-evidence.mjs does, so importing this module reads
+// no file.
+let schema = null;
+function completionSchema() {
+  if (!schema) {
+    schema = JSON.parse(
+      (0,external_node_fs_.readFileSync)(
+        __nccwpck_require__.ab + "completion-assessment.schema.json",
+        'utf8'
+      )
+    );
+  }
+  return schema;
+}
+const reasonCodeOrder = () => completionSchema().$defs.completionReasonCode.enum;
+
+let compiledSchema = null;
+function schemaValidator() {
+  if (!compiledSchema) {
+    // Ajv's default strictness, as compileCompletionAssessmentValidator (tests/helpers) uses:
+    // the schema's if/then branches omit `type` and do not compile with `strict: true`.
+    const ajv = new _2020({ allErrors: true, logger: false });
+    compiledSchema = ajv.compile(completionSchema());
+  }
+  return compiledSchema;
+}
+
+/**
+ * Schema check plus the rules the schema delegates to code: one evidence entry per kind, and
+ * `tasks.unsupportedClaims` equal to the length of `unsupportedClaims` (an absent list is empty).
+ *
+ * @param {unknown} document
+ * @returns {{ valid: boolean, errors: object[] }}
+ */
+function validateCompletionAssessment(document) {
+  const validate = schemaValidator();
+  const errors = validate(document) ? [] : [...validate.errors];
+  const kinds = Array.isArray(document?.evidence)
+    ? document.evidence.map((entry) => entry?.kind)
+    : [];
+  const duplicate = kinds.find((kind, index) => kinds.indexOf(kind) !== index);
+  if (duplicate !== undefined) {
+    errors.push({ instancePath: '/evidence', message: `duplicate evidence kind: ${duplicate}` });
+  }
+  if (document?.tasks !== undefined) {
+    const listed = Array.isArray(document.unsupportedClaims)
+      ? document.unsupportedClaims.length
+      : 0;
+    if (document.tasks?.unsupportedClaims !== listed) {
+      errors.push({
+        instancePath: '/tasks/unsupportedClaims',
+        message: `tasks.unsupportedClaims must equal the ${listed} listed unsupportedClaims`,
+      });
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * The stored form of an audit result and its sha256. The host writes `content` and passes
+ * `{ path, sha256 }` back as the QA artifact, so the assessment names the exact audit it reflects.
+ *
+ * @param {object} audit - an `auditQaEvidence` / `judgeQaEvidence` result
+ */
+function serializeQaArtifact(audit) {
+  const content = `${JSON.stringify(audit, null, 2)}\n`;
+  return { content, sha256: (0,external_node_crypto_.createHash)('sha256').update(content).digest('hex') };
+}
+
+/**
+ * Classify an audit result into a row of `QA_COMPLETION_OUTCOMES`. Pure.
+ *
+ * @param {object | null} audit - null when the run had no QA evidence
+ * @returns {{ outcome: string, confirmedFailures: string[], unconfirmed: string[] }}
+ */
+function classifyQaAudit(audit) {
+  const none = { confirmedFailures: [], unconfirmed: [] };
+  if (audit === null || audit === undefined) return { outcome: 'evidence-absent', ...none };
+  const projected = projectQaEvidence(audit);
+  if (projected !== null) {
+    const { total, verified, unverified } = projected.acceptanceCriteria;
+    const verifiedCriteria = audit.criteria.filter((criterion) => criterion.verified).length;
+    if (total !== verified + unverified || verified !== verifiedCriteria) {
+      throw new Error('QA audit projection is not consistent with its criteria');
+    }
+  }
+  if (audit.accepted !== true) return { outcome: 'evidence-rejected', ...none };
+  if (projected === null) return { outcome: 'population-undetermined', ...none };
+
+  const confirmedFailures = [];
+  const unconfirmed = [];
+  for (const criterion of audit.criteria) {
+    if (criterion.verified) continue;
+    const failureOnly =
+      criterion.status === 'FAIL' &&
+      criterion.reasonCodes.every((code) => FAILURE_REASON_CODES.has(code));
+    (failureOnly ? confirmedFailures : unconfirmed).push(criterion.acId);
+  }
+  if (confirmedFailures.length + unconfirmed.length !== projected.acceptanceCriteria.unverified) {
+    throw new Error('QA audit criteria disagree with its projection');
+  }
+  let outcome = 'all-verified';
+  if (confirmedFailures.length > 0) outcome = unconfirmed.length > 0 ? 'mixed' : 'failed-only';
+  else if (unconfirmed.length > 0) outcome = 'unconfirmed-only';
+  return { outcome, confirmedFailures, unconfirmed };
+}
+
+function acceptanceEvidenceState(outcome) {
+  if (outcome === 'evidence-absent') return 'missing';
+  if (outcome === 'evidence-rejected') return 'unreadable';
+  if (outcome === 'population-undetermined') return 'partial';
+  return 'present';
+}
+
+function qaArtifactNote(audit, qaArtifact) {
+  if (audit === null || audit === undefined) return 'No QA evidence was supplied.';
+  const path = typeof qaArtifact?.path === 'string' ? qaArtifact.path.trim() : '';
+  const sha256 = typeof qaArtifact?.sha256 === 'string' ? qaArtifact.sha256.toLowerCase() : '';
+  if (path === '' || !SHA256_PATTERN.test(sha256)) {
+    throw new TypeError('qaArtifact needs a path and a sha256 when QA evidence is present');
+  }
+  if (serializeQaArtifact(audit).sha256 !== sha256) {
+    throw new Error('qaArtifact.sha256 does not match the audit result');
+  }
+  return `QA audit result: ${path} (sha256 ${sha256})`;
+}
+
+function acceptanceCounts(projected, judgeCounts) {
+  if (projected) return projected.acceptanceCriteria;
+  if (judgeCounts === undefined) return undefined;
+  // Without a determined QA population nothing was verified by QA (§8.1).
+  if (judgeCounts.verified !== 0 || judgeCounts.unverified !== judgeCounts.total) {
+    throw new Error(
+      'acceptanceCriteria must have verified 0 and unverified = total when the QA population is undetermined'
+    );
+  }
+  return judgeCounts;
+}
+
+function overallState(table, { validation, blockedBy, evidence }) {
+  if (validation?.state === 'REQUIRES_HUMAN_JUDGMENT') return 'HUMAN_JUDGMENT_REQUIRED';
+  if (Array.isArray(blockedBy) && blockedBy.length > 0) return 'BLOCKED';
+  if (table === 'INCOMPLETE' && evidence.some((e) => UNCHECKED_EVIDENCE_STATES.has(e.state))) {
+    return 'UNVERIFIED';
+  }
+  return table;
+}
+
+/**
+ * Build and validate the completion-assessment for a QA run.
+ *
+ * Scope responsibilities: `task` needs `judge.tasks`; `final` needs `judge.requirements` and
+ * `judge.validation`, and acceptance-criterion counts from the projection or, when the population
+ * is undetermined, `judge.acceptanceCriteria` with `verified: 0`. `verification` is emitted
+ * whenever AC counts exist, so `judge.requirements` is then required at either scope.
+ *
+ * @param {object} input
+ * @param {'task' | 'final'} input.scope
+ * @param {object | null} input.audit - `auditQaEvidence` result, null when no QA evidence was given
+ * @param {{ path: string, sha256: string }} [input.qaArtifact] - required when `audit` is not null
+ * @param {object} [input.judge]
+ * @returns {{ assessment: object, qa: ReturnType<typeof classifyQaAudit> }}
+ */
+function buildQaCompletionAssessment({ scope, audit, qaArtifact, judge = {} }) {
+  const qa = classifyQaAudit(audit);
+  const projected = qa.outcome === 'evidence-absent' ? null : projectQaEvidence(audit);
+  const judgeEvidence = Array.isArray(judge.evidence) ? judge.evidence : [];
+  if (judgeEvidence.some((entry) => entry?.kind === 'acceptanceCriteria')) {
+    throw new Error('the acceptanceCriteria evidence entry belongs to the QA capability');
+  }
+  const evidence = [
+    ...judgeEvidence,
+    {
+      kind: 'acceptanceCriteria',
+      state: acceptanceEvidenceState(qa.outcome),
+      note: qaArtifactNote(audit, qaArtifact),
+    },
+  ];
+
+  const judgeReasonCodes = Array.isArray(judge.reasonCodes) ? judge.reasonCodes : [];
+  const order = reasonCodeOrder();
+  const unknownCode = judgeReasonCodes.find((code) => !order.includes(code));
+  if (unknownCode !== undefined) {
+    throw new Error(
+      `judge.reasonCodes has a value outside the completion vocabulary: ${unknownCode}`
+    );
+  }
+  const reasonCodes = new Set(judgeReasonCodes);
+  if (projected) projected.reasonCodes.forEach((code) => reasonCodes.add(code));
+  if (!projected || projected.reasonCodes.length === 0) {
+    reasonCodes.add('EVIDENCE_SOURCE_UNAVAILABLE');
+  }
+  if (!projected) reasonCodes.add('ACCEPTANCE_CRITERION_UNVERIFIED');
+
+  const assessment = {
+    schemaVersion: QA_COMPLETION_SCHEMA_VERSION,
+    scope,
+    mode: 'observe',
+    state: overallState(QA_COMPLETION_OUTCOMES[qa.outcome], {
+      validation: judge.validation,
+      blockedBy: judge.blockedBy,
+      evidence,
+    }),
+    reasonCodes: order.filter((code) => reasonCodes.has(code)),
+  };
+  if (UNSATISFIED_STATES.has(assessment.state) && reasonCodes.has('ALL_REQUIREMENTS_SATISFIED')) {
+    throw new Error(`ALL_REQUIREMENTS_SATISFIED contradicts state ${assessment.state}`);
+  }
+  const acceptanceCriteria = acceptanceCounts(projected, judge.acceptanceCriteria);
+  if (acceptanceCriteria !== undefined || scope === 'final') {
+    if (acceptanceCriteria === undefined) {
+      throw new TypeError('final scope needs acceptance-criterion counts');
+    }
+    if (judge.requirements === undefined) {
+      throw new TypeError('verification needs judge.requirements');
+    }
+    assessment.verification = { requirements: judge.requirements, acceptanceCriteria };
+  }
+  if (scope === 'final') assessment.validation = judge.validation;
+  for (const key of ['tasks', 'unsupportedClaims', 'unresolvedRefs', 'humanJudgment']) {
+    if (judge[key] !== undefined) assessment[key] = judge[key];
+  }
+  assessment.evidence = evidence;
+  if (assessment.state === 'BLOCKED') assessment.blockedBy = judge.blockedBy;
+
+  const { valid, errors } = validateCompletionAssessment(assessment);
+  if (!valid) {
+    throw new Error(`completion-assessment failed validation: ${JSON.stringify(errors)}`);
+  }
+  return { assessment, qa };
+}
+
+/**
+ * The completion scope a Flow intent resolves to, as `$defs/completionScope` in the schema pairs
+ * them (`qa-only` and `review-qa` are task scope). `undefined` for any other purpose, inherited
+ * property names included.
+ *
+ * @param {unknown} purpose - a Flow's `intent.purpose`
+ * @returns {'task' | 'final' | undefined}
+ */
+function completionScopeForPurpose(purpose) {
+  return Object.hasOwn(SCOPE_BY_INTENT, purpose) ? SCOPE_BY_INTENT[purpose] : undefined;
+}
+
+/**
+ * The `evaluate-completion` capability for `executeFlow` (src/lib/flow-runner.mjs), injected as
+ * `capabilities['evaluate-completion']`. The scope follows the Flow's intent
+ * (`completionScopeForPurpose`).
+ *
+ * @param {Omit<Parameters<typeof buildQaCompletionAssessment>[0], 'scope'>} input
+ */
+function createQaCompletionCapability({ audit, qaArtifact, judge = {} }) {
+  return (context) => {
+    const scope = completionScopeForPurpose(context?.document?.intent?.purpose);
+    if (scope === undefined) {
+      throw new Error(
+        `evaluate-completion runs only in a Flow whose purpose is one of ${COMPLETION_PURPOSES.join(', ')}`
+      );
+    }
+    return buildQaCompletionAssessment({ scope, audit, qaArtifact, judge });
+  };
+}
+
+;// CONCATENATED MODULE: ./src/cli/commands/qa-output-path.mjs
+// The create-only output files of `river run`'s QA flags (`--qa-audit-output`,
+// `--qa-completion-output`), checked by one rule so neither can replace what the QA audits.
+
+
+
+
+function isWithin(child, root) {
+  const relative = external_node_path_.relative(root, child);
+  return relative === '' || (relative.split(external_node_path_.sep)[0] !== '..' && !external_node_path_.isAbsolute(relative));
+}
+
+/**
+ * Check an output file before anything is observed, reviewed or written.
+ *
+ * The file is created, never overwritten: an existing path (a symlink included, so nothing
+ * outside the named path is written through it), the evidence file, anything under
+ * `--qa-artifacts` and each `reserved` file are refused. `reserved` paths are compared without
+ * case, because a case-insensitive file system (the macOS default) names one file by both.
+ *
+ * @param {string} given - the path as typed, relative to the working directory
+ * @param {{ qaEvidenceFile: string, qaArtifactsDir: string | null }} parsed
+ * @param {Array<{ path: string, flag: string }>} [reserved] - files this output must not be
+ * @returns {string} the path to create
+ */
+function resolveCreateOnlyOutput(given, parsed, reserved = []) {
+  const output = external_node_path_.resolve(external_node_process_.cwd(), given);
+  if (output === external_node_path_.resolve(external_node_process_.cwd(), parsed.qaEvidenceFile)) {
+    throw new Error('it is the --qa-evidence file');
+  }
+  let existing;
+  try {
+    existing = (0,external_node_fs_.lstatSync)(output, { throwIfNoEntry: false });
+  } catch (error) {
+    if (error.code === 'ENOTDIR') throw new Error('its parent is not a directory');
+    throw error;
+  }
+  if (existing) throw new Error('the path already exists');
+  let parent;
+  try {
+    parent = (0,external_node_fs_.realpathSync)(external_node_path_.dirname(output));
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error('its parent directory does not exist');
+    throw error;
+  }
+  if (!(0,external_node_fs_.statSync)(parent).isDirectory()) throw new Error('its parent is not a directory');
+  const target = external_node_path_.join(parent, external_node_path_.basename(output));
+  for (const file of reserved) {
+    if (target.toLowerCase() === file.path.toLowerCase()) {
+      throw new Error(`it is the ${file.flag} file`);
+    }
+  }
+  if (parsed.qaArtifactsDir !== null) {
+    const artifacts = external_node_path_.resolve(external_node_process_.cwd(), parsed.qaArtifactsDir);
+    let realArtifacts = artifacts;
+    try {
+      realArtifacts = (0,external_node_fs_.realpathSync)(artifacts);
+    } catch {
+      // A missing directory has no real path; the lexical check above still applies.
+    }
+    if (isWithin(output, artifacts) || isWithin(target, realArtifacts)) {
+      throw new Error('it is inside --qa-artifacts');
+    }
+  }
+  return target;
+}
+
+// EXTERNAL MODULE: ./src/lib/flow-runner.mjs
+var flow_runner = __nccwpck_require__(5550);
+;// CONCATENATED MODULE: ./src/lib/qa-flow-wiring.mjs
+// Host-side wiring of the QA completion capability (ADR-017 T12,
+// docs/development/qa-evidence-contract.md §8.3.1).
+//
+// Fixes the order the contract requires: the final audit result (with `skillFindings` and any
+// other later field) is serialized once, that content is stored, the store is confirmed, and only
+// then is the capability built from the same audit and `{ path, sha256 }`. Serialization and the
+// hash come from `serializeQaArtifact`, the scope from `completionScopeForPurpose`, and the judge
+// check is a dry run of `buildQaCompletionAssessment`, so none of them is re-derived here. This
+// module writes nothing itself: the caller supplies the writer, and owns that the stored bytes are
+// `content`.
+
+
+
+
+function deepFreeze(value) {
+  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    Object.values(value).forEach(deepFreeze);
+  }
+  return value;
+}
+
+/**
+ * Store the final QA audit result and build the `evaluate-completion` capability for it.
+ *
+ * `write({ path, content, sha256 })` must store `content` whole at `path` and return (or resolve
+ * to) `true` once the store is complete. Any other value means it refused to store or replace
+ * the file; a throw or rejection means the store failed. The writer is not called when
+ * `finalAudit` is null (no QA evidence), and no QA artifact is then pinned.
+ *
+ * The audit is stored before the judge parts are checked, so a run whose judge parts are
+ * incomplete still keeps its audit result; it only gets no capability. The judge is copied and
+ * frozen before the check, and the capability uses that copy, so a later change to `judge` cannot
+ * reach a capability that was checked against the earlier value. The capability runs only in a
+ * Flow whose intent is `purpose`, the one the check used.
+ *
+ * Throws, instead of returning `judge-invalid`, when the failure does not come from the judge:
+ * an unknown `purpose`, an audit whose projection disagrees with its criteria, or a completion
+ * schema that cannot be read or compiled. All three throw before the writer is called, so nothing
+ * is stored.
+ *
+ * @param {object} input
+ * @param {object | null} input.finalAudit - the audit result after every later field was added
+ * @param {string} input.path - the path the assessment records for the stored audit
+ * @param {string} input.purpose - the Flow's `intent.purpose` (one of `COMPLETION_PURPOSES`)
+ * @param {object} [input.judge] - the completion-judge parts (`tasks` for task scope, ...)
+ * @param {(file: { path: string, content: string, sha256: string }) => unknown} input.write
+ * @returns {Promise<
+ *   | { ok: true, capability: Function, qaArtifact: { path: string, sha256: string } | undefined }
+ *   | { ok: false, reason: 'write-failed' | 'write-refused' | 'judge-invalid', message: string,
+ *       qaArtifact?: { path: string, sha256: string } }
+ * >}
+ */
+async function prepareQaCompletionCapability({
+  finalAudit,
+  path,
+  purpose,
+  judge = {},
+  write,
+}) {
+  const scope = completionScopeForPurpose(purpose);
+  if (scope === undefined) {
+    throw new TypeError(`purpose must be one of ${COMPLETION_PURPOSES.join(', ')}: ${purpose}`);
+  }
+  if (typeof write !== 'function') throw new TypeError('write must be a function');
+  // The checks that do not depend on the judge run before the store and throw, so an
+  // inconsistent audit is not stored and whatever the dry run below throws comes from the judge.
+  classifyQaAudit(finalAudit);
+  validateCompletionAssessment({});
+
+  let qaArtifact;
+  if (finalAudit !== null && finalAudit !== undefined) {
+    const { content, sha256 } = serializeQaArtifact(finalAudit);
+    let stored;
+    try {
+      stored = await write({ path, content, sha256 });
+    } catch (error) {
+      return { ok: false, reason: 'write-failed', message: error?.message ?? String(error) };
+    }
+    if (stored !== true) {
+      return {
+        ok: false,
+        reason: 'write-refused',
+        message: 'the writer did not confirm that the QA audit result was stored',
+      };
+    }
+    qaArtifact = { path, sha256 };
+  }
+
+  let checkedJudge;
+  try {
+    checkedJudge = deepFreeze(structuredClone(judge));
+    buildQaCompletionAssessment({ scope, audit: finalAudit, qaArtifact, judge: checkedJudge });
+  } catch (error) {
+    return { ok: false, reason: 'judge-invalid', message: error.message, qaArtifact };
+  }
+  const evaluate = createQaCompletionCapability({
+    audit: finalAudit,
+    qaArtifact,
+    judge: checkedJudge,
+  });
+  return {
+    ok: true,
+    capability: (context) => {
+      const flowPurpose = context?.document?.intent?.purpose;
+      if (flowPurpose !== purpose) {
+        throw new Error(
+          `evaluate-completion was prepared for a ${purpose} Flow, not ${flowPurpose}`
+        );
+      }
+      return evaluate(context);
+    },
+    qaArtifact,
+  };
+}
+
+/**
+ * Run a QA Flow in observe mode with the completion capability `prepareQaCompletionCapability`
+ * builds for it, and nothing else: the other steps stay `not-implemented` or `skipped`, and the
+ * result feeds no gate. Throws for a Flow outside `QA_FLOW_IDS` before anything is stored, so
+ * the capability is never injected into a Review Only Flow.
+ *
+ * `judge` undefined means the caller could not derive the completion-judge parts. The audit is
+ * still pinned through `write`, and the failed check is then reported as `judge-unavailable`
+ * rather than `judge-invalid`.
+ *
+ * @param {object} input
+ * @param {object} input.document - a QA Flow document
+ * @param {object | null} input.finalAudit
+ * @param {string} input.path
+ * @param {object} [input.judge]
+ * @param {(file: { path: string, content: string, sha256: string }) => unknown} input.write
+ * @param {Record<string, unknown>} [input.inputs] - the Flow inputs the caller can vouch for
+ * @returns {Promise<{
+ *   prepared: Awaited<ReturnType<typeof prepareQaCompletionCapability>>,
+ *   flow: Awaited<ReturnType<typeof executeFlow>>,
+ *   completion: object | undefined,
+ *   assessment: object | null,
+ * }>}
+ */
+async function runQaCompletionFlow({
+  document,
+  finalAudit,
+  path,
+  judge,
+  write,
+  inputs = {},
+}) {
+  if (!qa_flows/* QA_FLOW_IDS */.d.includes(document?.id)) {
+    throw new TypeError(
+      `the QA completion capability runs only in ${qa_flows/* QA_FLOW_IDS */.d.join(', ')}: ${document?.id}`
+    );
+  }
+  let prepared = await prepareQaCompletionCapability({
+    finalAudit,
+    path,
+    purpose: document.intent?.purpose,
+    judge: judge ?? {},
+    write,
+  });
+  if (judge === undefined && prepared.reason === 'judge-invalid') {
+    prepared = {
+      ...prepared,
+      reason: 'judge-unavailable',
+      message: 'no completion-judge parts were supplied',
+    };
+  }
+  const flow = await (0,flow_runner.executeFlow)({
+    document,
+    capabilities: prepared.ok ? { 'evaluate-completion': prepared.capability } : {},
+    inputs,
+    mode: 'observe',
+  });
+  const completion = flow.steps.find((step) => step.id === 'evaluate-completion');
+  return {
+    prepared,
+    flow,
+    completion,
+    assessment: completion?.outcome === 'executed' ? (completion.result?.assessment ?? null) : null,
+  };
+}
+
+// EXTERNAL MODULE: ./src/lib/promotion-candidates.mjs
+var promotion_candidates = __nccwpck_require__(3077);
+;// CONCATENATED MODULE: ./src/lib/qa-task-judge.mjs
+// The completion-judge parts for task scope, derived from a task record (ADR-017 D6,
+// docs/development/qa-evidence-contract.md §8.3.2). Pure: the caller reads the file.
+//
+// A task record is Markdown whose GFM task lines (`- [ ] …` / `- [x] …`) are the tasks. A checked
+// box is a claim, not a proof, so every checked task becomes an unsupported claim whose only
+// source is the checkbox: the assessment can then never be COMPLETE on the record alone (schema
+// `unsupportedClaims`).
+
+
+const TASK_LINE = /^\s*(?:[-*+]|\d{1,9}[.)])\s+\[([ xX])\]\s+(\S.*)$/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+const TASK_ID = /^[A-Z][A-Z0-9]*-\d+/;
+// `$defs/artifactRef` maxLength, counted in code points as the schema validator counts it.
+const REF_MAX_LENGTH = 200;
+
+function taskRef(text) {
+  const id = TASK_ID.exec(text);
+  if (id) return id[0];
+  return Array.from(text).slice(0, REF_MAX_LENGTH).join('').trimEnd();
+}
+
+function taskLines(content) {
+  const tasks = [];
+  let fence = null;
+  for (const line of content.split(/\r?\n/)) {
+    const marker = FENCE.exec(line);
+    if (marker) {
+      if (fence === null) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = null;
+      continue;
+    }
+    if (fence !== null) continue;
+    const task = TASK_LINE.exec(line);
+    const text = task ? (0,promotion_candidates/* nonEmptyNfcString */.bS)(task[2]) : null;
+    if (text !== null) tasks.push({ checked: task[1] !== ' ', ref: taskRef(text) });
+  }
+  return tasks;
+}
+
+/**
+ * @param {string} content - the task record
+ * @returns {{ judge: object, reason: null } | { judge: null, reason: string }} `reason` says why
+ *   no judge parts could be derived
+ */
+function deriveTaskJudge(content) {
+  const tasks = taskLines(content);
+  if (tasks.length === 0) {
+    return { judge: null, reason: 'the tasks file has no GFM task line (- [ ] or - [x])' };
+  }
+  const claimed = tasks.filter((task) => task.checked).map((task) => task.ref);
+  const duplicate = claimed.find((ref, index) => claimed.indexOf(ref) !== index);
+  if (duplicate !== undefined) {
+    return { judge: null, reason: `two checked task lines share the reference "${duplicate}"` };
+  }
+  return {
+    judge: {
+      tasks: { total: tasks.length, complete: claimed.length, unsupportedClaims: claimed.length },
+      unsupportedClaims: claimed.map((ref) => ({
+        ref,
+        claimSource: ['todo-checkbox'],
+        missingEvidence: ['tests'],
+      })),
+      reasonCodes: claimed.length > 0 ? ['UNSUPPORTED_COMPLETION_CLAIM'] : [],
+      evidence: [{ kind: 'tasks', state: 'present' }],
+    },
+    reason: null,
+  };
+}
+
 ;// CONCATENATED MODULE: ./src/cli/commands/run-qa-completion.mjs
 // `river run --qa-evidence … --entry <QA entry>` (ADR-017 D6, Experimental).
 //
-// After the review, the QA Flow the entry names runs in observe mode with the QA completion
-// capability (`runQaCompletionFlow`), and its result is printed to stderr. Nothing here reaches
-// the review output, the gate or the exit code: the run's exit code is decided before this
-// module is called, and every failure here is reported and swallowed.
+// Once the audit is written, the QA Flow the entry names runs in observe mode with the QA
+// completion capability (`runQaCompletionFlow`), and its result is printed to stderr. The
+// completion-judge parts come from the task record (`--artifact tasks=<file>`, `deriveTaskJudge`).
+// Nothing here reaches the review output, the gate or the exit code: the run's exit code is
+// decided before this module is called, and every failure here is reported and swallowed.
 
 
 
 
 
 
+
+
+const completionOutput = (parsed, auditOutputPath) =>
+  resolveCreateOnlyOutput(parsed.qaCompletionOutput, parsed, [
+    { path: auditOutputPath, flag: '--qa-audit-output' },
+  ]);
 
 /**
- * Resolve the entry and check `--qa-completion-output` before anything is reviewed. The output
- * is created, never overwritten, so an existing path (a symlink included), the evidence file and
- * the audit file are refused.
+ * Resolve the entry and check `--qa-completion-output` before anything is reviewed. The parse
+ * layer has already refused an entry that is not a QA entry.
  *
- * @returns {{ document: object, outputPath: string | null } | null} null after printing why the
- *   run stops (exit 1)
+ * @returns {{ document: object, outputPath: string | null, auditOutputPath: string } | null} null
+ *   after printing why the run stops (exit 1)
  */
 function prepareQaCompletionEntry(parsed, auditOutputPath) {
   let document;
@@ -117752,59 +117863,72 @@ function prepareQaCompletionEntry(parsed, auditOutputPath) {
     }
     throw error;
   }
-  if (!qa_flow_wiring/* QA_FLOW_IDS */.dW.includes(document.id)) {
-    console.error(`Error: river run --entry accepts only a QA entry, not ${parsed.entry}.`);
-    return null;
-  }
-  if (parsed.qaCompletionOutput === null) return { document, outputPath: null };
+  if (parsed.qaCompletionOutput === null) return { document, outputPath: null, auditOutputPath };
   try {
-    return { document, outputPath: resolveCompletionOutput(parsed, auditOutputPath) };
+    return { document, outputPath: completionOutput(parsed, auditOutputPath), auditOutputPath };
   } catch (error) {
     console.error(`Error: --qa-completion-output is refused: ${error.message}`);
     return null;
   }
 }
 
-function resolveCompletionOutput(parsed, auditOutputPath) {
-  const output = external_node_path_.resolve(external_node_process_.cwd(), parsed.qaCompletionOutput);
-  if (output === external_node_path_.resolve(external_node_process_.cwd(), parsed.qaEvidenceFile)) {
-    throw new Error('it is the --qa-evidence file');
+/**
+ * Read the task record once. A FIFO or a directory is refused before any read.
+ *
+ * @returns {{ file: string, content: string } | { file: null, reason: string }}
+ */
+function readTasks(parsed, targetPath) {
+  const given = parsed.cliArtifacts?.tasks;
+  if (typeof given !== 'string') {
+    return {
+      file: null,
+      reason: 'its required tasks input was not supplied (--artifact tasks=<file>)',
+    };
   }
-  if ((0,external_node_fs_.lstatSync)(output, { throwIfNoEntry: false })) throw new Error('the path already exists');
-  let parent;
+  // Relative to the reviewed repository, as `review exec` resolves `--artifact`.
+  const file = external_node_path_.resolve(targetPath, given);
+  let fd;
   try {
-    parent = (0,external_node_fs_.realpathSync)(external_node_path_.dirname(output));
-  } catch (error) {
-    if (error.code === 'ENOENT') throw new Error('its parent directory does not exist');
-    throw error;
+    fd = (0,external_node_fs_.openSync)(file, external_node_fs_.constants.O_RDONLY | external_node_fs_.constants.O_NONBLOCK);
+  } catch {
+    return { file: null, reason: `--artifact tasks=${given} is not a readable file` };
   }
-  if (!(0,external_node_fs_.statSync)(parent).isDirectory()) throw new Error('its parent is not a directory');
-  const target = external_node_path_.join(parent, external_node_path_.basename(output));
-  if (target === auditOutputPath) throw new Error('it is the --qa-audit-output file');
-  return target;
+  try {
+    if (!(0,external_node_fs_.fstatSync)(fd).isFile()) {
+      return { file: null, reason: `--artifact tasks=${given} is not a readable file` };
+    }
+    return { file, content: (0,external_node_fs_.readFileSync)(fd, 'utf8') };
+  } catch {
+    return { file: null, reason: `--artifact tasks=${given} is not a readable file` };
+  } finally {
+    (0,external_node_fs_.closeSync)(fd);
+  }
 }
 
-// The Flow inputs this run can vouch for: the evidence file, the task record named by
-// `--artifact tasks=<file>` when it is a file, and the reviewed files for a Flow that takes a diff.
-function flowInputs(parsed, document, changedFiles) {
+/**
+ * The Flow inputs this run can vouch for: the evidence file, the task record when it was read,
+ * and the reviewed files for a Flow that takes a diff.
+ *
+ * @returns {Record<string, unknown>}
+ */
+function qaFlowInputs({ parsed, document, tasksFile, changedFiles }) {
   const declared = new Set((document.inputs ?? []).map((input) => input?.name));
   const inputs = { 'qa-evidence': parsed.qaEvidenceFile };
-  const tasks = parsed.cliArtifacts?.tasks;
-  if (typeof tasks === 'string' && (0,external_node_fs_.existsSync)(tasks) && (0,external_node_fs_.statSync)(tasks).isFile()) {
-    inputs.tasks = tasks;
-  }
-  if (declared.has('diff') && changedFiles.length > 0) inputs.diff = changedFiles;
+  if (tasksFile !== null) inputs.tasks = tasksFile;
+  if (declared.has('diff') && changedFiles?.length > 0) inputs.diff = changedFiles;
   return inputs;
 }
 
-function describeStop(flow, parsed) {
-  if (flow.missingInputs?.includes('tasks')) {
-    const tasks = parsed.cliArtifacts?.tasks;
-    return typeof tasks === 'string'
-      ? `the Flow stopped: --artifact tasks=${tasks} is not a readable file`
-      : 'the Flow stopped: its required tasks input was not supplied (--artifact tasks=<file>)';
+// Why no assessment was produced, as the contract asks it to be shown (§8.3.1).
+function whyNotAssessed({ flow, completion, prepared, tasks, derived }) {
+  if (flow.stopped) {
+    return tasks.file === null && flow.missingInputs?.includes('tasks')
+      ? `the Flow stopped: ${tasks.reason}`
+      : `the Flow stopped (${flow.stopReason ?? 'unknown reason'})`;
   }
-  return `the Flow stopped (${flow.stopReason ?? 'unknown reason'})`;
+  if (derived.reason !== null) return `no completion-judge parts: ${derived.reason}`;
+  if (!prepared.ok) return `${prepared.reason}: ${prepared.message}`;
+  return `${completion?.outcome ?? 'no evaluate-completion step'}: ${completion?.reason ?? 'no reason recorded'}`;
 }
 
 /**
@@ -117812,69 +117936,67 @@ function describeStop(flow, parsed) {
  *
  * @param {object} input
  * @param {object} input.parsed
+ * @param {string} input.targetPath - the reviewed repository
  * @param {object} input.document - the QA Flow document `prepareQaCompletionEntry` resolved
  * @param {string | null} input.outputPath - the checked `--qa-completion-output` path
+ * @param {string} input.auditOutputPath - the checked `--qa-audit-output` path
+ * @param {string[] | null} input.changedFiles - the files the review covered, null without one
  * @param {object} input.finalAudit - the audit result as the audit file holds it
  * @param {Function} input.write - stores the final audit; see `prepareQaCompletionCapability`
- * @param {string[]} input.changedFiles - the files the review covered
- * @param {boolean} input.reviewed - whether the review ran on changes
- * @param {object} [input.judge] - the completion-judge parts; absent on the CLI path
  */
 async function reportQaCompletion({
   parsed,
+  targetPath,
   document,
   outputPath,
+  auditOutputPath,
+  changedFiles,
   finalAudit,
   write,
-  changedFiles,
-  reviewed,
-  judge,
 }) {
   const label = `QA completion (${parsed.entry})`;
-  if (document.id === 'qa-only-review' && reviewed) {
-    console.error(
-      `Note: ${parsed.entry} does not skip the review; the changes were reviewed as river run ` +
-        'reviews them without --entry.'
-    );
-  }
+  const tasks = readTasks(parsed, targetPath);
+  const derived =
+    tasks.file === null ? { judge: null, reason: null } : deriveTaskJudge(tasks.content);
   let run;
   try {
-    run = await (0,qa_flow_wiring/* runQaCompletionFlow */.W1)({
+    run = await runQaCompletionFlow({
       document,
       finalAudit,
       // The path the person named, as the audit messages print it.
       path: parsed.qaAuditOutput,
-      judge,
+      judge: derived.judge ?? undefined,
       write,
-      inputs: flowInputs(parsed, document, changedFiles),
+      inputs: qaFlowInputs({ parsed, document, tasksFile: tasks.file, changedFiles }),
     });
   } catch (error) {
-    console.error(`${label}: not evaluated: ${error?.message ?? error}`);
+    console.error(`${label}: assessment not generated: ${error?.message ?? error}`);
     return;
   }
-  const { prepared, flow, completion, assessment } = run;
-  if (!prepared.ok) {
-    console.error(`${label}: assessment not generated: ${prepared.reason}: ${prepared.message}`);
-  }
-  if (flow.stopped) {
-    console.error(`${label}: not evaluated: ${describeStop(flow, parsed)}`);
-  } else if (completion?.outcome === 'executed' && assessment !== null) {
-    console.error(
-      `${label}: ${assessment.state} (scope ${assessment.scope}; ` +
-        `${assessment.reasonCodes.join(', ') || 'no reason codes'})`
-    );
-  } else if (completion && completion.outcome !== 'not-implemented') {
-    console.error(`${label}: ${completion.outcome}: ${completion.reason ?? 'no reason recorded'}`);
-  }
-  if (outputPath === null) return;
+  const { assessment } = run;
   if (assessment === null) {
-    console.error(`${label}: --qa-completion-output not written: no assessment was produced`);
+    console.error(
+      `${label}: assessment not generated: ${whyNotAssessed({ ...run, tasks, derived })}`
+    );
+    if (outputPath !== null) {
+      console.error(`${label}: --qa-completion-output not written: no assessment was produced`);
+    }
     return;
   }
+  console.error(
+    `${label}: ${assessment.state} (scope ${assessment.scope}; ` +
+      `${assessment.reasonCodes.join(', ') || 'no reason codes'})`
+  );
+  if (outputPath === null) return;
   try {
+    // Checked again here: the review ran between the first check and this write.
+    if (completionOutput(parsed, auditOutputPath) !== outputPath) {
+      throw new Error('the path now resolves to another file');
+    }
     (0,external_node_fs_.writeFileSync)(outputPath, `${JSON.stringify(assessment, null, 2)}\n`, { flag: 'wx' });
   } catch (error) {
-    console.error(`Error: cannot write --qa-completion-output: ${error.message}`);
+    const message = error.code === 'EEXIST' ? 'the path already exists' : error.message;
+    console.error(`Error: cannot write --qa-completion-output: ${message}`);
     return;
   }
   console.error(`${label}: assessment written: ${parsed.qaCompletionOutput}`);
@@ -118017,6 +118139,8 @@ Pricing last updated: ${this.lastUpdated}`;
 // and exit codes are unchanged; only the enclosing function and the relative
 // import depth (static and dynamic imports) differ from the original inline
 // block. The shared render helpers live in src/cli/render.mjs.
+
+
 
 
 
@@ -118273,50 +118397,6 @@ function readQaEvidenceFile(file) {
   }
 }
 
-function isWithin(child, root) {
-  const relative = external_node_path_.relative(root, child);
-  return relative === '' || (relative.split(external_node_path_.sep)[0] !== '..' && !external_node_path_.isAbsolute(relative));
-}
-
-/**
- * Check `--qa-audit-output` before anything is observed or reviewed.
- *
- * The file is created, never overwritten: an existing path (a symlink included, so nothing
- * outside the named path is written through it), the evidence file and anything under
- * `--qa-artifacts` are refused, so the audit cannot replace what it audits.
- *
- * @returns {string} the path to create
- */
-function resolveQaAuditOutput(parsed) {
-  const output = external_node_path_.resolve(external_node_process_.cwd(), parsed.qaAuditOutput);
-  if (output === external_node_path_.resolve(external_node_process_.cwd(), parsed.qaEvidenceFile)) {
-    throw new Error('it is the --qa-evidence file');
-  }
-  if ((0,external_node_fs_.lstatSync)(output, { throwIfNoEntry: false })) throw new Error('the path already exists');
-  let parent;
-  try {
-    parent = (0,external_node_fs_.realpathSync)(external_node_path_.dirname(output));
-  } catch (error) {
-    if (error.code === 'ENOENT') throw new Error('its parent directory does not exist');
-    throw error;
-  }
-  if (!(0,external_node_fs_.statSync)(parent).isDirectory()) throw new Error('its parent is not a directory');
-  const target = external_node_path_.join(parent, external_node_path_.basename(output));
-  if (parsed.qaArtifactsDir !== null) {
-    const artifacts = external_node_path_.resolve(external_node_process_.cwd(), parsed.qaArtifactsDir);
-    let realArtifacts = artifacts;
-    try {
-      realArtifacts = (0,external_node_fs_.realpathSync)(artifacts);
-    } catch {
-      // A missing directory has no real path; the lexical check above still applies.
-    }
-    if (isWithin(output, artifacts) || isWithin(target, realArtifacts)) {
-      throw new Error('it is inside --qa-artifacts');
-    }
-  }
-  return target;
-}
-
 /**
  * The redactor for QA evidence strings, built from `security.redact` the same way as the repo
  * context the prompt receives (`createRedactionPrimitives`), with the count the audit records.
@@ -118380,7 +118460,7 @@ async function writeQaEvidenceAudit(parsed, evidence, targetPath, outputPath) {
         : {}),
     },
   });
-  const stored = (0,qa_completion/* serializeQaArtifact */.pm)(result);
+  const stored = serializeQaArtifact(result);
   let fd;
   try {
     const temp = writeTempFile(outputPath, stored.content);
@@ -118539,7 +118619,7 @@ function replaceQaAuditFile(file, { content, sha256 }) {
  */
 function writeQaSkillFindings(parsed, file, audit, findings) {
   const content = { ...audit, skillFindings: qaSkillFindingsForAudit(findings, file.redact) };
-  if (!replaceQaAuditFile(file, (0,qa_completion/* serializeQaArtifact */.pm)(content))) return null;
+  if (!replaceQaAuditFile(file, serializeQaArtifact(content))) return null;
   console.error(
     `QA evidence skill findings (${content.skillFindings.length}) written: ${parsed.qaAuditOutput}`
   );
@@ -118547,12 +118627,36 @@ function writeQaSkillFindings(parsed, file, audit, findings) {
 }
 
 /**
+ * True when the path still names the file `writeQaEvidenceAudit` created and its bytes hash to
+ * `sha256`, so a file edited in place (same inode) is not taken as the stored audit.
+ */
+function qaAuditFileHolds(file, sha256) {
+  let fd;
+  try {
+    fd = (0,external_node_fs_.openSync)(file.path, external_node_fs_.constants.O_RDONLY | external_node_fs_.constants.O_NOFOLLOW);
+  } catch {
+    return false;
+  }
+  try {
+    const current = (0,external_node_fs_.fstatSync)(fd, { bigint: true });
+    const own = (0,external_node_fs_.fstatSync)(file.fd, { bigint: true });
+    if (current.dev !== own.dev || current.ino !== own.ino) return false;
+    return (0,external_node_crypto_.createHash)('sha256').update((0,external_node_fs_.readFileSync)(fd)).digest('hex') === sha256;
+  } finally {
+    (0,external_node_fs_.closeSync)(fd);
+  }
+}
+
+/**
  * The writer `prepareQaCompletionCapability` stores the final audit with. The file already holds
- * the final audit unless a later field was added without being written, so an equal sha256 is
- * confirmed without a write, and only a different one replaces the file.
+ * the final audit unless a later field was added without being written, so a file whose bytes
+ * still hash to it is confirmed without a write; anything else goes through `replaceQaAuditFile`,
+ * which refuses a path that no longer names the audit file.
  */
 function qaFinalAuditWriter(file) {
-  return (stored) => stored.sha256 === file.sha256 || replaceQaAuditFile(file, stored);
+  return (stored) =>
+    (stored.sha256 === file.sha256 && qaAuditFileHolds(file, stored.sha256)) ||
+    replaceQaAuditFile(file, stored);
 }
 
 /**
@@ -118565,19 +118669,17 @@ function qaFinalAuditWriter(file) {
 async function runRunCommand(parsed, targetPath) {
   // The QA audit file's descriptor stays open from the audit to the QA completion, so every
   // replacement can check that the path still names it. `completion` is set only by a run with
-  // a QA entry that reached one of its normal ends, and runs after the exit code is decided.
+  // a QA entry; the QA Flow runs once the audit is written, after the exit code is decided.
   const qa = { file: null, audit: null, completion: null };
   try {
     const code = await runRunCommandWithQa(parsed, targetPath, qa);
-    if (qa.completion !== null && qa.completion.ready) {
+    if (qa.completion !== null && qa.file !== null) {
       await reportQaCompletion({
         parsed,
-        document: qa.completion.document,
-        outputPath: qa.completion.outputPath,
+        targetPath,
+        ...qa.completion,
         finalAudit: qa.audit,
         write: qaFinalAuditWriter(qa.file),
-        changedFiles: qa.completion.changedFiles,
-        reviewed: qa.completion.reviewed,
       });
     }
     return code;
@@ -118611,7 +118713,7 @@ async function runRunCommandWithQa(parsed, targetPath, qa) {
       return 1;
     }
     try {
-      qaAuditOutputPath = resolveQaAuditOutput(parsed);
+      qaAuditOutputPath = resolveCreateOnlyOutput(parsed.qaAuditOutput, parsed);
     } catch (error) {
       console.error(`Error: --qa-audit-output is refused: ${error.message}`);
       return 1;
@@ -118619,7 +118721,7 @@ async function runRunCommandWithQa(parsed, targetPath, qa) {
     if (parsed.entry !== null) {
       const entry = prepareQaCompletionEntry(parsed, qaAuditOutputPath);
       if (entry === null) return 1;
-      qa.completion = { ...entry, ready: false, changedFiles: [], reviewed: false };
+      qa.completion = { ...entry, changedFiles: null };
     }
   }
   // Resolve --skill-set to its skill ids up front so an unknown name fails
@@ -118649,12 +118751,12 @@ async function runRunCommandWithQa(parsed, targetPath, qa) {
     qa.audit = written.audit;
     qaSkillInput = (0,qa_evidence/* qaEvidenceSkillInput */.Fw)(qa.audit);
   }
-  const completionReady = (reviewedFiles) => {
-    if (qa.completion === null) return;
-    qa.completion.ready = true;
-    qa.completion.changedFiles = reviewedFiles;
-    qa.completion.reviewed = reviewedFiles.length > 0;
-  };
+  // QA Only has no code review (ADR-017 D6): no skill is selected and nothing is reviewed. The
+  // parse layer refused the flags that only a review reads.
+  if (qa.completion?.document.id === qa_flows/* QA_ONLY_FLOW_ID */.b) {
+    console.error(`Review skipped: ${parsed.entry} runs no code review (QA Only).`);
+    return 0;
+  }
 
   const context = await planLocalReview({
     cwd: targetPath,
@@ -118669,6 +118771,7 @@ async function runRunCommandWithQa(parsed, targetPath, qa) {
     manualReviewMode,
     qaEvidence: qaSkillInput,
   });
+  if (qa.completion !== null) qa.completion.changedFiles = context.changedFiles ?? [];
 
   const estimator = new cost_estimator(
     external_node_process_.env.OPENAI_MODEL || external_node_process_.env.RIVER_OPENAI_MODEL || undefined
@@ -118707,7 +118810,6 @@ Dependencies: ${
       : '(not specified)';
     console.log(`Review skipped: PR labels matched exclude patterns (${labels}).`);
     warnBaselineNotCompared(parsed, 'the review was skipped by PR labels');
-    completionReady([]);
     return 0;
   }
 
@@ -118720,7 +118822,6 @@ Dependencies: ${
       parsed,
       `there are no changes to review against ${context.defaultBranch}`
     );
-    completionReady([]);
     return 0;
   }
 
@@ -118824,7 +118925,6 @@ Dependencies: ${
   }
 
   await renderRunResult(result, parsed);
-  completionReady(context.changedFiles ?? []);
 
   // #1066 self-review: honor --fail-on / --warn-on / --advisory-only on
   // `river run` too. Previously these were parsed but silently ignored on
@@ -120141,8 +120241,6 @@ function buildPrScaffold(entry) {
   };
 }
 
-// EXTERNAL MODULE: ./src/lib/promotion-candidates.mjs
-var promotion_candidates = __nccwpck_require__(3077);
 ;// CONCATENATED MODULE: ./src/cli/commands/promote.mjs
 // `river promote` subcommand handler (Judgment Promotion Loop Phase 2,
 // #1568-B / #1622).
@@ -121343,7 +121441,8 @@ Options:
                              Input/output errors stop the run with exit 1
   --qa-completion-output <file>  (run --entry, Experimental) File that receives the QA
                              completion assessment, created only when one is assessed.
-                             Never changes the exit code
+                             A refused path stops the run with exit 1 before the review;
+                             the assessment itself never changes the exit code
   --format <mode>   (review) Output format for review plan|exec|verify|route: text|markdown|json. Takes
                     precedence over --output; plan|exec reject a conflicting explicit pair.
                     Default: json (text is parsed but not implemented for review yet)
@@ -121360,9 +121459,13 @@ Options:
                     Adds flow and evidenceRequirements to the artifact; review exec also
                     records the Flow's per-step outcomes as steps. No other output changes.
                     (run, Experimental) Only a QA entry (review-qa-only|review-qa), with
-                    --qa-evidence: runs that QA Flow after the review and prints its
-                    completion result to stderr. The review, output and exit code are unchanged.
-                    --artifact tasks=<file> supplies the Flow's required tasks input.
+                    --qa-evidence: runs that QA Flow and prints its completion result to
+                    stderr. review-qa reviews as run does without --entry (output and exit
+                    code unchanged); review-qa-only selects no skill, reviews nothing, prints
+                    nothing to stdout and exits 0, and refuses --fail-on, --estimate,
+                    --max-cost, --skill-set and --output json.
+                    --artifact tasks=<file> (relative to the run's <path>) supplies the Flow's
+                    required tasks input; its GFM task lines (- [ ] / - [x]) are the tasks.
   --skill-set <name> Restrict review to a named skill set from skills/registry.yaml
                     (e.g. basic, typescript, comprehensive). Default: all applicable skills
   --depth <name>    Force review depth: quick|standard|thorough. Default: auto-detected from diff size
@@ -121551,12 +121654,14 @@ const BASE_CONSUMING_SURFACES = new Set([
  * `src/lib/flow-runner.mjs` and records the per-step outcomes as `steps`.
  * `exec --dry-run` / `exec --plan` share the `review exec` surface word, so
  * the parse layer lets the token through for them too; the handler attaches
- * the pin there and runs no steps. `run` (ADR-017 D6, Experimental) reads it only
- * for a QA entry with `--qa-evidence`, and runs that QA Flow with the QA completion
- * capability after the review (`src/cli/commands/run.mjs`). Same INVARIANT as `--base` above: every
+ * the pin there and runs no steps. Same INVARIANT as `--base` above: every
  * other surface accepted the token and never read it (before #2054 PR-3 it was
  * an unknown option on all of them), so dropping it restores the previous
  * behavior exactly.
+ *
+ * `run` (ADR-017 D6, Experimental) reads it only for a QA entry with `--qa-evidence`
+ * (`checkRunQaEntry`), and runs that QA Flow with the QA completion capability once the
+ * audit is written (`src/cli/commands/run.mjs`).
  *
  * @type {Set<string>}
  */
@@ -122984,10 +123089,21 @@ function parseArgs(argv) {
   return parsed;
 }
 
+/** The flags only a code review reads, refused with QA Only (ADR-017 D6), in help order. */
+const QA_ONLY_REFUSED_OPTIONS = [
+  ['--fail-on', (parsed) => parsed.failOn != null],
+  ['--estimate', (parsed) => parsed.estimate],
+  ['--max-cost', (parsed) => parsed.maxCost !== null],
+  ['--skill-set', (parsed) => Boolean(parsed.skillSet)],
+  ['--output json', (parsed) => parsed.output === 'json'],
+];
+
 /**
- * `run --entry` (ADR-017 D6, Experimental): only a QA entry, only with the QA evidence flags,
- * and `--qa-completion-output` only with it. When the Flow assets cannot be read, the entry is
- * left to the handler, which reports the loader error itself.
+ * `run --entry` (ADR-017 D6, Experimental): only a QA entry, only with the QA evidence flags
+ * (which come as a pair), `--qa-completion-output` only with it, and QA Only without the flags
+ * only a review reads. The entry is read through the single Flow reader, as `--entry` itself is
+ * validated (`src/cli/parse/options.mjs`): when the Flow assets cannot be read, the handler
+ * reports the loader error.
  *
  * @param {object} parsed
  * @returns {void}
@@ -123000,20 +123116,34 @@ function checkRunQaEntry(parsed) {
     }
     return;
   }
-  let qaEntries = null;
-  try {
-    qaEntries = (0,qa_flow_wiring/* listQaEntryNames */.v4)();
-  } catch {
-    qaEntries = null;
+  if (parsed.qaEvidenceFile === null) {
+    console.error('Error: river run --entry requires --qa-evidence and --qa-audit-output.');
+    usageError(parsed);
+    return;
   }
-  if (qaEntries !== null && !qaEntries.includes(parsed.entry)) {
+  let flowId;
+  try {
+    flowId = (0,flow_loader.resolveFlowEntry)(parsed.entry).document.id;
+  } catch {
+    return;
+  }
+  if (!qa_flows/* QA_FLOW_IDS */.d.includes(flowId)) {
+    const qaEntries = (0,flow_loader/* listFlowEntryNames */.d2)(undefined, { flowIds: qa_flows/* QA_FLOW_IDS */.d });
     console.error(
       `Error: river run --entry accepts only a QA entry (${qaEntries.join(', ')}); ` +
         `use river review exec --entry ${parsed.entry} for the other entries.`
     );
     usageError(parsed);
-  } else if (parsed.qaEvidenceFile === null) {
-    console.error('Error: river run --entry requires --qa-evidence and --qa-audit-output.');
+    return;
+  }
+  const refused = QA_ONLY_REFUSED_OPTIONS.filter(([, given]) => given(parsed)).map(
+    ([flag]) => flag
+  );
+  if (flowId === qa_flows/* QA_ONLY_FLOW_ID */.b && refused.length > 0) {
+    console.error(
+      `Error: --entry ${parsed.entry} runs no code review, so it cannot be combined with ` +
+        `${refused.join(', ')}.`
+    );
     usageError(parsed);
   }
 }
