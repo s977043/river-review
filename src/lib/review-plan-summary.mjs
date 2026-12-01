@@ -5,7 +5,7 @@
  * `--output markdown` (#976 gap). The JSON Review Artifact remains the
  * machine-readable contract and is unaffected.
  */
-import { QA_FLOW_IDS } from './qa-flow-wiring.mjs';
+import { QA_FLOW_IDS } from './qa-flows.mjs';
 
 function bullet(line) {
   return `- ${line}`;
@@ -56,7 +56,8 @@ export function formatReviewPlanSummaryMarkdown(artifact) {
       bullet(`Entry: \`${artifact.flow.entry}\` (\`${artifact.flow.id}\`)`),
       bullet(
         '`--entry` records the Flow only: the skills above were selected as without it, and ' +
-          'no QA completion is assessed here. Use `river run --qa-evidence … --entry` for that.'
+          'no QA completion is assessed here. Only the CLI command ' +
+          '`river run --qa-evidence … --entry` assesses it; the GitHub Action does not.'
       ),
       ''
     );

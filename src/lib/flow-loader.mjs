@@ -266,14 +266,18 @@ export function loadFlowRegistry({ flowsDir = null, env = process.env } = {}) {
 }
 
 /**
- * The entry names a caller may pass to `--entry`, sorted.
+ * The entry names a caller may pass to `--entry`, sorted. `flowIds` keeps only the entries that
+ * resolve to one of those Flows.
  *
  * @param {Parameters<typeof loadFlowRegistry>[0]} [options]
+ * @param {{ flowIds?: readonly string[] }} [filter]
  * @returns {string[]}
  */
-export function listFlowEntryNames(options) {
+export function listFlowEntryNames(options, { flowIds } = {}) {
   const { registry } = loadFlowRegistry(options);
-  return Object.keys(registry.entries).sort(compareStrings);
+  return Object.keys(registry.entries)
+    .filter((name) => flowIds === undefined || flowIds.includes(registry.entries[name]?.flow))
+    .sort(compareStrings);
 }
 
 /**

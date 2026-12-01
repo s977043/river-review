@@ -5,7 +5,7 @@
 // and exit codes are unchanged; only the enclosing function and the relative
 // import depth (static and dynamic imports) differ from the original inline
 // block. The shared render helpers live in src/cli/render.mjs.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   closeSync,
   constants as fsConstants,
@@ -14,10 +14,9 @@ import {
   linkSync,
   lstatSync,
   openSync,
+  readFileSync,
   readSync,
-  realpathSync,
   renameSync,
-  statSync,
   unlinkSync,
   writeSync,
 } from 'node:fs';
@@ -33,6 +32,8 @@ import {
   qaEvidenceSkillInput,
 } from '../../lib/qa-evidence.mjs';
 import { serializeQaArtifact } from '../../lib/qa-completion.mjs';
+import { QA_ONLY_FLOW_ID } from '../../lib/qa-flows.mjs';
+import { resolveCreateOnlyOutput } from './qa-output-path.mjs';
 import { prepareQaCompletionEntry, reportQaCompletion } from './run-qa-completion.mjs';
 import { SkillLoaderError, resolveSkillSet } from '../../../runners/core/skill-loader.mjs';
 import CostEstimator from '../../core/cost-estimator.mjs';
@@ -289,50 +290,6 @@ function readQaEvidenceFile(file) {
   }
 }
 
-function isWithin(child, root) {
-  const relative = path.relative(root, child);
-  return relative === '' || (relative.split(path.sep)[0] !== '..' && !path.isAbsolute(relative));
-}
-
-/**
- * Check `--qa-audit-output` before anything is observed or reviewed.
- *
- * The file is created, never overwritten: an existing path (a symlink included, so nothing
- * outside the named path is written through it), the evidence file and anything under
- * `--qa-artifacts` are refused, so the audit cannot replace what it audits.
- *
- * @returns {string} the path to create
- */
-function resolveQaAuditOutput(parsed) {
-  const output = path.resolve(process.cwd(), parsed.qaAuditOutput);
-  if (output === path.resolve(process.cwd(), parsed.qaEvidenceFile)) {
-    throw new Error('it is the --qa-evidence file');
-  }
-  if (lstatSync(output, { throwIfNoEntry: false })) throw new Error('the path already exists');
-  let parent;
-  try {
-    parent = realpathSync(path.dirname(output));
-  } catch (error) {
-    if (error.code === 'ENOENT') throw new Error('its parent directory does not exist');
-    throw error;
-  }
-  if (!statSync(parent).isDirectory()) throw new Error('its parent is not a directory');
-  const target = path.join(parent, path.basename(output));
-  if (parsed.qaArtifactsDir !== null) {
-    const artifacts = path.resolve(process.cwd(), parsed.qaArtifactsDir);
-    let realArtifacts = artifacts;
-    try {
-      realArtifacts = realpathSync(artifacts);
-    } catch {
-      // A missing directory has no real path; the lexical check above still applies.
-    }
-    if (isWithin(output, artifacts) || isWithin(target, realArtifacts)) {
-      throw new Error('it is inside --qa-artifacts');
-    }
-  }
-  return target;
-}
-
 /**
  * The redactor for QA evidence strings, built from `security.redact` the same way as the repo
  * context the prompt receives (`createRedactionPrimitives`), with the count the audit records.
@@ -563,12 +520,36 @@ function writeQaSkillFindings(parsed, file, audit, findings) {
 }
 
 /**
+ * True when the path still names the file `writeQaEvidenceAudit` created and its bytes hash to
+ * `sha256`, so a file edited in place (same inode) is not taken as the stored audit.
+ */
+function qaAuditFileHolds(file, sha256) {
+  let fd;
+  try {
+    fd = openSync(file.path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+  } catch {
+    return false;
+  }
+  try {
+    const current = fstatSync(fd, { bigint: true });
+    const own = fstatSync(file.fd, { bigint: true });
+    if (current.dev !== own.dev || current.ino !== own.ino) return false;
+    return createHash('sha256').update(readFileSync(fd)).digest('hex') === sha256;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
  * The writer `prepareQaCompletionCapability` stores the final audit with. The file already holds
- * the final audit unless a later field was added without being written, so an equal sha256 is
- * confirmed without a write, and only a different one replaces the file.
+ * the final audit unless a later field was added without being written, so a file whose bytes
+ * still hash to it is confirmed without a write; anything else goes through `replaceQaAuditFile`,
+ * which refuses a path that no longer names the audit file.
  */
 export function qaFinalAuditWriter(file) {
-  return (stored) => stored.sha256 === file.sha256 || replaceQaAuditFile(file, stored);
+  return (stored) =>
+    (stored.sha256 === file.sha256 && qaAuditFileHolds(file, stored.sha256)) ||
+    replaceQaAuditFile(file, stored);
 }
 
 /**
@@ -581,19 +562,17 @@ export function qaFinalAuditWriter(file) {
 export async function runRunCommand(parsed, targetPath) {
   // The QA audit file's descriptor stays open from the audit to the QA completion, so every
   // replacement can check that the path still names it. `completion` is set only by a run with
-  // a QA entry that reached one of its normal ends, and runs after the exit code is decided.
+  // a QA entry; the QA Flow runs once the audit is written, after the exit code is decided.
   const qa = { file: null, audit: null, completion: null };
   try {
     const code = await runRunCommandWithQa(parsed, targetPath, qa);
-    if (qa.completion !== null && qa.completion.ready) {
+    if (qa.completion !== null && qa.file !== null) {
       await reportQaCompletion({
         parsed,
-        document: qa.completion.document,
-        outputPath: qa.completion.outputPath,
+        targetPath,
+        ...qa.completion,
         finalAudit: qa.audit,
         write: qaFinalAuditWriter(qa.file),
-        changedFiles: qa.completion.changedFiles,
-        reviewed: qa.completion.reviewed,
       });
     }
     return code;
@@ -627,7 +606,7 @@ async function runRunCommandWithQa(parsed, targetPath, qa) {
       return 1;
     }
     try {
-      qaAuditOutputPath = resolveQaAuditOutput(parsed);
+      qaAuditOutputPath = resolveCreateOnlyOutput(parsed.qaAuditOutput, parsed);
     } catch (error) {
       console.error(`Error: --qa-audit-output is refused: ${error.message}`);
       return 1;
@@ -635,7 +614,7 @@ async function runRunCommandWithQa(parsed, targetPath, qa) {
     if (parsed.entry !== null) {
       const entry = prepareQaCompletionEntry(parsed, qaAuditOutputPath);
       if (entry === null) return 1;
-      qa.completion = { ...entry, ready: false, changedFiles: [], reviewed: false };
+      qa.completion = { ...entry, changedFiles: null };
     }
   }
   // Resolve --skill-set to its skill ids up front so an unknown name fails
@@ -665,12 +644,12 @@ async function runRunCommandWithQa(parsed, targetPath, qa) {
     qa.audit = written.audit;
     qaSkillInput = qaEvidenceSkillInput(qa.audit);
   }
-  const completionReady = (reviewedFiles) => {
-    if (qa.completion === null) return;
-    qa.completion.ready = true;
-    qa.completion.changedFiles = reviewedFiles;
-    qa.completion.reviewed = reviewedFiles.length > 0;
-  };
+  // QA Only has no code review (ADR-017 D6): no skill is selected and nothing is reviewed. The
+  // parse layer refused the flags that only a review reads.
+  if (qa.completion?.document.id === QA_ONLY_FLOW_ID) {
+    console.error(`Review skipped: ${parsed.entry} runs no code review (QA Only).`);
+    return 0;
+  }
 
   const context = await planLocalReview({
     cwd: targetPath,
@@ -685,6 +664,7 @@ async function runRunCommandWithQa(parsed, targetPath, qa) {
     manualReviewMode,
     qaEvidence: qaSkillInput,
   });
+  if (qa.completion !== null) qa.completion.changedFiles = context.changedFiles ?? [];
 
   const estimator = new CostEstimator(
     process.env.OPENAI_MODEL || process.env.RIVER_OPENAI_MODEL || undefined
@@ -723,7 +703,6 @@ Dependencies: ${
       : '(not specified)';
     console.log(`Review skipped: PR labels matched exclude patterns (${labels}).`);
     warnBaselineNotCompared(parsed, 'the review was skipped by PR labels');
-    completionReady([]);
     return 0;
   }
 
@@ -736,7 +715,6 @@ Dependencies: ${
       parsed,
       `there are no changes to review against ${context.defaultBranch}`
     );
-    completionReady([]);
     return 0;
   }
 
@@ -840,7 +818,6 @@ Dependencies: ${
   }
 
   await renderRunResult(result, parsed);
-  completionReady(context.changedFiles ?? []);
 
   // #1066 self-review: honor --fail-on / --warn-on / --advisory-only on
   // `river run` too. Previously these were parsed but silently ignored on

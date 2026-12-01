@@ -8,7 +8,6 @@
 // check is a dry run of `buildQaCompletionAssessment`, so none of them is re-derived here. This
 // module writes nothing itself: the caller supplies the writer, and owns that the stored bytes are
 // `content`.
-import { loadFlowRegistry } from './flow-loader.mjs';
 import { executeFlow } from './flow-runner.mjs';
 import {
   COMPLETION_PURPOSES,
@@ -19,22 +18,7 @@ import {
   serializeQaArtifact,
   validateCompletionAssessment,
 } from './qa-completion.mjs';
-
-/** The Flows the QA completion capability may be injected into (ADR-017 D6). */
-export const QA_FLOW_IDS = Object.freeze(['qa-only-review', 'qa-review']);
-
-/**
- * The entry names of the entry map that resolve to a QA Flow, sorted.
- *
- * @param {Parameters<typeof loadFlowRegistry>[0]} [options]
- * @returns {string[]}
- */
-export function listQaEntryNames(options) {
-  const { registry } = loadFlowRegistry(options);
-  return Object.keys(registry.entries)
-    .filter((name) => QA_FLOW_IDS.includes(registry.entries[name]?.flow))
-    .sort();
-}
+import { QA_FLOW_IDS } from './qa-flows.mjs';
 
 function deepFreeze(value) {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -144,7 +128,7 @@ export async function prepareQaCompletionCapability({
  * result feeds no gate. Throws for a Flow outside `QA_FLOW_IDS` before anything is stored, so
  * the capability is never injected into a Review Only Flow.
  *
- * `judge` undefined means the caller has no source for the completion-judge parts. The audit is
+ * `judge` undefined means the caller could not derive the completion-judge parts. The audit is
  * still pinned through `write`, and the failed check is then reported as `judge-unavailable`
  * rather than `judge-invalid`.
  *
@@ -186,7 +170,7 @@ export async function runQaCompletionFlow({
     prepared = {
       ...prepared,
       reason: 'judge-unavailable',
-      message: 'no source supplies the completion-judge parts on this path yet',
+      message: 'no completion-judge parts were supplied',
     };
   }
   const flow = await executeFlow({
