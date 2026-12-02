@@ -88,14 +88,6 @@ const UPSTREAM_FLOW_IDS = [
 /** The QA Only and Review + QA Flows of ADR-017 D6 (T12 B1). */
 const QA_FLOW_IDS = ['qa-only-review', 'qa-review'];
 
-/**
- * Entries of the QA Flows. The SKILL.md entry table is the copy the plugins ship, and the plugin
- * wiring of ADR-017 is a later change (T12b), so these two have no row there yet. Remove this
- * exemption in the change that adds the rows. The trigger-column sync test uses the same
- * exemption.
- */
-const QA_ENTRY_NAMES = ['review-qa', 'review-qa-only'];
-
 const EXPECTED_FLOW_IDS = [...CORE_FLOW_IDS, ...UPSTREAM_FLOW_IDS, ...QA_FLOW_IDS].sort();
 
 /** Flows that must be joined to a Review Intent document: every shipped Flow. */
@@ -433,9 +425,7 @@ describe('flow entry map (#2016)', () => {
     }
 
     const expected = Object.fromEntries(
-      Object.entries(entryMap.entries)
-        .filter(([name]) => !QA_ENTRY_NAMES.includes(name))
-        .map(([name, entry]) => [name, entry.flow])
+      Object.entries(entryMap.entries).map(([name, entry]) => [name, entry.flow])
     );
     assert.deepEqual(table, expected);
   });
@@ -589,14 +579,6 @@ describe('QA review Flow definitions (ADR-017 D6)', () => {
 
   test('the two QA Flows ship, one file per Flow', () => {
     assert.deepEqual(qaFlows.map(({ doc }) => doc.id).sort(), QA_FLOW_IDS);
-  });
-
-  test('the QA entry exemption names exactly the entries of the QA Flows', () => {
-    const qaEntries = Object.entries(entryMap.entries)
-      .filter(([, entry]) => QA_FLOW_IDS.includes(entry.flow))
-      .map(([name]) => name)
-      .sort();
-    assert.deepEqual(qaEntries, QA_ENTRY_NAMES);
   });
 
   test('no QA Flow requires a diff', () => {
@@ -1016,9 +998,7 @@ describe('trigger registry (#2054 PR-1)', () => {
     }
 
     const expected = {};
-    for (const entryName of Object.keys(entryMap.entries)) {
-      if (!QA_ENTRY_NAMES.includes(entryName)) expected[entryName] = [];
-    }
+    for (const entryName of Object.keys(entryMap.entries)) expected[entryName] = [];
     for (const [name, trigger] of Object.entries(triggers)) {
       for (const entry of trigger.entries) expected[entry].push(name);
     }
