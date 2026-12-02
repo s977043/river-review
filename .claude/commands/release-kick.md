@@ -125,7 +125,15 @@ gh api "repos/:owner/:repo/pulls/$ARGUMENTS" --jq .body | grep -i 'closes\|fixes
 
 ヒットした場合の判定基準（スコープの全体カバー / Epic・追跡用 issue でないか / 未完了チェックボックスの有無）と、閉じてはいけない issue があった場合の `gh pr edit` による `closes` → `refs` 書き換え手順は `.claude/commands/merge-check.md` の Step 6 が SSoT である。
 
-確認が済んだら、エージェントはマージせず、人間に依頼して止まる。[ADR-016](../../docs/adr/016-repo-operation-risk-tiers.md) の段階 1 では、エージェントは階層を問わずマージしない（`docs/governance.md` のマージ前チェックリスト 7）。`gh api` のマージ endpoint（`pulls/N/merge`）も実行しない。依頼には PR 番号、head SHA、Step 6 の CI 結果、closing keyword の確認結果を添える。人間は `gh pr merge $ARGUMENTS --squash --delete-branch` でマージする。
+続けて、**このリリースを major（次の系列）にすべきかを判定する**。メジャー版を上げる時期を、リリースのたびに人間が判断できるようにするためである。release PR 本文の各項目（`gh pr view $ARGUMENTS --json body`）と、各 PR の本文にある挙動の変化の告知を、次に照らす。
+
+1. [stable-interfaces.md](../../pages/reference/stable-interfaces.md) の「次を変更する場合は、破壊的変更として major version bump を必要とします」の列挙（gate 判定用の終了コードの意味 / Action の inputs・outputs / スキルスキーマの必須フィールドと意味）。列挙と除外の正本は同ページで、ここに写さない
+2. `feat!` / `fix!` / `BREAKING CHANGE` を持つコミット
+3. サーフェスの安定性ラベルの昇格（例: ADR-017 の QA を Experimental から外す）と、その昇格が既定の挙動を変えるか
+
+判定は「major 候補: なし」か、該当した項目と根拠（PR 番号と、照らした列挙の項目）を挙げた「major 候補: あり」のどちらかにする。gate の結果が変わる不具合修正のように、意味は変えないが CI の成否が変わりうる変更は、「境界」として挙げる。release-please は minor のまま版を付けるので、「あり」なら、そのまま出すか 2.0 にするかを人間が決める。エージェントは release PR の内容も release-please の設定も変えない（禁止事項）。
+
+確認が済んだら、エージェントはマージせず、人間に依頼して止まる。[ADR-016](../../docs/adr/016-repo-operation-risk-tiers.md) の段階 1 では、エージェントは階層を問わずマージしない（`docs/governance.md` のマージ前チェックリスト 7）。`gh api` のマージ endpoint（`pulls/N/merge`）も実行しない。依頼には PR 番号、head SHA、Step 6 の CI 結果、closing keyword の確認結果、major 判定の結果を添える。人間は `gh pr merge $ARGUMENTS --squash --delete-branch` でマージする。
 
 人間のマージを待つ間に main が進んで再び BEHIND になった場合は、Step 3 の update-branch を実行してから Step 6 のポーリングをやり直し、改めて依頼する。人間のマージを確認したら Step 8 へ進む。
 
