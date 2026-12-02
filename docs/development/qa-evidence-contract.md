@@ -411,8 +411,8 @@ Flow には `executeFlow` の `capabilities['evaluate-completion']` として注
 
 現状の配線:
 
-- capability は、まだどの呼び出し元も注入していない
-- `executeFlow` の唯一の呼び出し元の `review exec` は `capabilities: {}` を渡す（`src/cli/commands/review.mjs:295`）
+- capability を注入する呼び出し元は `river run --qa-evidence … --entry <QA entry>`（ADR-017 D6、Experimental）だけである。QA Flow（`qa-only-review` / `qa-review`）に限って注入し、completion-judge の task の部分は §8.3.2 のタスク記録から作る（`src/cli/commands/run-qa-completion.mjs`）
+- `review exec` は引き続き `capabilities: {}` を渡す（`src/cli/commands/review.mjs:295`）
 
 QA artifact の hash の確定順序:
 
@@ -438,10 +438,35 @@ scope と利用モード:
 - T12 で `qa-only` など別の purpose を使うなら、scope の解決を拡張する
 - 既存の task / final の Flow は `diff` を必須の入力にしている（`flows/task-completion-review.flow.json:8`、`flows/final-review.flow.json:12`）。差分の無い QA Only には inputs の定義が要る
 - Review Only の Flow には、この capability を注入しない
-- completion-judge の必須部分は、capability を作る前に揃える経路が要る。task では `tasks`、final では `validation` と `requirements`、投影が無いときは AC の件数が必須になる。既存の Flow の inputs はパスを渡すだけで、これらの値へ自動では変換されない
+- completion-judge の必須部分は、capability を作る前に揃える経路が要る。task では `tasks`、final では `validation` と `requirements`、投影が無いときは AC の件数が必須になる。Flow の inputs はパスを渡すだけである。QA Flow の task の部分は、`river run` が `--artifact tasks=<file>` を読んで §8.3.2 の規則で作る。final の部分を作る経路はまだ無い
 - 配線で completion-judge の入力を足すときは、同じ変更で次の 2 つを更新する（ADR-017 `:270`）
   - `agents/contracts/completion-judge.agent.json` の `inputs`
   - `schemas/agent-contract.schema.json` の `inputKind`（閉じた enum）
+  - §8.3.2 のタスク記録は既存の入力 `tasks` を読むだけなので、この 2 つは変えない
+
+#### 8.3.2 タスク記録の書式と、task の部分の導き方
+
+`river run --qa-evidence … --entry <QA entry>` は、`--artifact tasks=<file>` のタスク記録を 1 回だけ読む。completion-judge の task の部分は、純関数 `deriveTaskJudge`（`src/lib/qa-task-judge.mjs`）で作る。新しいフラグ・schema の変更・LLM の呼び出しは無い。
+
+- パスは `river run` の対象パスを基準に解決する（`review exec` の `--artifact` と同じ）。通常のファイルでなければ読まない
+- タスク記録は Markdown とし、GFM のタスク行をタスクとして数える
+  - タスク行は `- [ ] <本文>` / `- [x] <本文>` の形とする。`*`・`+`・`1.`・`1)` の箇条と、字下げした行も含める。`[X]` もチェック済みとする
+  - 本文の無い行と、フェンス（` ``` ` / `~~~`）の中の行は数えない
+- ref は、NFC に正規化した本文の先頭の ID（`TASK-3` のような `^[A-Z][A-Z0-9]*-\d+`）とする。ID が無ければ本文の先頭 200 字（コードポイント）とする
+- 作る値は次のとおり
+
+| 欄                  | 値                                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------------------- |
+| `tasks`             | `total` はタスク行の数、`complete` はチェック済みの数、`unsupportedClaims` は `complete` と同じ値 |
+| `unsupportedClaims` | チェック済みのタスクごとに `{ ref, claimSource: ["todo-checkbox"], missingEvidence: ["tests"] }`  |
+| `reasonCodes`       | チェック済みが 1 件以上なら `UNSUPPORTED_COMPLETION_CLAIM`                                        |
+| `evidence`          | `{ kind: "tasks", state: "present" }`                                                             |
+
+- チェックはタスクの主張であって証明ではない。チェック済みのタスクはすべて裏付けの無い主張になるので、タスク記録だけで `COMPLETE` にはならない（schema の `unsupportedClaims`）
+- 次の場合は task の部分を作らない。assessment を作らなかったことと理由を表示する（§8.3.1 の degraded の表示）
+  - タスク行が 0 件
+  - チェック済みのタスクの ref が重複する（schema の `uniqueItems` に反する）
+- `requirements` は作らない。`river run` の経路は母集団を確定せず投影が無いので、task scope では要らない
 
 ### 8.4 QA 証拠を読む skill の所見
 

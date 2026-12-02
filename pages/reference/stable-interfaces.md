@@ -107,7 +107,8 @@ Critic は既定で off です。経路や実行可否によって、この観�
 - `--context <list>`: 利用可能なコンテキスト（例: `diff,fullFile`）
 - `--dependency <list>`: 利用可能な依存（例: `code_search,test_runner`）
 - `--base <ref>`: 差分の基準となるブランチ / ref。`run` / `skills` / `review plan|exec|route` が同じ解決経路を共有し、差分を読まない面はこの flag を受理しない。どの面が受理するか、値の検証、usage error の exit code はいずれも Stable Contract の対象外であり、SSoT は [Runner CLI リファレンス](./runner-cli-reference.md)
-- `--entry <name>`（Internal）: `review plan` と `review exec` が受理し、出力 artifact にレビュー Flow の pin（`flow`）と必須入力（`evidenceRequirements`）を追加する。`review exec` では Flow を走らせた各 step の結果（`steps`、Epic #2011 AC7 P2 では記録のみ）も追加する。flag と 3 フィールドは Stable Contract の対象外で、SSoT は [Runner CLI リファレンス](./runner-cli-reference.md#entry-acceptance-scope)。`run` は QA の entry だけを `--qa-evidence` と一緒に受理し（Experimental）、レビューの後に QA Flow を実行して完了判定の結果を stderr に出す。出力・終了コードは変えない。完了判定の書き出し先 `--qa-completion-output` も Experimental で、SSoT は [Runner CLI リファレンス](./runner-cli-reference.md#qa-entry)
+- `--entry <name>`（Internal）: `review plan` と `review exec` が受理し、出力 artifact にレビュー Flow の pin（`flow`）と必須入力（`evidenceRequirements`）を追加する。`review exec` では Flow を走らせた各 step の結果（`steps`、Epic #2011 AC7 P2 では記録のみ）も追加する。flag と 3 フィールドは Stable Contract の対象外で、SSoT は [Runner CLI リファレンス](./runner-cli-reference.md#entry-acceptance-scope)
+- `run --entry <QA entry>`（Experimental）: `run` は QA の entry（`review-qa-only` / `review-qa`）だけを `--qa-evidence` と一緒に受理する。監査結果を書き出した後に QA Flow を実行し、完了判定の結果を stderr に出す。`review-qa` はレビューの出力・終了コードを変えない。`review-qa-only` はコードレビューを行わず、stdout に何も出さず終了コード 0 で終わる。完了判定の書き出し先 `--qa-completion-output` も Experimental で、SSoT は [Runner CLI リファレンス](./runner-cli-reference.md#qa-entry)
 - `--baseline <path>`: 過去のレビュー JSON（findings 配列）と比較して回帰を表示する
 - `--save`: レビュー実行をプロジェクトの result store（`.river/runs/`）に保存する
 - `--reviewers <roles|auto>`: レビュアーロールをカンマ区切りで指定、または `auto` でシグナルに基づく自動選択（詳細: [runner-cli-reference.md の `--reviewers` セクション](./runner-cli-reference.md#--reviewers-フラグ)）
