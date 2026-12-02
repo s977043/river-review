@@ -387,7 +387,7 @@ describe('the scope comes from the Flow purpose, as the capability resolves it',
         }),
         {
           name: 'TypeError',
-          message: /purpose must be task-completion or final-convergence/,
+          message: /purpose must be one of task-completion, final-convergence, qa-only, review-qa/,
         }
       );
       assert.equal(calls.length, 0);

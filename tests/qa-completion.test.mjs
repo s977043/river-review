@@ -441,7 +441,7 @@ describe('injection through executeFlow', () => {
     const capability = createQaCompletionCapability({ audit: null, judge: judgeParts('task') });
     assert.throws(
       () => capability({ document: { intent: { purpose: 'toString' } } }),
-      /task-completion or final-convergence/
+      /purpose is one of task-completion, final-convergence, qa-only, review-qa/
     );
   });
 });

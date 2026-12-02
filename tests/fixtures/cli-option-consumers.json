@@ -27,9 +27,8 @@
   },
   "--artifact": {
     "writes": ["cliArtifacts"],
-    "readBy": ["review"],
+    "readBy": ["review", "run"],
     "acceptedUnconsumedOn": [
-      "run",
       "doctor",
       "skills",
       "skills list",
@@ -233,9 +232,8 @@
   },
   "--ensemble": {
     "writes": ["cliArtifacts"],
-    "readBy": ["review"],
+    "readBy": ["review", "run"],
     "acceptedUnconsumedOn": [
-      "run",
       "doctor",
       "skills",
       "skills list",
@@ -671,6 +669,11 @@
   },
   "--qa-audit-output": {
     "writes": ["qaAuditOutput"],
+    "readBy": ["run"],
+    "acceptedUnconsumedOn": []
+  },
+  "--qa-completion-output": {
+    "writes": ["qaCompletionOutput"],
     "readBy": ["run"],
     "acceptedUnconsumedOn": []
   },

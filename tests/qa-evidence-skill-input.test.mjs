@@ -2,6 +2,7 @@
 // `qaEvidence` input context. The input is built from the audit result, so these tests check
 // the value handed to `generateReview` and the prompt section it renders.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs, { appendFileSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
@@ -513,6 +514,39 @@ describe('river run --qa-evidence with a reviewer that reaches the LLM', () => {
     assert.deepEqual(qaOnly.artifact, noIssues.artifact);
     const audit = JSON.parse(readFileSync(qaOnly.auditPath, 'utf8'));
     assert.equal(audit.skillFindings.length, 1);
+  });
+
+  // ADR-017 D6: with `--entry review-qa` the QA Flow runs after the skill findings were written,
+  // so the audit it pins (and leaves on disk) is the one with `skillFindings`.
+  test('--entry review-qa keeps the skill findings in the audit it assesses', async (t) => {
+    const side = createTempDir({ prefix: 'river-qa-llm-entry-' });
+    t.after(() => cleanupTempDirAsync(side));
+    const tasks = join(side, 'tasks.md');
+    writeFileSync(tasks, '- [x] TASK-1: AC-1\n');
+    const completion = join(side, 'completion.json');
+    const plain = await runWith(t, qaLine);
+    const withEntry = await runWith(t, qaLine, {
+      args: [
+        '--entry',
+        'review-qa',
+        '--artifact',
+        `tasks=${tasks}`,
+        '--qa-completion-output',
+        completion,
+      ],
+    });
+    assert.equal(withEntry.code, plain.code);
+    assert.deepEqual(withEntry.artifact, plain.artifact);
+    const audit = readFileSync(withEntry.auditPath);
+    assert.equal(JSON.parse(audit).skillFindings.length, 1);
+    assert.deepEqual(
+      JSON.parse(audit).skillFindings,
+      JSON.parse(readFileSync(plain.auditPath, 'utf8')).skillFindings
+    );
+    const note = JSON.parse(readFileSync(completion, 'utf8')).evidence.find(
+      (entry) => entry.kind === 'acceptanceCriteria'
+    ).note;
+    assert.ok(note.endsWith(`(sha256 ${createHash('sha256').update(audit).digest('hex')})`), note);
   });
 
   // The fallback warning a review emits without usable findings must not name the QA skill.

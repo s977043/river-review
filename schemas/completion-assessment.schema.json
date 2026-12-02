@@ -501,7 +501,7 @@
       "maxLength": 200
     },
     "completionScope": {
-      "description": "Which question this assessment answers. `task` = \"is there evidence to declare THIS task DONE\" (Flow `task-completion-review`, intent `task-completion`). `final` = \"were the goal and the requirements met\", where finishing every task is explicitly not the criterion (Flow `final-review`, intent `final-convergence`). The two are separate semantics, not two thresholds of one scale: only `final` validates a goal, and only `task` requires task records.",
+      "description": "Which question this assessment answers. `task` = \"is there evidence to declare THIS task DONE\" (Flow `task-completion-review`, intent `task-completion`; the QA Flows `qa-only-review` and `qa-review`, intents `qa-only` and `review-qa`, judge one task too and share this scope, ADR-017 D6). `final` = \"were the goal and the requirements met\", where finishing every task is explicitly not the criterion (Flow `final-review`, intent `final-convergence`). The two are separate semantics, not two thresholds of one scale: only `final` validates a goal, and only `task` requires task records.",
       "type": "string",
       "enum": ["task", "final"]
     },
