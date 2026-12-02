@@ -172,7 +172,7 @@ river run . --output json \
 
 ### QA の entry（`--entry`、Experimental） {#qa-entry}
 
-`--entry` に QA の entry（`review-qa-only` / `review-qa`）を渡すと、監査結果を書き出した後にその QA Flow を observe mode で実行する。QA の完了判定（`evaluate-completion`）の結果は stderr に出す（ADR-017 D6）。この経路は CLI だけにある。GitHub Action は `river run` を実行しないので、Action では使えない。
+`--entry` に QA の entry（`review-qa-only` / `review-qa`）を渡すと、監査結果を書き出した後にその QA Flow を observe mode で実行する。QA の完了判定（`evaluate-completion`）の結果は stderr に出す（ADR-017 D6）。この経路は CLI だけにある。GitHub Action は `river run` を実行するが、QA の入力（`--qa-evidence` / `--qa-audit-output` / `--entry`）を渡さないので、Action では使えない。Action の `entry` input を指定したときは `river review plan --plan-only` を実行する。
 
 ```sh
 river run . --output json \

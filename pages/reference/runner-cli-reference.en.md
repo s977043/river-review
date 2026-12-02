@@ -172,7 +172,7 @@ All three paths are resolved against the working directory the CLI was started i
 
 ### QA entries (`--entry`, Experimental) {#qa-entry}
 
-With a QA entry (`review-qa-only` / `review-qa`) in `--entry`, the run executes that QA Flow in observe mode once the audit is written and prints the result of its QA completion check (`evaluate-completion`) to stderr (ADR-017 D6). This path exists in the CLI only: the GitHub Action does not run `river run`, so it cannot use it.
+With a QA entry (`review-qa-only` / `review-qa`) in `--entry`, the run executes that QA Flow in observe mode once the audit is written and prints the result of its QA completion check (`evaluate-completion`) to stderr (ADR-017 D6). This path exists in the CLI only: the GitHub Action runs `river run` but does not pass the QA inputs (`--qa-evidence` / `--qa-audit-output` / `--entry`), so it cannot use it (setting the Action's `entry` input runs `river review plan --plan-only` instead).
 
 ```sh
 river run . --output json \
