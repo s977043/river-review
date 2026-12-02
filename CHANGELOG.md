@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.141.0](https://github.com/s977043/river-review/compare/v1.140.0...v1.141.0) (2026-12-02)
+
+
+### Features
+
+* **cli:** run で QA の entry を受け付ける（Experimental） ([#2969](https://github.com/s977043/river-review/issues/2969)) ([7593a47](https://github.com/s977043/river-review/commit/7593a47801fdf6ac2f3fe188dc0b05053881d870))
+* **flows:** add QA Only and Review + QA Flow entries (experimental, ADR-017) ([#2963](https://github.com/s977043/river-review/issues/2963)) ([5ba2704](https://github.com/s977043/river-review/commit/5ba2704ba6350584f1313f8837c0aacec1f258ea))
+* **qa:** add the host-side wiring for the QA completion capability (ADR-017 T12) ([#2958](https://github.com/s977043/river-review/issues/2958)) ([3e0f5eb](https://github.com/s977043/river-review/commit/3e0f5eb956667b8ea9ce82c27b693776dfe54be4))
+* **skills:** add the QA entries to the river-review Flow Entry table ([#2973](https://github.com/s977043/river-review/issues/2973)) ([6fd11d1](https://github.com/s977043/river-review/commit/6fd11d1d5cf532c2c2115e2233894085df11e8f8))
+
+
+### Bug Fixes
+
+* **flows:** entry-map の QA entry の説明を river run の配線後の挙動に合わせる ([#2971](https://github.com/s977043/river-review/issues/2971)) ([eb971bb](https://github.com/s977043/river-review/commit/eb971bb91c32ffba43f0d5a08552b76f867a26be))
+* **verifier:** let LLM warnings and blockers reach the gate when the first selected skill is minor (gate can now return NO_GO or ESCALATE, CI exit 1 or 3, where it returned GO) ([4e526b5](https://github.com/s977043/river-review/commit/4e526b5c8c91e3702404f93a6af6d22e14822509))
+
 ## [1.140.0](https://github.com/s977043/river-review/compare/v1.139.5...v1.140.0) (2026-11-27)
 
 
