@@ -24,7 +24,8 @@ import { DEPTH_TO_REVIEW_MODE } from './lib/review-plan-generator.mjs';
 // It now lives in src/lib/expires-at.mjs so the CLI and the library share one
 // definition; the accepted set of `--expires` values is unchanged.
 import { parseExpiresAt } from './lib/expires-at.mjs';
-import { listFlowEntryNames } from './lib/flow-loader.mjs';
+import { listFlowEntryNames, resolveFlowEntry } from './lib/flow-loader.mjs';
+import { QA_FLOW_IDS, QA_ONLY_FLOW_ID } from './lib/qa-flows.mjs';
 import { acceptsPositionalPath, takePositionalPath } from './cli/parse/positionals.mjs';
 import { consumeTerminator } from './cli/parse/terminator.mjs';
 import {
@@ -177,6 +178,10 @@ Options:
                              qaEvidence context; their findings go to this file (skillFindings),
                              not to the review issues, score or gate.
                              Input/output errors stop the run with exit 1
+  --qa-completion-output <file>  (run --entry, Experimental) File that receives the QA
+                             completion assessment, created only when one is assessed.
+                             A refused path stops the run with exit 1 before the review;
+                             the assessment itself never changes the exit code
   --format <mode>   (review) Output format for review plan|exec|verify|route: text|markdown|json. Takes
                     precedence over --output; plan|exec reject a conflicting explicit pair.
                     Default: json (text is parsed but not implemented for review yet)
@@ -192,6 +197,14 @@ Options:
                     (review-plan|review-task|review-final|... from the entry map).
                     Adds flow and evidenceRequirements to the artifact; review exec also
                     records the Flow's per-step outcomes as steps. No other output changes.
+                    (run, Experimental) Only a QA entry (review-qa-only|review-qa), with
+                    --qa-evidence: runs that QA Flow and prints its completion result to
+                    stderr. review-qa reviews as run does without --entry (output and exit
+                    code unchanged); review-qa-only selects no skill, reviews nothing, prints
+                    nothing to stdout and exits 0, and refuses --fail-on, --estimate,
+                    --max-cost, --skill-set and --output json.
+                    --artifact tasks=<file> (relative to the run's <path>) supplies the Flow's
+                    required tasks input; its GFM task lines (- [ ] / - [x]) are the tasks.
   --skill-set <name> Restrict review to a named skill set from skills/registry.yaml
                     (e.g. basic, typescript, comprehensive). Default: all applicable skills
   --depth <name>    Force review depth: quick|standard|thorough. Default: auto-detected from diff size
@@ -385,9 +398,13 @@ const BASE_CONSUMING_SURFACES = new Set([
  * an unknown option on all of them), so dropping it restores the previous
  * behavior exactly.
  *
+ * `run` (ADR-017 D6, Experimental) reads it only for a QA entry with `--qa-evidence`
+ * (`checkRunQaEntry`), and runs that QA Flow with the QA completion capability once the
+ * audit is written (`src/cli/commands/run.mjs`).
+ *
  * @type {Set<string>}
  */
-const ENTRY_CONSUMING_SURFACES = new Set(['review plan', 'review exec']);
+const ENTRY_CONSUMING_SURFACES = new Set(['review plan', 'review exec', 'run']);
 
 /** The surface that reads the QA evidence flags (`src/cli/commands/run.mjs`). */
 const QA_EVIDENCE_CONSUMING_SURFACES = new Set(['run']);
@@ -444,6 +461,7 @@ const COMMAND_SCOPED_OPTIONS = [
     ['--qa-evidence', 'qaEvidenceFile'],
     ['--qa-artifacts', 'qaArtifactsDir'],
     ['--qa-audit-output', 'qaAuditOutput'],
+    ['--qa-completion-output', 'qaCompletionOutput'],
   ].map(([token, field]) => ({
     token,
     given: (parsed) => parsed[field] !== null,
@@ -698,6 +716,7 @@ const KNOWN_OPTION_TOKENS = new Set([
   '--qa-evidence',
   '--qa-artifacts',
   '--qa-audit-output',
+  '--qa-completion-output',
   '--format',
   '--context',
   '--dependency',
@@ -1523,6 +1542,7 @@ function parseArgs(argv) {
     qaEvidenceFile: null,
     qaArtifactsDir: null,
     qaAuditOutput: null,
+    qaCompletionOutput: null,
     base: null,
     entry: null,
     skillSet: null,
@@ -1799,12 +1819,72 @@ function parseArgs(argv) {
     console.error('Error: --qa-evidence and --qa-audit-output cannot be combined with --estimate.');
     usageError(parsed);
   }
+  if (!parsed.usageError && parsed.command === 'run') checkRunQaEntry(parsed);
 
   if (applyPhaseFallback(parsed)) {
     usageError(parsed);
   }
 
   return parsed;
+}
+
+/** The flags only a code review reads, refused with QA Only (ADR-017 D6), in help order. */
+const QA_ONLY_REFUSED_OPTIONS = [
+  ['--fail-on', (parsed) => parsed.failOn != null],
+  ['--estimate', (parsed) => parsed.estimate],
+  ['--max-cost', (parsed) => parsed.maxCost !== null],
+  ['--skill-set', (parsed) => Boolean(parsed.skillSet)],
+  ['--output json', (parsed) => parsed.output === 'json'],
+];
+
+/**
+ * `run --entry` (ADR-017 D6, Experimental): only a QA entry, only with the QA evidence flags
+ * (which come as a pair), `--qa-completion-output` only with it, and QA Only without the flags
+ * only a review reads. The entry is read through the single Flow reader, as `--entry` itself is
+ * validated (`src/cli/parse/options.mjs`): when the Flow assets cannot be read, the handler
+ * reports the loader error.
+ *
+ * @param {object} parsed
+ * @returns {void}
+ */
+function checkRunQaEntry(parsed) {
+  if (parsed.entry === null) {
+    if (parsed.qaCompletionOutput !== null) {
+      console.error('Error: --qa-completion-output requires --entry with a QA entry.');
+      usageError(parsed);
+    }
+    return;
+  }
+  if (parsed.qaEvidenceFile === null) {
+    console.error('Error: river run --entry requires --qa-evidence and --qa-audit-output.');
+    usageError(parsed);
+    return;
+  }
+  let flowId;
+  try {
+    flowId = resolveFlowEntry(parsed.entry).document.id;
+  } catch {
+    return;
+  }
+  if (!QA_FLOW_IDS.includes(flowId)) {
+    const qaEntries = listFlowEntryNames(undefined, { flowIds: QA_FLOW_IDS });
+    console.error(
+      `Error: river run --entry accepts only a QA entry (${qaEntries.join(', ')}); ` +
+        `use river review exec --entry ${parsed.entry} for the other entries.`
+    );
+    usageError(parsed);
+    return;
+  }
+  const refused = QA_ONLY_REFUSED_OPTIONS.filter(([, given]) => given(parsed)).map(
+    ([flag]) => flag
+  );
+  if (flowId === QA_ONLY_FLOW_ID && refused.length > 0) {
+    console.error(
+      `Error: --entry ${parsed.entry} runs no code review, so it cannot be combined with ` +
+        `${refused.join(', ')}.`
+    );
+    usageError(parsed);
+  }
 }
 
 async function main(argv = process.argv.slice(2)) {

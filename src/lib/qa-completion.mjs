@@ -41,7 +41,14 @@ const FAILURE_REASON_CODES = new Set([
 const UNCHECKED_EVIDENCE_STATES = new Set(['missing', 'unreadable']);
 const UNSATISFIED_STATES = new Set(['UNVERIFIED', 'INCOMPLETE']);
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
-const SCOPE_BY_INTENT = Object.freeze({ 'task-completion': 'task', 'final-convergence': 'final' });
+// QA Only and Review + QA judge one task, so they share the task scope (ADR-017 D6).
+const SCOPE_BY_INTENT = Object.freeze({
+  'task-completion': 'task',
+  'final-convergence': 'final',
+  'qa-only': 'task',
+  'review-qa': 'task',
+});
+export const COMPLETION_PURPOSES = Object.freeze(Object.keys(SCOPE_BY_INTENT));
 
 // Read on first use, as schemaValidator in qa-evidence.mjs does, so importing this module reads
 // no file.
@@ -277,7 +284,8 @@ export function buildQaCompletionAssessment({ scope, audit, qaArtifact, judge = 
 
 /**
  * The completion scope a Flow intent resolves to, as `$defs/completionScope` in the schema pairs
- * them. `undefined` for any other purpose, inherited property names included.
+ * them (`qa-only` and `review-qa` are task scope). `undefined` for any other purpose, inherited
+ * property names included.
  *
  * @param {unknown} purpose - a Flow's `intent.purpose`
  * @returns {'task' | 'final' | undefined}
@@ -298,7 +306,7 @@ export function createQaCompletionCapability({ audit, qaArtifact, judge = {} }) 
     const scope = completionScopeForPurpose(context?.document?.intent?.purpose);
     if (scope === undefined) {
       throw new Error(
-        'evaluate-completion runs only in a task-completion or final-convergence Flow'
+        `evaluate-completion runs only in a Flow whose purpose is one of ${COMPLETION_PURPOSES.join(', ')}`
       );
     }
     return buildQaCompletionAssessment({ scope, audit, qaArtifact, judge });

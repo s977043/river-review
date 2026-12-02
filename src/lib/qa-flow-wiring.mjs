@@ -8,7 +8,9 @@
 // check is a dry run of `buildQaCompletionAssessment`, so none of them is re-derived here. This
 // module writes nothing itself: the caller supplies the writer, and owns that the stored bytes are
 // `content`.
+import { executeFlow } from './flow-runner.mjs';
 import {
+  COMPLETION_PURPOSES,
   buildQaCompletionAssessment,
   classifyQaAudit,
   completionScopeForPurpose,
@@ -16,6 +18,7 @@ import {
   serializeQaArtifact,
   validateCompletionAssessment,
 } from './qa-completion.mjs';
+import { QA_FLOW_IDS } from './qa-flows.mjs';
 
 function deepFreeze(value) {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -47,7 +50,7 @@ function deepFreeze(value) {
  * @param {object} input
  * @param {object | null} input.finalAudit - the audit result after every later field was added
  * @param {string} input.path - the path the assessment records for the stored audit
- * @param {string} input.purpose - the Flow's `intent.purpose` (task-completion or final-convergence)
+ * @param {string} input.purpose - the Flow's `intent.purpose` (one of `COMPLETION_PURPOSES`)
  * @param {object} [input.judge] - the completion-judge parts (`tasks` for task scope, ...)
  * @param {(file: { path: string, content: string, sha256: string }) => unknown} input.write
  * @returns {Promise<
@@ -65,7 +68,7 @@ export async function prepareQaCompletionCapability({
 }) {
   const scope = completionScopeForPurpose(purpose);
   if (scope === undefined) {
-    throw new TypeError(`purpose must be task-completion or final-convergence: ${purpose}`);
+    throw new TypeError(`purpose must be one of ${COMPLETION_PURPOSES.join(', ')}: ${purpose}`);
   }
   if (typeof write !== 'function') throw new TypeError('write must be a function');
   // The checks that do not depend on the judge run before the store and throw, so an
@@ -116,5 +119,71 @@ export async function prepareQaCompletionCapability({
       return evaluate(context);
     },
     qaArtifact,
+  };
+}
+
+/**
+ * Run a QA Flow in observe mode with the completion capability `prepareQaCompletionCapability`
+ * builds for it, and nothing else: the other steps stay `not-implemented` or `skipped`, and the
+ * result feeds no gate. Throws for a Flow outside `QA_FLOW_IDS` before anything is stored, so
+ * the capability is never injected into a Review Only Flow.
+ *
+ * `judge` undefined means the caller could not derive the completion-judge parts. The audit is
+ * still pinned through `write`, and the failed check is then reported as `judge-unavailable`
+ * rather than `judge-invalid`.
+ *
+ * @param {object} input
+ * @param {object} input.document - a QA Flow document
+ * @param {object | null} input.finalAudit
+ * @param {string} input.path
+ * @param {object} [input.judge]
+ * @param {(file: { path: string, content: string, sha256: string }) => unknown} input.write
+ * @param {Record<string, unknown>} [input.inputs] - the Flow inputs the caller can vouch for
+ * @returns {Promise<{
+ *   prepared: Awaited<ReturnType<typeof prepareQaCompletionCapability>>,
+ *   flow: Awaited<ReturnType<typeof executeFlow>>,
+ *   completion: object | undefined,
+ *   assessment: object | null,
+ * }>}
+ */
+export async function runQaCompletionFlow({
+  document,
+  finalAudit,
+  path,
+  judge,
+  write,
+  inputs = {},
+}) {
+  if (!QA_FLOW_IDS.includes(document?.id)) {
+    throw new TypeError(
+      `the QA completion capability runs only in ${QA_FLOW_IDS.join(', ')}: ${document?.id}`
+    );
+  }
+  let prepared = await prepareQaCompletionCapability({
+    finalAudit,
+    path,
+    purpose: document.intent?.purpose,
+    judge: judge ?? {},
+    write,
+  });
+  if (judge === undefined && prepared.reason === 'judge-invalid') {
+    prepared = {
+      ...prepared,
+      reason: 'judge-unavailable',
+      message: 'no completion-judge parts were supplied',
+    };
+  }
+  const flow = await executeFlow({
+    document,
+    capabilities: prepared.ok ? { 'evaluate-completion': prepared.capability } : {},
+    inputs,
+    mode: 'observe',
+  });
+  const completion = flow.steps.find((step) => step.id === 'evaluate-completion');
+  return {
+    prepared,
+    flow,
+    completion,
+    assessment: completion?.outcome === 'executed' ? (completion.result?.assessment ?? null) : null,
   };
 }

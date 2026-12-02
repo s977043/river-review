@@ -322,10 +322,10 @@ describe('#2065 --base command-scoped allowlist', () => {
 // しか収録していないので、`ENTRY_CONSUMING_SURFACES` の増減はここでしか落ちない。
 // -----------------------------------------------------------------------------
 describe('#2054 --entry command-scoped allowlist', () => {
-  test('the declared consuming surfaces are exactly `review exec` and `review plan`', () => {
+  test('the declared consuming surfaces are exactly `review exec`, `review plan` and `run`', () => {
     assert.deepEqual(
       [...ENTRY_CONSUMING_SURFACES].sort(),
-      ['review exec', 'review plan'],
+      ['review exec', 'review plan', 'run'],
       '`--entry` を読む面を増減させたなら、この期待値と pages/reference/runner-cli-reference.md（ja/en）も同じ PR で更新すること'
     );
   });
@@ -336,14 +336,29 @@ describe('#2054 --entry command-scoped allowlist', () => {
       .map((abs) => relative(REPO_ROOT, abs).split('\\').join('/'))
       .sort();
     // src/cli/parse/options.mjs は上と同じ理由で parse 層の一部。
+    // run と run-qa-completion は ADR-017 T12 B2 の `run --entry <QA entry>`（Experimental）。
     assert.deepEqual(readers, [
       'src/cli.mjs',
       'src/cli/commands/review.mjs',
+      'src/cli/commands/run-qa-completion.mjs',
+      'src/cli/commands/run.mjs',
       'src/cli/parse/options.mjs',
     ]);
   });
 
-  for (const { surface, argv } of USAGE_ERROR_SURFACES) {
+  // `run` は面としては受理するが、QA の entry だけを QA 証拠フラグと一緒に受ける（ADR-017 T12 B2）。
+  test('`river run` accepts only a QA entry, with the QA evidence flags', () => {
+    const qa = ['run', '.', '--qa-evidence', 'e.json', '--qa-audit-output', 'a.json'];
+    for (const entry of ['review-qa', 'review-qa-only']) {
+      const parsed = parseArgs([...qa, '--entry', entry]);
+      assert.equal(parsed.usageError, false, entry);
+      assert.equal(parsed.entry, entry);
+    }
+    assert.equal(parseArgs([...qa, '--entry', 'review-plan']).usageError, true);
+    assert.equal(parseArgs(['run', '.', '--entry', 'review-qa']).usageError, true);
+  });
+
+  for (const { surface, argv } of USAGE_ERROR_SURFACES.filter((s) => s.surface !== 'run')) {
     const consumes = ENTRY_CONSUMING_SURFACES.has(surface);
     test(`\`river ${surface} --entry review-plan\` is ${consumes ? 'accepted' : 'rejected'}`, () => {
       // 解決できる entry 名で測る。未知の名前だと値検証による拒否と区別がつかない。

@@ -36,7 +36,7 @@
     {
       "path": "src/lib/qa-completion.mjs",
       "symbol": "createQaCompletionCapability",
-      "note": "evaluate-completion for QA evidence: assembles and validates a completion-assessment from the QA audit result and its projection, never COMPLETE from QA evidence alone, and adds no gate input. Not yet injected by any caller: the only executeFlow call site (src/cli/commands/review.mjs) passes `capabilities: {}`; ADR-017 T12 wires it."
+      "note": "evaluate-completion for QA evidence: assembles and validates a completion-assessment from the QA audit result and its projection, never COMPLETE from QA evidence alone, and adds no gate input. Injected only by `river run --qa-evidence … --entry <QA entry>` (ADR-017 D6, Experimental) into the QA Flows, with the task-scope parts derived from the task record (src/lib/qa-task-judge.mjs); `review exec` (src/cli/commands/review.mjs) still passes `capabilities: {}`."
     }
   ]
 }

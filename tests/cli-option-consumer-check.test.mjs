@@ -85,8 +85,11 @@ const UPDATE_FIXTURE = process.env.RIVER_UPDATE_OPTION_CONSUMERS === '1';
  *
  * 2026-10-05 実測: 受理されるが消費されない組は 535。
  * #2065 の `--base` は 0（受理する面ではすべて消費する）。
+ * ADR-017 T12 B2 で 533: `run --entry <QA entry>` が `cliArtifacts`（`--artifact tasks=<file>`）を
+ * 読むようになり、同じフィールドを書く `--artifact` と `--ensemble` の `run` が消費側へ移った
+ * （解像度はフィールド単位なので、`run` で `--ensemble` の値が使われるわけではない）。
  */
-const EXPECTED_ACCEPTED_UNCONSUMED = 535;
+const EXPECTED_ACCEPTED_UNCONSUMED = 533;
 
 const CLI_ENV = { RIVER_OFFLINE: '1', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', NO_COLOR: '1' };
 
