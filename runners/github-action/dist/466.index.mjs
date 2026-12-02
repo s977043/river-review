@@ -8,7 +8,7 @@ export const modules = {
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
 /* harmony export */   formatReviewPlanSummaryMarkdown: () => (/* binding */ formatReviewPlanSummaryMarkdown)
 /* harmony export */ });
-/* harmony import */ var _qa_flow_wiring_mjs__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(5945);
+/* harmony import */ var _qa_flows_mjs__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(9677);
 /**
  * Human-readable Markdown summary for a `river review plan` Review
  * Artifact (#802 Phase 3). Pure formatter — no I/O. The CLI writes the
@@ -60,14 +60,15 @@ function formatReviewPlanSummaryMarkdown(artifact) {
 
   // A QA entry pins the Flow only: the skills above came from the usual review path, which
   // QA Only readers would otherwise take for the QA (ADR-017 D6). Other entries print nothing.
-  if (_qa_flow_wiring_mjs__WEBPACK_IMPORTED_MODULE_0__/* .QA_FLOW_IDS */ .dW.includes(artifact?.flow?.id)) {
+  if (_qa_flows_mjs__WEBPACK_IMPORTED_MODULE_0__/* .QA_FLOW_IDS */ .d.includes(artifact?.flow?.id)) {
     lines.push(
       '## QA Flow (Experimental)',
       '',
       bullet(`Entry: \`${artifact.flow.entry}\` (\`${artifact.flow.id}\`)`),
       bullet(
         '`--entry` records the Flow only: the skills above were selected as without it, and ' +
-          'no QA completion is assessed here. Use `river run --qa-evidence … --entry` for that.'
+          'no QA completion is assessed here. Only the CLI command ' +
+          '`river run --qa-evidence … --entry` assesses it; the GitHub Action does not.'
       ),
       ''
     );
