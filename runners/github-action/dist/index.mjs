@@ -117530,14 +117530,7 @@ function resolveCreateOnlyOutput(given, parsed, reserved = []) {
   if (output === external_node_path_.resolve(external_node_process_.cwd(), parsed.qaEvidenceFile)) {
     throw new Error('it is the --qa-evidence file');
   }
-  let existing;
-  try {
-    existing = (0,external_node_fs_.lstatSync)(output, { throwIfNoEntry: false });
-  } catch (error) {
-    if (error.code === 'ENOTDIR') throw new Error('its parent is not a directory');
-    throw error;
-  }
-  if (existing) throw new Error('the path already exists');
+  if ((0,external_node_fs_.lstatSync)(output, { throwIfNoEntry: false })) throw new Error('the path already exists');
   let parent;
   try {
     parent = (0,external_node_fs_.realpathSync)(external_node_path_.dirname(output));

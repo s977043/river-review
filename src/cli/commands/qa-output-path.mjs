@@ -27,14 +27,7 @@ export function resolveCreateOnlyOutput(given, parsed, reserved = []) {
   if (output === path.resolve(process.cwd(), parsed.qaEvidenceFile)) {
     throw new Error('it is the --qa-evidence file');
   }
-  let existing;
-  try {
-    existing = lstatSync(output, { throwIfNoEntry: false });
-  } catch (error) {
-    if (error.code === 'ENOTDIR') throw new Error('its parent is not a directory');
-    throw error;
-  }
-  if (existing) throw new Error('the path already exists');
+  if (lstatSync(output, { throwIfNoEntry: false })) throw new Error('the path already exists');
   let parent;
   try {
     parent = realpathSync(path.dirname(output));

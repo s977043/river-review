@@ -429,7 +429,8 @@ describe('--qa-completion-output is created only, and never names what the QA au
       [join(work, 'A.JSON'), 'it is the --qa-audit-output file'],
       [evidence, 'it is the --qa-evidence file'],
       [join(work, 'missing', 'c.json'), 'its parent directory does not exist'],
-      [join(existing, 'c.json'), 'its parent is not a directory'],
+      // As for --qa-audit-output (tests/cli-qa-evidence-intake.test.mjs pins the original error).
+      [join(existing, 'c.json'), 'ENOTDIR'],
       [join(artifacts, 'c.json'), 'it is inside --qa-artifacts'],
     ]) {
       const run = await runCliAsSubprocess(

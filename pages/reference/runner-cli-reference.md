@@ -195,7 +195,7 @@ river run . --output json \
   - `--qa-evidence` のファイル
   - `--qa-audit-output` のファイル（大文字小文字だけが違うパスを含む）
   - `--qa-artifacts` の配下
-  - 親ディレクトリが無いパスと、親がディレクトリでないパス
+  - 親ディレクトリが無いパスと、親が通常のファイルであるパス（`ENOTDIR` のまま表示する）
 - 書き込みの直前にも同じ検査をやり直す。通らなければ書き出さず、理由を stderr に出す
 - Review + QA（`review-qa`）では、レビュー・`--output` の出力・監査結果のファイル・終了コードは、`--entry` を付けない実行と同じである。QA Flow の実行と出力の失敗は stderr に報告するだけで、終了コードを変えない
 - QA Only（`review-qa-only`）はコードレビューを行わない。skill を選ばず、レビューもしない。stdout には何も出さない。stderr には `Review skipped: review-qa-only runs no code review (QA Only).` を出す。監査結果は書き出し、終了コードは 0 である。次のフラグはレビューだけが読むので、併用すると usage error（exit 1）になる: `--fail-on`・`--estimate`・`--max-cost`・`--skill-set`・`--output json`
