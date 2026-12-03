@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.142.0](https://github.com/s977043/river-review/compare/v1.141.0...v1.142.0) (2026-12-03)
+
+
+### Features
+
+* **plugin:** run the QA path from the installed plugin ([#2976](https://github.com/s977043/river-review/issues/2976)) ([2739e52](https://github.com/s977043/river-review/commit/2739e525e6449c7fe2cdc7463dce422f22713fbe))
+
 ## [1.141.0](https://github.com/s977043/river-review/compare/v1.140.0...v1.141.0) (2026-12-02)
 
 
