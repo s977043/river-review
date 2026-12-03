@@ -1,0 +1,80 @@
+# プラグインから QA の証拠を監査する（Experimental）
+
+自分で実行した QA の結果を JSON の証拠にまとめ、River Review に監査させる手順です。インストールした Claude Code / Codex プラグインから、同梱の CLI（`river run`）を実行します。フラグの受理条件と挙動の正本は [Runner CLI リファレンス](../../reference/runner-cli-reference.md#qa-evidence) です。
+
+## 前提
+
+- Experimental の機能であり、予告なく形式を変えることがある（ADR-017）
+- 初版では、どの受け入れ条件（AC）も verified にならない。AC の母集団を渡す経路が無く、QA の実行者と監査の独立性が常に `unknown` だからである。得られるのは、証拠の不足・矛盾・古い revision の指摘と残余リスクである。完了判定は `COMPLETE` と `INCOMPLETE` のどちらにもならず、`UNVERIFIED` などになる
+- 証拠が参照する artifact（ログなど）を読むのは macOS 11 以降だけである。他の OS では参照が解決されず（unresolved）、その AC は verified に数えない
+- Node 22 で動作を確認している。node_modules は不要である
+- GitHub Action では使えない。Action は `river run` を実行するが、QA の入力（`--qa-evidence` / `--qa-audit-output` / `--entry`）を渡さない
+
+## プラグインを更新する
+
+QA を実行できるのは、ランチャー `scripts/plugin-river.mjs` を同梱した版からです。古い版を入れている場合は、[更新・無効化・アンインストール](./update-and-uninstall.md) の手順で更新してください。
+
+## 証拠 JSON の最小例
+
+形式は `schemas/qa-evidence.schema.json` です（プラグインにも同梱しています）。次の例は監査で受理されます（`accepted: true`）。`subjectRevision` には、レビュー対象の作業ツリーの `git rev-parse HEAD` を入れます。
+
+```json
+{
+  "schemaVersion": "1",
+  "target": {
+    "repository": "owner/name",
+    "subjectRevision": "<git rev-parse HEAD の 40 桁>",
+    "acceptanceCriteria": [{ "id": "AC-1" }]
+  },
+  "verification": [{ "acId": "AC-1", "status": "PASS" }]
+}
+```
+
+欄は 2 種類に分かれます。
+
+| 種類                           | 欄                                                                                                                                                                             | 欠けたとき                                                                                           |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| 必須                           | `schemaVersion`、`target`（`repository` / `subjectRevision` / `acceptanceCriteria[].id`）、`verification[]`（`acId` / `status`）                                               | 証拠全体を拒否する（`accepted: false`、`QA_EVIDENCE_MALFORMED`）                                     |
+| 欠けると unverified に数える欄 | `acceptanceCriteria[].expected`（`value` / `source`）、`verification[].basis`、`verification[].attempts`、`execution.runner`、`environment.os`、`artifacts.refs[].sha256` など | 受理はするが、その AC を unverified に数え、理由コード（`QA_EXECUTION_RUNNER_MISSING` など）を付ける |
+
+すべての欄の定義は `docs/development/qa-evidence-contract.md` が正本です。
+
+## 実行する
+
+`<plugin root>` は、プラグインがインストールされたディレクトリです。エージェントに実行を頼む場合は、river-review スキルが自分の SKILL.md と同じ手順で plugin root を求めます。レビュー対象のリポジトリで次を実行します。
+
+```bash
+node "<plugin root>/scripts/plugin-river.mjs" run . \
+  --qa-evidence ./qa-evidence.json \
+  --qa-audit-output ./qa-audit.json \
+  --entry review-qa \
+  --artifact tasks=./tasks.md \
+  --qa-completion-output ./qa-completion.json
+```
+
+- `--entry review-qa` は変更のレビューと QA の判定を行う。`--entry review-qa-only` はコードレビューを行わず、`--output json` を受け付けない
+- `--artifact tasks=<file>` を渡さないと、QA Flow は必須入力の不足で止まり、完了判定を出さない（stderr に理由が出る）。tasks のファイルは GFM のタスク行（`- [ ]` / `- [x]`）で書く
+- `--qa-audit-output` と `--qa-completion-output` には、まだ存在しないパスを指定する
+- ランチャーは、同梱の CLI bundle に plugin root を `RIVER_REPO_ROOT` として渡して実行するだけである
+
+## 出力を読む
+
+### 監査結果（`--qa-audit-output`）
+
+- `accepted`: 証拠が全体として受理されたか。`false` のときは `rejectReasons` と `violations` に理由が入る
+- `criteria[]`: AC ごとの `status` と `verified`（初版では常に `false`）、`reasonCodes`（unverified に数えた理由）
+- `globalReasonCodes`: 証拠全体に掛かる理由（`QA_AC_POPULATION_UNKNOWN` など）
+- `skillFindings`: `qaEvidence` を読む skill が証拠を読み終えたときだけ加わる所見である。`--dry-run` など LLM を呼ばない実行では欄自体が無い
+
+### 完了判定（stderr と `--qa-completion-output`）
+
+stderr に次の形の行が出ます。
+
+```text
+QA completion (review-qa): UNVERIFIED (scope task; ACCEPTANCE_CRITERION_UNVERIFIED, UNSUPPORTED_COMPLETION_CLAIM, EVIDENCE_SOURCE_UNAVAILABLE)
+QA completion (review-qa): assessment written: ./qa-completion.json
+```
+
+`--qa-completion-output` のファイルには、状態（`state`）・理由コード・tasks の件数・裏付けの無い完了の主張（`unsupportedClaims`）を JSON で書きます。チェック済みのタスク行は、それだけでは完了の裏付けにならず、`unsupportedClaims` に記録されます。
+
+監査結果と完了判定は、レビューの指摘・score・gate・終了コードを変えません（ADR-017 D2）。

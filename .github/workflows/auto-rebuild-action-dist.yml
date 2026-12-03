@@ -83,12 +83,15 @@ jobs:
         run: |
           set -euo pipefail
           npm run build:action
-          if git diff --quiet -- runners/github-action/dist/; then
+          # plugin-dist/river-review/ ships a copy of dist/ (scripts/build-plugin-dist.mjs),
+          # so a rebuilt dist leaves it stale for the `Plugin dist freshness` job too.
+          npm run plugin:dist
+          if git diff --quiet -- runners/github-action/dist/ plugin-dist/; then
             echo "dist/ is already fresh; nothing to commit."
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "dist/ is stale; rebuild produced changes:"
-            git diff --stat -- runners/github-action/dist/
+            git diff --stat -- runners/github-action/dist/ plugin-dist/
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -100,8 +103,8 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add runners/github-action/dist/
-          git commit -m "chore(action): rebuild github-action dist"
+          git add runners/github-action/dist/ plugin-dist/
+          git commit -m "chore(action): rebuild github-action dist and plugin dist"
           git push origin "HEAD:${GITHUB_HEAD_REF}"
           echo "Pushed rebuild commit to ${GITHUB_HEAD_REF}."
 

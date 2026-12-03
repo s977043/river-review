@@ -10,6 +10,7 @@ module.exports = {
         { type: 'ref', id: 'guides/quickstart', label: '最初のレビュー' },
         'guides/plugin/team-setup',
         'guides/plugin/commands-and-skills',
+        'guides/plugin/qa-evidence',
         'guides/plugin/update-and-uninstall',
         { type: 'ref', id: 'guides/agent-workflow' },
         { type: 'ref', id: 'guides/adopter-playbook' },

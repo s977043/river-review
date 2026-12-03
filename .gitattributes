@@ -9,6 +9,9 @@
 runners/github-action/dist/*.mjs text eol=lf
 runners/github-action/dist/*.map text eol=lf
 runners/github-action/dist/*.cjs text eol=lf
+# plugin-dist/ ships a byte-for-byte copy of that dist (`Plugin dist freshness`).
+plugin-dist/river-review/runners/github-action/dist/*.mjs text eol=lf
+plugin-dist/river-review/runners/github-action/dist/*.cjs text eol=lf
 
 # The plugin ships scripts/plugin-format-hook.sh and hooks/format.sh, which are
 # executed by bash on the consumer's machine. Pin LF so a Windows checkout with

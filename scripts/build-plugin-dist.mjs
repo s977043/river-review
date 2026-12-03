@@ -53,6 +53,11 @@ export const PLUGIN_INPUTS = [
   'LICENSE',
   'LICENSE-CODE',
   'LICENSE-CONTENT',
+  // scripts/plugin-river.mjs runs the bundled CLI (QA, ADR-017 Rollout step 5);
+  // the bundle reads schemas/ and skills/ under RIVER_REPO_ROOT.
+  'scripts/plugin-river.mjs',
+  'runners/github-action/dist',
+  'schemas',
 ];
 
 const SKIPPED_NAMES = new Set(['.DS_Store']);
@@ -68,6 +73,8 @@ async function collectFiles(rel, out) {
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
       if (SKIPPED_NAMES.has(entry.name) || entry.name.endsWith('.bak')) continue;
+      // Source maps are for debugging the Action bundle, not for running it.
+      if (rel === 'runners/github-action/dist' && entry.name.endsWith('.map')) continue;
       await collectFiles(path.posix.join(rel, entry.name), out);
     }
     return;
