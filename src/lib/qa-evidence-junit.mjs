@@ -9,6 +9,7 @@
 // testcase / failure / error / skipped). It refuses DOCTYPE and entity declarations instead of
 // expanding them, and returns errors instead of throwing.
 import {
+  STATUS_SEVERITY,
   checkQaEvidence,
   determineAcPopulation,
   isArtifactPathRejected,
@@ -20,8 +21,16 @@ export const JUNIT_LIMITS = Object.freeze({
   bytes: 16_777_216,
   depth: 64,
   testcases: 100_000,
+  // Each testcase keeps its own `suite > ... > name` string, so suite names are bounded by
+  // length and the strings by their sum; otherwise a long suite name copied into every
+  // testcase exhausts the heap well inside the byte limit.
+  nameLength: 1_024,
+  fullNameChars: 16_777_216,
+  mappingBytes: 2_097_152,
   mappingEntries: 1_000,
   mappingEntryLength: 1_024,
+  // Mapping entries times testcases: every entry is compared with every testcase.
+  matchPairs: 10_000_000,
   acceptanceCriteria: 200,
   gapItems: 100,
   gapItemLength: 2_048,
@@ -29,8 +38,11 @@ export const JUNIT_LIMITS = Object.freeze({
 
 export const JUNIT_ARTIFACT_ID = 'junit';
 
-// §3.4.1 orders statuses worst first; the AC status is the worst of its tests.
-const STATUS_SEVERITY = Object.freeze({ FAIL: 0, NOT_RUN: 1, SKIP: 2, PASS: 3 });
+const SUITE_ELEMENTS = new Set(['testsuites', 'testsuite']);
+const OUTCOME_RANK = Object.freeze({ pass: 0, skipped: 1, failure: 2, error: 3 });
+// testcase status / result values that mean the test ran (GoogleTest: status="run",
+// result="completed"). Any other value keeps the testcase from counting as PASS.
+const RAN_VALUES = new Set(['run', 'ran', 'pass', 'passed', 'success', 'successful', 'completed']);
 const RFC3339_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
 const NAME_START = /[A-Za-z_:]/;
 const NAME_CHAR = /[-A-Za-z0-9._:]/;
@@ -132,8 +144,15 @@ export function parseJunitXml(input) {
   const malformed = (at) =>
     failure('JUNIT_MALFORMED', `JUnit XML is not well-formed near offset ${at}`);
 
+  const nameTooLong = () =>
+    failure(
+      'JUNIT_TOO_LARGE',
+      `A testsuite or testcase name is longer than ${JUNIT_LIMITS.nameLength} characters`
+    );
+
   const stack = [];
   const testcases = [];
+  let fullNameChars = 0;
   let rootSeen = false;
   let index = 0;
   while (index < xml.length) {
@@ -189,9 +208,16 @@ export function parseJunitXml(input) {
       return failure('JUNIT_TOO_LARGE', `JUnit XML nests deeper than ${JUNIT_LIMITS.depth}`);
     }
     const parent = stack.at(-1);
-    const frame = { name: tag.name, suites: parent?.suites ?? [], startedAt: parent?.startedAt };
+    const frame = {
+      name: tag.name,
+      suites: parent?.suites ?? [],
+      startedAt: parent?.startedAt,
+      suite: parent?.suite ?? null,
+    };
+    if (SUITE_ELEMENTS.has(tag.name)) frame.suite = { failed: false, parent: frame.suite };
     if (tag.name === 'testsuite') {
       const suiteName = tag.attributes.get('name');
+      if (suiteName && suiteName.length > JUNIT_LIMITS.nameLength) return nameTooLong();
       if (suiteName) frame.suites = [...frame.suites, suiteName];
       const timestamp = tag.attributes.get('timestamp');
       if (
@@ -209,15 +235,36 @@ export function parseJunitXml(input) {
         );
       }
       const name = tag.attributes.get('name') ?? '';
+      if (name.length > JUNIT_LIMITS.nameLength) return nameTooLong();
+      const fullName = [...frame.suites, name].join(SUITE_SEPARATOR);
+      fullNameChars += fullName.length;
+      if (fullNameChars > JUNIT_LIMITS.fullNameChars) {
+        return failure(
+          'JUNIT_TOO_LARGE',
+          `The testcase names add up to more than ${JUNIT_LIMITS.fullNameChars} characters`
+        );
+      }
+      // A status / result attribute that does not say the test ran and passed (GoogleTest writes
+      // status="notrun", result="suppressed" / "skipped") never lets the testcase count as PASS.
+      const declared = ['status', 'result']
+        .map((key) => tag.attributes.get(key))
+        .filter((value) => value !== undefined);
+      const notRun = declared.some((value) => !RAN_VALUES.has(value.trim().toLowerCase()));
       frame.testcase = {
         name,
-        fullName: [...frame.suites, name].join(SUITE_SEPARATOR),
-        outcome: 'pass',
+        fullName,
+        outcome: notRun ? 'skipped' : 'pass',
         startedAt: frame.startedAt ?? null,
+        suite: frame.suite,
       };
-    } else if (['failure', 'error', 'skipped'].includes(tag.name) && parent?.testcase) {
-      const rank = { pass: 0, skipped: 1, failure: 2, error: 3 };
-      if (rank[tag.name] > rank[parent.testcase.outcome]) parent.testcase.outcome = tag.name;
+    } else if (OUTCOME_RANK[tag.name] !== undefined && tag.name !== 'pass') {
+      if (parent?.testcase) {
+        if (OUTCOME_RANK[tag.name] > OUTCOME_RANK[parent.testcase.outcome]) {
+          parent.testcase.outcome = tag.name;
+        }
+      } else if (SUITE_ELEMENTS.has(parent?.name) && tag.name !== 'skipped') {
+        parent.suite.failed = true;
+      }
     }
     if (tag.selfClosing) {
       if (frame.testcase) testcases.push(frame.testcase);
@@ -225,7 +272,20 @@ export function parseJunitXml(input) {
     index = tag.end;
   }
   if (!rootSeen || stack.length > 0) return malformed(xml.length);
-  return { ok: true, testcases };
+  // A <failure> / <error> directly under a suite (for example a failed setup hook) fails every
+  // testcase in that suite, wherever it appears among them.
+  return {
+    ok: true,
+    testcases: testcases.map(({ suite, ...testcase }) => {
+      for (let ref = suite; ref !== null; ref = ref.parent) {
+        if (ref.failed) {
+          const outcome = testcase.outcome === 'error' ? 'error' : 'failure';
+          return { ...testcase, outcome, suiteFailed: true };
+        }
+      }
+      return testcase;
+    }),
+  };
 }
 
 // `*` matches any run of characters; everything else matches itself.
@@ -422,7 +482,16 @@ export function convertJunitToQaEvidence({
     );
   }
 
+  const entryCount = normalized.criteria.reduce((sum, { entries }) => sum + entries.length, 0);
+  if (entryCount * parsed.testcases.length > JUNIT_LIMITS.matchPairs) {
+    return failure(
+      'JUNIT_TOO_LARGE',
+      `Mapping entries times testcases exceeds ${JUNIT_LIMITS.matchPairs}; narrow the mapping`
+    );
+  }
+
   const gaps = [];
+  const matchedLines = [];
   const used = new Set();
   const verification = normalized.criteria.map(({ acId, entries }) => {
     const matched = new Set();
@@ -449,10 +518,16 @@ export function convertJunitToQaEvidence({
       if (entries.length === 0) parts.push('no test is mapped');
       if (missing.length > 0) parts.push(`not in the JUnit report: ${missing.join('; ')}`);
       for (const outcome of ['failure', 'error', 'skipped']) {
-        const names = notPassing.filter((t) => t.outcome === outcome).map((t) => t.fullName);
+        const names = notPassing
+          .filter((t) => t.outcome === outcome)
+          .map((t) => (t.suiteFailed ? `${t.fullName} (suite-level ${outcome})` : t.fullName));
         if (names.length > 0) parts.push(`${outcome}: ${names.join('; ')}`);
       }
       gaps.push(parts.join('. '));
+    }
+    if (matched.size > 0) {
+      const names = [...matched].map((testcase) => testcase.fullName).join('; ');
+      matchedLines.push(`${acId} matched ${matched.size} testcases: ${names}`);
     }
 
     const result = { acId, status };
@@ -483,6 +558,8 @@ export function convertJunitToQaEvidence({
       'execution.runner and environment.os are not in JUnit and are left unfilled.'
   );
   if (unused > 0) gaps.push(`${unused} testcases in the JUnit report are not mapped to any AC`);
+  // Problems come first so that clipping to the gap limit drops the matched lists before them.
+  gaps.push(...matchedLines);
 
   return validated({
     schemaVersion: '1',

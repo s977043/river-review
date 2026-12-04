@@ -9,7 +9,14 @@
 //     [--artifact-path <path>] [--output qa-evidence.json]
 //
 // Exit codes: 0 written, 1 the input could not be converted, 2 usage error.
-import { closeSync, fstatSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  constants as fsConstants,
+  fstatSync,
+  openSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import process from 'node:process';
 import { parseArgs } from 'node:util';
 
@@ -28,7 +35,7 @@ const OPTIONS = {
   ac: { type: 'string', multiple: true, default: [] },
   junit: { type: 'string' },
   map: { type: 'string' },
-  'artifact-root': { type: 'string', default: 'repository' },
+  'artifact-root': { type: 'string' },
   'artifact-path': { type: 'string' },
   output: { type: 'string' },
   help: { type: 'boolean', default: false },
@@ -42,15 +49,28 @@ const USAGE = [
   'Common: [--output <new file>] (default: stdout)',
 ].join('\n');
 
-function readBounded(file) {
-  const fd = openSync(file, 'r');
+// O_NONBLOCK keeps a FIFO from blocking the open; the type and size come from the same
+// descriptor that is then read.
+function readBounded(file, limit) {
+  const fd = openSync(file, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK);
   try {
-    if (fstatSync(fd).size > JUNIT_LIMITS.bytes) return null;
-    return readFileSync(fd);
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) throw new Error(`${file} is not a regular file`);
+    if (stat.size > limit) throw new Error(`${file} is larger than ${limit} bytes`);
+    const content = readFileSync(fd);
+    if (content.length > limit) throw new Error(`${file} is larger than ${limit} bytes`);
+    return content;
   } finally {
     closeSync(fd);
   }
 }
+
+const CONFLICTS = [
+  ['map', 'ac'],
+  ['skeleton', 'junit'],
+  ['skeleton', 'artifact-root'],
+  ['skeleton', 'artifact-path'],
+];
 
 /**
  * @param {string[]} argv
@@ -79,6 +99,14 @@ export function main(argv, io = {}) {
     stderr(`Give exactly one of --skeleton and --map\n${USAGE}\n`);
     return 2;
   }
+  const given = (name) =>
+    Array.isArray(values[name]) ? values[name].length > 0 : values[name] !== undefined;
+  for (const [mode, option] of CONFLICTS) {
+    if (values[mode] && given(option)) {
+      stderr(`--${option} cannot be used with --${mode}\n${USAGE}\n`);
+      return 2;
+    }
+  }
 
   let result;
   if (values.skeleton) {
@@ -92,14 +120,10 @@ export function main(argv, io = {}) {
     let junit;
     let mapping;
     try {
-      junit = readBounded(junitPath);
-      mapping = JSON.parse(readFileSync(values.map, 'utf8'));
+      junit = readBounded(junitPath, JUNIT_LIMITS.bytes);
+      mapping = JSON.parse(readBounded(values.map, JUNIT_LIMITS.mappingBytes).toString('utf8'));
     } catch (error) {
       stderr(`Cannot read the input: ${error.message}\n`);
-      return 1;
-    }
-    if (junit === null) {
-      stderr(`${junitPath} is larger than ${JUNIT_LIMITS.bytes} bytes\n`);
       return 1;
     }
     result = convertJunitToQaEvidence({
@@ -107,7 +131,10 @@ export function main(argv, io = {}) {
       mapping,
       repository: values.repository,
       subjectRevision: values.revision,
-      artifact: { root: values['artifact-root'], path: values['artifact-path'] ?? junitPath },
+      artifact: {
+        root: values['artifact-root'] ?? 'repository',
+        path: values['artifact-path'] ?? junitPath,
+      },
     });
   }
 

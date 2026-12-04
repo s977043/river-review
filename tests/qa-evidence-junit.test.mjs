@@ -2,9 +2,10 @@
 // docs/development/qa-evidence-contract.md. Outputs are checked with the existing validator
 // (src/lib/qa-evidence.mjs), never with a re-derived copy of its rules.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { release, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 
@@ -28,6 +29,8 @@ const MIXED = readFileSync(new URL('mixed.xml', FIXTURES));
 const NODE_TEST = readFileSync(new URL('node-test.xml', FIXTURES));
 const REPOSITORY = 'owner/name';
 const REVISION = 'a'.repeat(40);
+// Same condition as tests/qa-evidence.test.mjs: only macOS 11+ opens artifacts (§3.5).
+const CAN_READ_ARTIFACTS = process.platform === 'darwin' && Number.parseInt(release(), 10) >= 20;
 const ARTIFACT = { root: 'repository', path: 'reports/junit.xml' };
 
 function convert(junit, mapping, overrides = {}) {
@@ -152,6 +155,79 @@ describe('parseJunitXml', () => {
     assert.equal(parseJunitXml(nested(depth)).ok, true);
     assert.equal(parseJunitXml(nested(depth + 1)).errors[0].code, 'JUNIT_TOO_LARGE');
   });
+
+  test('a suite or testcase name over the length limit is rejected', () => {
+    const limit = JUNIT_LIMITS.nameLength;
+    const suite = (name) => `<testsuite name="${name}"><testcase name="t"/></testsuite>`;
+    const testcase = (name) => `<testsuite><testcase name="${name}"/></testsuite>`;
+    for (const build of [suite, testcase]) {
+      assert.equal(parseJunitXml(build('n'.repeat(limit))).ok, true);
+      assert.equal(parseJunitXml(build('n'.repeat(limit + 1))).errors[0].code, 'JUNIT_TOO_LARGE');
+    }
+    // The reported shape: a 4 MB suite name that every testcase would copy into its full name.
+    const huge = `<testsuite name="${'s'.repeat(4_000_000)}">${'<testcase name="t"/>'.repeat(500)}</testsuite>`;
+    assert.equal(parseJunitXml(huge).errors[0].code, 'JUNIT_TOO_LARGE');
+  });
+
+  test('full names are bounded in total: the limit is accepted and one more testcase is not', () => {
+    const suiteName = 's'.repeat(JUNIT_LIMITS.nameLength);
+    const fullLength = suiteName.length + ' > '.length + 1;
+    const fits = Math.floor(JUNIT_LIMITS.fullNameChars / fullLength);
+    const report = (count) =>
+      `<testsuite name="${suiteName}">${'<testcase name="t"/>'.repeat(count)}</testsuite>`;
+    assert.equal(parseJunitXml(report(fits)).ok, true);
+    assert.equal(parseJunitXml(report(fits + 1)).errors[0].code, 'JUNIT_TOO_LARGE');
+  });
+
+  test('a status or result attribute that is not a run never reads as pass', () => {
+    const parsed = parseJunitXml(
+      '<testsuite name="g">' +
+        '<testcase name="DISABLED_t" status="notrun" result="suppressed"/>' +
+        '<testcase name="skipped" status="run" result="skipped"/>' +
+        '<testcase name="unknown" status="weird"/>' +
+        '<testcase name="ran" status="run" result="completed"/>' +
+        '<testcase name="passed" result="PASSED"/>' +
+        '<testcase name="failed" status="run"><failure message="x"/></testcase>' +
+        '</testsuite>'
+    );
+    assert.deepEqual(
+      parsed.testcases.map(({ name, outcome }) => [name, outcome]),
+      [
+        ['DISABLED_t', 'skipped'],
+        ['skipped', 'skipped'],
+        ['unknown', 'skipped'],
+        ['ran', 'pass'],
+        ['passed', 'pass'],
+        ['failed', 'failure'],
+      ]
+    );
+  });
+
+  test('a failure or error directly under a suite fails every testcase in it', () => {
+    const parsed = parseJunitXml(
+      '<testsuites>' +
+        '<testsuite name="a"><testcase name="before"/>' +
+        '<testsuite name="inner"><testcase name="nested"/></testsuite>' +
+        '<failure message="beforeAll failed"/><testcase name="after"/></testsuite>' +
+        '<testsuite name="b"><testcase name="other"/></testsuite>' +
+        '<testsuite name="c"><error message="crash"/><testcase name="erred"><error/></testcase>' +
+        '</testsuite></testsuites>'
+    );
+    assert.deepEqual(
+      parsed.testcases.map(({ fullName, outcome, suiteFailed }) => [
+        fullName,
+        outcome,
+        !!suiteFailed,
+      ]),
+      [
+        ['a > before', 'failure', true],
+        ['a > inner > nested', 'failure', true],
+        ['a > after', 'failure', true],
+        ['b > other', 'pass', false],
+        ['c > erred', 'error', true],
+      ]
+    );
+  });
 });
 
 describe('convertJunitToQaEvidence', () => {
@@ -273,6 +349,50 @@ describe('convertJunitToQaEvidence', () => {
     assert.equal(evidence.verification[0].attempts[0].startedAt, '2026-12-01T10:05:00+09:00');
   });
 
+  test('a GoogleTest notrun testcase gives SKIP, not PASS', () => {
+    const xml =
+      '<testsuites><testsuite name="Suite">' +
+      '<testcase name="DISABLED_t" status="notrun" result="suppressed" classname="Suite"/>' +
+      '</testsuite></testsuites>';
+    const { evidence } = convert(xml, { 'AC-1': ['Suite > DISABLED_t'] });
+    assert.equal(evidence.verification[0].status, 'SKIP');
+    assert.ok(evidence.gaps.items.includes('AC-1: SKIP. skipped: Suite > DISABLED_t'));
+  });
+
+  test('a suite-level failure turns the AC to FAIL and says why', () => {
+    const xml = '<testsuite name="s"><testcase name="ok"/><failure message="setup"/></testsuite>';
+    const { evidence } = convert(xml, { 'AC-1': ['ok'] });
+    assert.equal(evidence.verification[0].status, 'FAIL');
+    assert.ok(evidence.gaps.items.includes('AC-1: FAIL. failure: s > ok (suite-level failure)'));
+  });
+
+  test('every AC with matches lists the testcases it matched, after the problems', () => {
+    const { evidence } = convert(MIXED, {
+      'AC-pass': [{ glob: 'api > *' }],
+      'AC-missing': ['none'],
+    });
+    const items = evidence.gaps.items;
+    const matched = items.findIndex((item) => item.startsWith('AC-pass matched'));
+    assert.equal(
+      items[matched],
+      'AC-pass matched 5 testcases: api > returns 200; api > returns 404 for <missing> ids; ' +
+        'api > handles timeout; api > auth > rejects expired token; ' +
+        'api > auth > accepts ✓ valid token'
+    );
+    assert.ok(matched > items.indexOf('AC-missing: NOT_RUN. not in the JUnit report: none'));
+    assert.ok(!items.some((item) => item.startsWith('AC-missing matched')));
+  });
+
+  test('mapping entries times testcases over the limit is rejected before matching', () => {
+    const testcases = Math.floor(JUNIT_LIMITS.matchPairs / JUNIT_LIMITS.mappingEntries);
+    const report = (count) => `<testsuite>${'<testcase name="t"/>'.repeat(count)}</testsuite>`;
+    const mapping = { 'AC-1': Array(JUNIT_LIMITS.mappingEntries).fill('t') };
+    assert.equal(convert(report(testcases), mapping).ok, true);
+    const over = convert(report(testcases + 1), mapping);
+    assert.equal(over.ok, false);
+    assert.equal(over.errors[0].code, 'JUNIT_TOO_LARGE');
+  });
+
   const invalidMappings = {
     'not an object': [],
     empty: {},
@@ -355,6 +475,16 @@ describe('no overstatement on the audit paths', () => {
     assert.equal(audit.accepted, true);
     assert.equal(audit.criteria.length, 5);
     assert.equal(audit.criteria.filter((criterion) => criterion.verified).length, 0);
+    // The declared sha256 is the one the reader computes; where the platform cannot read
+    // artifacts at all they are unresolved instead (§3.5).
+    assert.deepEqual(audit.artifacts, [
+      CAN_READ_ARTIFACTS
+        ? { id: JUNIT_ARTIFACT_ID, state: 'ok' }
+        : { id: JUNIT_ARTIFACT_ID, state: 'unresolved' },
+    ]);
+    const codes = audit.criteria.flatMap((criterion) => criterion.reasonCodes);
+    assert.ok(!codes.includes('QA_ARTIFACT_HASH_MISMATCH'));
+    assert.equal(codes.includes('QA_ARTIFACT_UNRESOLVED'), !CAN_READ_ARTIFACTS);
   });
 
   test('even a known independence and a trusted population verify nothing', () => {
@@ -503,11 +633,65 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
     assert.equal(code, 1);
   });
 
+  test('a directory as input is refused as not a regular file', () => {
+    const directory = join(dir, 'a-directory');
+    mkdirSync(directory);
+    const asJunit = run(['--map', mapPath, '--junit', directory, ...target]);
+    assert.equal(asJunit.code, 1);
+    assert.match(asJunit.stderr, /is not a regular file/);
+    const asMap = run(['--map', directory, '--junit', junitPath, ...target]);
+    assert.equal(asMap.code, 1);
+    assert.match(asMap.stderr, /is not a regular file/);
+  });
+
+  test(
+    'a FIFO as input is refused without blocking',
+    { skip: process.platform === 'win32' && 'mkfifo is not available' },
+    () => {
+      const fifo = join(dir, 'junit.fifo');
+      execFileSync('mkfifo', [fifo]);
+      const { code, stderr } = run(['--map', mapPath, '--junit', fifo, ...target]);
+      assert.equal(code, 1);
+      assert.match(stderr, /is not a regular file/);
+    }
+  );
+
+  test('a map file over its size limit exits 1; at the limit it is read', () => {
+    const body = JSON.stringify({ 'AC-1': ['login > accepts valid password'] });
+    const atLimit = join(dir, 'map-at-limit.json');
+    const overLimit = join(dir, 'map-over-limit.json');
+    writeFileSync(atLimit, body + ' '.repeat(JUNIT_LIMITS.mappingBytes - body.length));
+    writeFileSync(overLimit, body + ' '.repeat(JUNIT_LIMITS.mappingBytes - body.length + 1));
+    const base = ['--junit', junitPath, '--artifact-path', 'junit.xml', ...target];
+    assert.equal(run(['--map', atLimit, ...base]).code, 0);
+    const over = run(['--map', overLimit, ...base]);
+    assert.equal(over.code, 1);
+    assert.match(over.stderr, /is larger than/);
+  });
+
   const usage = {
     'no mode': [...target],
     'both modes': ['--skeleton', '--map', mapPath, ...target, '--ac', 'AC-1'],
     'no revision': ['--skeleton', '--repository', REPOSITORY, '--ac', 'AC-1'],
     'unknown option': ['--skeleton', ...target, '--ac', 'AC-1', '--bogus'],
+    '--map with --ac': ['--map', mapPath, '--junit', junitPath, ...target, '--ac', 'AC-1'],
+    '--skeleton with --junit': ['--skeleton', ...target, '--ac', 'AC-1', '--junit', junitPath],
+    '--skeleton with --artifact-root': [
+      '--skeleton',
+      ...target,
+      '--ac',
+      'AC-1',
+      '--artifact-root',
+      'repository',
+    ],
+    '--skeleton with --artifact-path': [
+      '--skeleton',
+      ...target,
+      '--ac',
+      'AC-1',
+      '--artifact-path',
+      'junit.xml',
+    ],
   };
   for (const [name, argv] of Object.entries(usage)) {
     test(`usage error: ${name} exits 2`, () => {

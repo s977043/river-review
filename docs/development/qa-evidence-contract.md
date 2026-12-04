@@ -2,7 +2,7 @@
 
 ## Status
 
-**Stability: Experimental.** 本メモが正本で、`schemas/qa-evidence.schema.json` はその構造の検査にあたる。schema は `pages/reference/stable-interfaces.md`（ja / en）に Experimental として登録済み。決定論の検証モジュールと writer はまだ無い。
+**Stability: Experimental.** 本メモが正本で、`schemas/qa-evidence.schema.json` はその構造の検査にあたる。schema は `pages/reference/stable-interfaces.md`（ja / en）に Experimental として登録済み。決定論の検証モジュールは `src/lib/qa-evidence.mjs`、証拠の雛形と JUnit XML からの変換は `src/lib/qa-evidence-junit.mjs`（§13）にある。
 本文の行番号（`:NN`）は main `e78b5234` 時点の値を示す。
 
 ADR-017（`docs/adr/017-qa-evidence-intake.md`）の D3・D5 を具体化する。用語は ADR-017 の「用語」節に従う。
@@ -629,7 +629,10 @@ qa-plan
 - JUnit からの変換（`--map`）: AC とテストケースの対応は、利用者が渡す対応表だけで決める。テスト名から AC を推測しない
   - テストケースの名前は `name` か、親の `testsuite` の名前を前後に空白を付けた `>` でつないだもの（例: `api > auth > rejects expired token`）。`{ "glob": "..." }` の `*` は任意の文字列に一致する
   - `failure` と `error` は `FAIL`、`skipped` は `SKIP`、対応表が挙げたテストのうちレポートから欠けたものは `NOT_RUN` とする。AC の `status` は、対応するテストの最も悪い結果とする（§3.4.1 の順）
+  - testcase の `status` / `result` 属性が実行済みを表す値（`run`・`passed`・`completed` など）でなければ、子要素が無くても `SKIP` とする（GoogleTest の `status="notrun"` など）
+  - suite の直下の `failure` / `error`（setup の失敗など）は、その suite 配下のすべての testcase を `FAIL` にする
+  - 問題のある AC の記録を先に、各 AC が一致した testcase の一覧を後に、gaps へ残す
   - JUnit のファイルを artifact `junit` とし、そのバイト列の sha256 を書く
   - 試行は `testsuite` の `timestamp` がタイムゾーン付きの RFC 3339 のときだけ書く。`assertions` は 0 / 0、`exitCode` は `null` とする（JUnit に無いため）
 - どちらも、利用者が申告する欄（`expected`、`basis`、`command`、`execution.runner`、`environment.os`、`sensitivity`）を書かない。そのため、§5 の条件 8 を満たす経路があっても verified にならない
-- XML の読み取りは JUnit の要素に限る。DOCTYPE と実体の宣言は展開せずに拒否する。入力は 16 MiB、要素の深さは 64、テストケースは 100,000 件までとする
+- XML の読み取りは JUnit の要素に限る。DOCTYPE と実体の宣言は展開せずに拒否する。入力は 16 MiB、要素の深さは 64、テストケースは 100,000 件までとする。suite と testcase の名前は 1,024 字、full name の合計は 16,777,216 字までとする。対応表の entry 数とテストケース数の積は 10,000,000 まで、CLI が読む対応表は 2 MiB までとする
