@@ -324,8 +324,8 @@ async function runTests(tree, files, { env, timeoutMs }) {
 
 // The witness probe runs inside an extracted tree and imports that tree's modules, so the same
 // input is judged by the unmutated and by the mutated code.
-const PROBE_SOURCE = `import { linkSync, mkdtempSync, cpSync, readFileSync, renameSync, symlinkSync } from 'node:fs';
-import { join } from 'node:path';
+const PROBE_SOURCE = `import { linkSync, mkdtempSync, cpSync, readFileSync, renameSync, symlinkSync } from 'fs';
+import { join } from 'path';
 import { auditQaEvidence, evaluateQaEvidence } from '__TREE__/src/lib/qa-evidence.mjs';
 import { QA_COMPLETION_OUTCOMES, classifyQaAudit } from '__TREE__/src/lib/qa-completion.mjs';
 

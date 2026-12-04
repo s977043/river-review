@@ -29,7 +29,7 @@ scripts/node22.sh node scripts/experiments/qa-audit-mutation-eval.mjs \
 | `--no-full-recheck`    | Skip the whole-suite re-run of a surviving mutation (faster, partial). |
 
 Exit codes: 0 evaluation complete, 3 INCONCLUSIVE, 2 usage or environment error.
-A full run took about 40 minutes on an Apple Silicon laptop; runs are sequential.
+A full run took about 47 minutes on an Apple Silicon laptop (2026-12-04); runs are sequential.
 
 ## What the script does
 
