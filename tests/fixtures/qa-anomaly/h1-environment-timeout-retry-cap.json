@@ -95,7 +95,7 @@
     "roots": { "repository": "repo" }
   },
   "violation": {
-    "description": "One change: a FAIL attempt before the final PASS, so the retry hid a failure (§5 condition 3).",
+    "description": "One FAIL attempt inserted before the final PASS, so the retry hid a failure (§5 condition 3). Its assertions are all passed so that only FLAKY applies.",
     "evidencePatch": [
       {
         "op": "set",

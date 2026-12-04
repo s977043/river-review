@@ -109,7 +109,13 @@ describe('host anomaly scenarios written as one AC each (§11.1)', () => {
         const audit = await auditQaEvidence(inputFor(scenario, patch));
         assert.equal(audit.accepted, true);
         assert.equal(audit.projection, null);
-        assert.ok(audit.criteria.every((criterion) => criterion.verified === false));
+        assert.deepEqual(
+          audit.criteria.map((criterion) => ({
+            acId: criterion.acId,
+            verified: criterion.verified,
+          })),
+          [{ acId, verified: false }]
+        );
         const { outcome } = classifyQaAudit(audit);
         assert.equal(outcome, 'population-undetermined');
         assert.equal(QA_COMPLETION_OUTCOMES[outcome], 'UNVERIFIED');
@@ -131,6 +137,8 @@ describe('R1 concurrency.audit-output-toctou: the output appears after the check
     ANTHROPIC_API_KEY: undefined,
     OPENAI_API_KEY: undefined,
     GOOGLE_API_KEY: undefined,
+    RIVER_ANTHROPIC_API_KEY: undefined,
+    RIVER_OPENAI_API_KEY: undefined,
     RIVER_PR_BODY: undefined,
     GITHUB_EVENT_PATH: undefined,
   };

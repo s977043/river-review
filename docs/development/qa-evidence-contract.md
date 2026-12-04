@@ -564,16 +564,16 @@ qa-plan
 
 ### 11.1 異常系の候補（advisory、未配線）
 
-Issue #2994 の PoC で足した節。異常系の検証を選ぶときの候補と、既存の契約での表し方を書く。`buildQaPlan` はこの節を読まず、QA 計画の出力も変えない。schema・判定・Gate・終了コードも変えない。本節の行番号は main `72f095d6` 時点の値を示す。
+Issue #2994 の PoC で足した節。異常系の検証を選ぶときの候補と、既存の契約での表し方を書く。`buildQaPlan` はこの節を読まず、QA 計画の出力も変えない。schema・判定・Gate・終了コードも変えない。本節が示す `src/cli/commands/run.mjs` と既存テスト・fixture の行番号は、main `72f095d6` 時点の値を示す。本節で足したテストは、行番号ではなく describe 名と test 名で参照する。
 
 分類は 4 つとする。異常が来る場所で分け、書きやすさと見つけにくさはおおむね逆になる（入力が最も書きやすく、競合が最も見つけにくい）。
 
-| 分類          | Host が検証する異常系の例                     | River Review 自身の異常系の例                                     |
-| ------------- | --------------------------------------------- | ----------------------------------------------------------------- |
-| `input`       | 空値・境界値・形式不正な入力を安全に拒否する  | 不正な証拠 JSON を全体で拒否する（§7 段階 1・3）                  |
-| `state`       | 削除済みの資源への操作、二重処理を起こさない  | 古い HEAD を指す証拠を数えない（§5 条件 5）                       |
-| `environment` | 外部 API の timeout で retry が上限内に収まる | artifact を読めない環境で安全側に倒れる（§3.5）                   |
-| `concurrency` | 二重送信で副作用が 1 回だけ起きる             | 事前検査と公開の間に出力パスが作られても上書きしない（下記の R1） |
+| 分類          | Host が検証する異常系の例                                                  | River Review 自身の異常系の例                                     |
+| ------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `input`       | 空値・境界値・形式不正な入力を安全に拒否する                               | 不正な証拠 JSON を全体で拒否する（§7 段階 1・3）                  |
+| `state`       | 削除済み・処理済みの資源への操作（処理済みの要求の再送を含む）を安全に扱う | 古い HEAD を指す証拠を数えない（§5 条件 5）                       |
+| `environment` | 外部 API の timeout で retry が上限内に収まる                              | artifact を読めない環境で安全側に倒れる（§3.5）                   |
+| `concurrency` | 同時の更新で一方の更新が失われない（lost update）                          | 事前検査と公開の間に出力パスが作られても上書きしない（下記の R1） |
 
 選び方:
 
@@ -602,14 +602,14 @@ Issue #2994 の PoC で足した節。異常系の検証を選ぶときの候補
 
 代表シナリオ（fixture による模擬で、実測ではない）:
 
-| id                                   | 種類              | invariant の出所                                                 | 違反例（1 か所の変更）                    | 検査                                                     |
-| ------------------------------------ | ----------------- | ---------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------- |
-| H1 `environment.timeout-retry-cap`   | Host の証拠       | `tests/fixtures/qa-anomaly/repo/spec/timeout-retry-cap.txt`      | 最後の PASS の前に FAIL の試行を足す      | `QA_VERIFICATION_FLAKY`                                  |
-| H2 `state.duplicate-submit`          | Host の証拠       | `tests/fixtures/qa-anomaly/repo/spec/duplicate-submit.txt`       | PASS の試行の `assertions` を 2 件中 1 件 | `QA_VERIFICATION_ASSERTIONS_MISSING`                     |
-| R1 `concurrency.audit-output-toctou` | River Review 自身 | `src/cli/commands/run.mjs:328-330`（create-only と原子的な公開） | 事前検査の後・link の前に出力パスを作る   | 終了コード 1、既存ファイルが残る、一時ファイルが残らない |
+| id                                   | 種類              | invariant の出所                                                 | 違反例                                            | 検査                                                     |
+| ------------------------------------ | ----------------- | ---------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------- |
+| H1 `environment.timeout-retry-cap`   | Host の証拠       | `tests/fixtures/qa-anomaly/repo/spec/timeout-retry-cap.txt`      | 最後の PASS の前に FAIL の試行を 1 件挿入         | `QA_VERIFICATION_FLAKY`                                  |
+| H2 `state.duplicate-submit`          | Host の証拠       | `tests/fixtures/qa-anomaly/repo/spec/duplicate-submit.txt`       | PASS の試行の `assertions` を 2 件中 1 件に変える | `QA_VERIFICATION_ASSERTIONS_MISSING`                     |
+| R1 `concurrency.audit-output-toctou` | River Review 自身 | `src/cli/commands/run.mjs:328-330`（create-only と原子的な公開） | 事前検査の後・link の前に出力パスを作る           | 終了コード 1、既存ファイルが残る、一時ファイルが残らない |
 
-- H1・H2 は `tests/qa-anomaly-scenarios.test.mjs:88-126` で検査する。独立性を注入した経路で、正例だけが verified になり、違反例の reasonCode が完全一致することを確かめる。本番の経路（`auditQaEvidence`）では、正例も verified にならず completion が `UNVERIFIED` のままであることを確かめる。redaction の後も AC の id が保たれることも確かめる
-- R1 は `tests/qa-anomaly-scenarios.test.mjs:129-191` で検査する。一時ファイルへの書き込み（`run.mjs:407-422`）を差し替え、事前検査（`run.mjs:609`）の後、`linkSync`（`run.mjs:362`）の前に出力パスを作る。並列には起動しない
+- H1・H2 は `tests/qa-anomaly-scenarios.test.mjs` の describe「host anomaly scenarios written as one AC each (§11.1)」で検査する。独立性を注入した経路で、正例だけが verified になり、違反例の reasonCode が完全一致することを確かめる。本番の経路（`auditQaEvidence`）では、正例も verified にならず completion が `UNVERIFIED` のままであることを確かめる。redaction の後も AC の id が保たれることも確かめる
+- R1 は同じファイルの describe「R1 concurrency.audit-output-toctou: the output appears after the check」で検査する。test 名は「the run fails, keeps the file it found and leaves no temporary file」。一時ファイルへの書き込み（`run.mjs:407-422`）を差し替え、事前検査（`run.mjs:609`）の後、`linkSync`（`run.mjs:362`）の前に出力パスを作る。並列には起動しない
 - SKIP・NOT_RUN・artifact の欠落の違反例は新しく作らず、上記の既存の case を参照する
 
 安全条件:
