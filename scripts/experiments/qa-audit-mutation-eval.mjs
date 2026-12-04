@@ -422,7 +422,8 @@ export function classifyEffect(before, after) {
   if (!before || !after) return 'unmeasured';
   const verdict = (s) =>
     JSON.stringify({
-      verified: s.criteria.map((c) => [c.acId, c.verified]),
+      // Only the verified ACs: criteria that appear unverified (a rejection lifted) change no verdict.
+      verified: s.criteria.filter((c) => c.verified).map((c) => c.acId),
       // A projection that appears or disappears with 0 verified changes no verdict.
       projected: s.projection?.verified ?? 0,
       state: s.completion.state ?? s.completion.error,
