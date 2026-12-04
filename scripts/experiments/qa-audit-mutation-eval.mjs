@@ -304,12 +304,8 @@ function lockfileDrift(tree, repo) {
   };
 }
 
-async function runTests(tree, files, { env, timeoutMs, namePatterns = [] }) {
-  const patternArgs = namePatterns.flatMap((name) => [
-    '--test-name-pattern',
-    `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
-  ]);
-  let run = await runChild(process.execPath, [...TEST_FLAGS, ...patternArgs, ...files], {
+async function runTests(tree, files, { env, timeoutMs }) {
+  let run = await runChild(process.execPath, [...TEST_FLAGS, ...files], {
     cwd: tree,
     env,
     timeoutMs,
@@ -317,7 +313,7 @@ async function runTests(tree, files, { env, timeoutMs, namePatterns = [] }) {
   let ipcRetried = false;
   if (!run.timedOut && run.code !== 0 && IPC_FLAKE.test(run.stdout + run.stderr)) {
     ipcRetried = true;
-    run = await runChild(process.execPath, [...TEST_FLAGS, ...patternArgs, ...files], {
+    run = await runChild(process.execPath, [...TEST_FLAGS, ...files], {
       cwd: tree,
       env,
       timeoutMs,
@@ -620,11 +616,9 @@ export async function evaluate(options) {
         entry.failedTests = run.failed;
         entry.detail = (run.stderr || '').trim().split('\n').slice(-3).join(' ');
       } else {
-        const rerun = await runTests(tree, result.testFiles, {
-          env,
-          timeoutMs,
-          namePatterns: run.failed.map((name) => name.split(' > ').pop()),
-        });
+        // The whole selection again, not only the failing names: some tests rely on fixtures an
+        // earlier test in the same describe created, so a run by name can pass vacuously.
+        const rerun = await runTests(tree, result.testFiles, { env, timeoutMs });
         const confirmed = run.failed.every((name) => rerun.failed.includes(name));
         entry.failedTests = run.failed;
         if (!confirmed) entry.result = 'killed-unconfirmed';

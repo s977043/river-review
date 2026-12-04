@@ -59,17 +59,17 @@ passed. The script makes no network calls.
 
 ## Result classes
 
-| Result                           | Meaning                                                                                                                                                                                 |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `killed`                         | Tests that passed unmutated now fail, and they fail again when re-run by name. The failing names are recorded. `killedBy: full-suite` means only the whole-suite recheck caught it.     |
-| `tautology`                      | Killed only by tests listed in `tautologyTests` (constant or copied-table comparisons). Not counted as detection.                                                                       |
-| `killed-unconfirmed`             | The failures did not reproduce on the re-run. Not counted as detection.                                                                                                                 |
-| `ERROR`                          | Non-zero exit without a failing test that passed unmutated (load error, crash). An IPC flake (`Unable to deserialize cloned data`) is re-run once before this.                          |
-| `TIMEOUT`                        | Longer than `timeout-factor` x the baseline; the process group is killed.                                                                                                               |
-| `INVALID`                        | `before` is not found exactly once, or the mutated file does not parse.                                                                                                                 |
-| `survived-non-equivalent`        | No test failed, also in the whole-suite recheck, and the witness input shows a different output. A test gap.                                                                            |
-| `survived-equivalent-on-witness` | No test failed and the witness shows no difference, or the table declares the path on which the mutation cannot be observed. Equivalence is claimed only for that witness or that path. |
-| `survived-unclassified`          | No test failed and no witness measured the effect.                                                                                                                                      |
+| Result                           | Meaning                                                                                                                                                                                           |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `killed`                         | Tests that passed unmutated now fail, and they fail again when the same selection is re-run. The failing names are recorded. `killedBy: full-suite` means only the whole-suite recheck caught it. |
+| `tautology`                      | Killed only by tests listed in `tautologyTests` (constant or copied-table comparisons). Not counted as detection.                                                                                 |
+| `killed-unconfirmed`             | The failures did not reproduce on the re-run. Not counted as detection.                                                                                                                           |
+| `ERROR`                          | Non-zero exit without a failing test that passed unmutated (load error, crash). An IPC flake (`Unable to deserialize cloned data`) is re-run once before this.                                    |
+| `TIMEOUT`                        | Longer than `timeout-factor` x the baseline; the process group is killed.                                                                                                                         |
+| `INVALID`                        | `before` is not found exactly once, or the mutated file does not parse.                                                                                                                           |
+| `survived-non-equivalent`        | No test failed, also in the whole-suite recheck, and the witness input shows a different output. A test gap.                                                                                      |
+| `survived-equivalent-on-witness` | No test failed and the witness shows no difference, or the table declares the path on which the mutation cannot be observed. Equivalence is claimed only for that witness or that path.           |
+| `survived-unclassified`          | No test failed and no witness measured the effect.                                                                                                                                                |
 
 A survived mutation is never reported as detected. INVALID, TIMEOUT, ERROR and INCONCLUSIVE runs are
 left out of the denominator and counted separately.
