@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- pass / failure / error / skipped, nested suites, CDATA and entities -->
+<testsuites name="all" tests="6" failures="1" errors="1" skipped="1">
+  <testsuite name="api" timestamp="2026-12-01T10:00:00Z" tests="4">
+    <properties>
+      <property name="ci" value="true"/>
+    </properties>
+    <testcase name="returns 200" classname="api" time="0.01"/>
+    <testcase name="returns 404 for &lt;missing&gt; ids" classname="api" time="0.02">
+      <failure message="expected 404" type="AssertionError"><![CDATA[expected 404 <got 500> & more]]></failure>
+    </testcase>
+    <testcase name="handles timeout" classname="api">
+      <error message="ETIMEDOUT" type="Error">socket hang up</error>
+    </testcase>
+    <testsuite name="auth" timestamp="2026-12-01T10:05:00+09:00">
+      <testcase name="rejects expired token" classname="api.auth">
+        <skipped message="flaky upstream"/>
+      </testcase>
+      <testcase name="accepts &#x2713; valid token" classname="api.auth"/>
+    </testsuite>
+  </testsuite>
+  <testsuite name="ui">
+    <testcase name="renders header" classname="ui">
+      <system-out>ok</system-out>
+    </testcase>
+  </testsuite>
+</testsuites>
