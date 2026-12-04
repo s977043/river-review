@@ -6,44 +6,41 @@ River Review に新しいスキル（`skills/**/*.md`）を追加して、検証
 
 より詳しい書き方（アンチパターン、Evidence、Non-goals、誤検知ガードなど）は `pages/guides/write-a-skill.md` を参照してください。
 
-## 0) 前提
+## 0) どちらの作業かを選ぶ
 
-- Node.js（このリポは `node --test` を使用する）
-- 依存を入れていない場合は `npm ci` を実行する
+このページの手順は River Review 本体（このリポジトリ）の `skills/` にスキルを足すコントリビュート向けです。自チームのリポジトリでレビュー観点を足したいだけなら、本体へのスキル追加は要りません。
+
+```mermaid
+flowchart TD
+  Q{観点を足す先} -->|River Review 本体| A["このページの手順<br/>skills/ に追加して PR"]
+  Q -->|自チームのリポジトリ| B{書きたいもの}
+  B -->|チームのルール文| C[".river/rules.md"]
+  B -->|Agent Skills の SKILL.md| D["river skills import<br/>→ river skills"]
+```
+
+自チームのリポジトリでは、書きたいものに応じて `.river/rules.md` か `river skills import` を使います。
+
+### 自チームのリポジトリで観点を足す場合
+
+- **チームのルールを文章で足す**: `.river/rules.md`（と `.river/rules.d/*.md`）に書く。`river run`（GitHub Action を含む）はこのファイルを読み、レビューのプロンプトに含める。書く内容は [チームで使う準備](./plugin/team-setup.md) を参照する。
+- **Agent Skills 形式の `SKILL.md` を持っている**: `river skills import` で `.agents/skills` / `.github/skills` / `.claude/skills` から River Review 形式に変換する。書き出し先の既定は `skills/agent-skills/` である。
+  - サブコマンドを付けない `river skills` は、対象リポジトリの `skills/` 配下を読み込んで差分をレビューする。
+  - 手順は [スキルを import / export / list する](./manage-skills-cli.md) を参照する。
+
+`river run` が選ぶスキルは River Review 同梱の `skills/` に限られます。自チームのリポジトリに `skills/` を置いても、`river run` のスキル選択には入りません。
 
 ## 1) 配置ディレクトリを選ぶ
 
-スキルを置く場所は **category × first-party / community** の 2 軸で決まります。
+前提として Node.js が必要です（このリポは `node --test` を使用する）。依存を入れていない場合は `npm ci` を実行します。
 
-### Category（`core` / `upstream` / `midstream` / `downstream`）
+スキルは `skills/<category>/<skill-id>/SKILL.md` に置きます。`<category>` はスキルの `category` フィールドと同じ値（`core` / `upstream` / `midstream` / `downstream`）にします（例: `category: midstream` → `skills/midstream/<skill-id>/SKILL.md`）。
 
-スキルの `category` フィールドと同名のディレクトリに置きます（例: `category: midstream` → `skills/midstream/`）。
-
-### First-party vs Community
-
-| 配置                          | 対象                                                                                                                        |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `skills/midstream/` (直下)    | コアメンテナーが管理・評価した第一級スキル。`recommended: true` が基本                                                      |
-| `skills/midstream/community/` | 外部コントリビューター由来、またはサードパーティのライブラリ・フレームワーク固有のスキル。`recommended: false` がデフォルト |
-
-**community/ に置く目安（いずれか 1 つでも該当すれば community）:**
-
-- 特定の外部ライブラリ / フレームワークを対象にしている（例: Next.js、Tailwind、Prisma）
-- コアメンテナー以外から提供されたスキル
-- good/bad フィクスチャとゴールデン出力がまだ整備されていない実験的スキル
-
-community スキルはフィクスチャと golden output を揃えると `recommended: true` 昇格の候補になります（詳細: `pages/guides/governance/skill-policy.md`）。
-
-**決定例:**
-
-- 「TypeScript の型安全チェック」→ 言語レベルの汎用スキル → `skills/midstream/` 直下
-- 「Next.js App Router の境界チェック」→ フレームワーク固有 → `skills/midstream/`
+特定の外部ライブラリやフレームワークを対象にしたスキル、コアメンテナー以外から提供されたスキルも、同じディレクトリに置きます。区別は `tags` に `community` を付けて表します（例: `skills/midstream/nextjs-app-router-boundary/SKILL.md`）。推奨セットに入れるかどうかは `skills/registry.yaml` の `recommended` で決めます（基準: `pages/guides/governance/skill-policy.md`）。
 
 ## 2) ひな形からスキルを作る
 
-1. `skills/_template.md` をコピーして、選んだディレクトリに配置する。
-   - 例 (first-party): `skills/midstream/my-skill.md`
-   - 例 (community): `skills/midstream/nextjs-my-skill/SKILL.md`
+1. `skills/_template.md` をコピーして、選んだディレクトリに `SKILL.md` として置く。
+   - 例: `skills/midstream/my-skill/SKILL.md`
 2. YAML frontmatter を最低限埋める（必須フィールドは `schemas/skill.schema.json` を参照する）。
    - `id`: 一意な ID（例: `my-skill`）
    - `name`: スキル名
@@ -60,24 +57,56 @@ community スキルはフィクスチャと golden output を揃えると `recom
 npm run skills:validate
 ```
 
-失敗したら、エラーメッセージに出るフィールド（必須欠落/enum 不一致など）を修正して再実行します。
+失敗したら、エラーメッセージに出るフィールド（必須欠落/enum 不一致など）を修正して再実行します。validator が判定する項目は [スキル作成ガイドの「validator が見るもの」](./write-a-skill.md#validator-が見るもの) を参照してください。
 
-## 3) ローカルで dry-run 実行する（API なし）
+## 4) `skills/registry.yaml` に登録する
 
-LLM を使わずにまず動作確認する場合（再現性重視）:
+`skills/registry.yaml` の `skills:` に、新しいスキルのエントリを足します。同じカテゴリの既存エントリを 1 件コピーし、`id` と `path`（例: `skills/midstream/my-skill/SKILL.md`）、手で管理するフィールド（`recommended` と `description`）を書き換えます。
+
+`id` / `version` / `name` / `category` / `phase` / `tags` / `severity` は SKILL.md の frontmatter から生成されるフィールドです。手で合わせずに、次のコマンドで同期します。
 
 ```bash
-river run . --phase midstream --dry-run --debug --context diff,fullFile
+npm run skills:registry
+```
+
+生成コマンドは、frontmatter にあるフィールドの行がエントリに無いと失敗します。既存エントリをコピーするのはそのためです。
+
+続いて、スキル manifest（`docs/data/skill-manifest.json`。スキルを個別に取り込んだ利用者が上流の変更を検知するための一覧）を更新します。
+
+```bash
+npm run skills:manifest
+```
+
+`skills/**/*.md` をコミットすると、lint-staged が上の 2 つのコマンドを実行し、生成物をコミットに含めます。CI と同じ確認は次のとおりです。
+
+```bash
+npm run skills:validate          # registry の path と id が SKILL.md と一致するかも検査する
+npm run skills:registry:check    # registry の生成フィールドが古くないか
+npm run skills:manifest:check    # skill manifest が古くないか
+```
+
+registry に登録していない SKILL.md は、`npm run skills:validate` で `⚠️ ... SKILL.md exists but is not listed in skills/registry.yaml` という警告になります。
+
+## 5) スキルが選ばれるか確かめる（LLM なし）
+
+`skills resolve` は、指定したパスとフェーズでどのスキルが選ばれ、どのスキルがなぜ外れたかを表示します。git と LLM は使いません。
+
+```bash
+node src/cli.mjs skills resolve --path src/foo.ts --phase midstream
 ```
 
 ポイント:
 
-- `applyTo` が変更ファイルにマッチしないと、そのスキルは選ばれない。
-- `inputContext` を付けている場合、`--context` に含まれないとスキップされる。
+- `applyTo` が `--path` にマッチしないと、そのスキルは `applyTo did not match any changed file` で外れる。
+- `inputContext` を付けている場合、`--context` に含まれないとスキップされる（`skills resolve` の既定は `diff` のみ）。
   - 迷う場合は、まず `inputContext: [diff]` から始めるのが安全である。
+- `river run --dry-run` は、ヒューリスティック実装のあるスキルだけを実行する。新しく書いたスキルは `dry-run: LLM必須スキル（ヒューリスティック未対応）` で外れるため、選ばれるかどうかの確認には使えない。
 
-## 4) PR に含める最小チェック
+外れる理由の読み方は [スキルルーティングのデバッグ](./debug-skill-routing.md) を参照してください。
+
+## 6) PR に含める最小チェック
 
 - `npm run skills:validate`
+- `npm run skills:registry:check` と `npm run skills:manifest:check`
 - `npm test`
 - 可能なら、誤検知ガード/Non-goals の確認観点（何を言わないか）
