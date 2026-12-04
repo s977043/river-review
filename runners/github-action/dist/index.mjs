@@ -117221,7 +117221,7 @@ const QA_AUDIT_NEXT_STEPS = Object.freeze({
     'Keep the file under its root until the audit runs (--qa-artifacts for root: artifacts; macOS 11+ only).',
   QA_ARTIFACT_TOO_LARGE: 'Bring the artifact under the size limit, for example by splitting it.',
   QA_AC_POPULATION_UNKNOWN:
-    'Nothing to fix in the evidence: this version passes no confirmed AC list.',
+    'Nothing to fix in the evidence: this version supplies no confirmed AC list.',
   QA_INDEPENDENCE_UNKNOWN:
     'Nothing to fix in the evidence: this version has no path that establishes independence.',
 });
@@ -117282,8 +117282,10 @@ function hitLine(hit, accepted) {
 }
 
 /**
- * The summary lines for an audit result. Empty when the audit found no reason code, so a run
- * whose audit is clean prints only the existing `written:` line.
+ * The summary lines for an audit result, or none when the audit holds no reason code. The
+ * production audit (`auditQaEvidence`) passes no AC population and keeps independence `unknown`,
+ * so an accepted audit there always holds QA_AC_POPULATION_UNKNOWN and QA_INDEPENDENCE_UNKNOWN,
+ * which only the host can clear, and the summary is never empty.
  *
  * @param {object} audit - the result of `auditQaEvidence`, as written to `--qa-audit-output`
  * @returns {string[]}
@@ -118622,11 +118624,26 @@ async function writeQaEvidenceAudit(parsed, evidence, targetPath, outputPath) {
   console.error(
     `QA evidence audit (${result.accepted ? 'accepted' : 'rejected'}) written: ${parsed.qaAuditOutput}`
   );
-  for (const line of formatQaAuditSummary(result)) console.error(line);
+  printQaAuditSummary(result);
   return {
     audit: result,
     file: { fd, path: outputPath, redact, sha256: stored.sha256 },
   };
+}
+
+/**
+ * Print the audit summary to stderr. The summary is informational only, so a failure to build it
+ * prints one warning instead of the summary and never reaches the exit code or the audit file.
+ */
+function printQaAuditSummary(audit, format = formatQaAuditSummary) {
+  let lines;
+  try {
+    lines = format(audit);
+  } catch (error) {
+    console.error(`Warning: cannot summarize the QA evidence audit: ${error?.message ?? error}`);
+    return;
+  }
+  for (const line of lines) console.error(line);
 }
 
 function unlinkQuietly(file) {
