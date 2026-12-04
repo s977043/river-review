@@ -566,7 +566,7 @@ qa-plan
 
 テストでは、本表の reasonCode の集合と、負例 fixture が実際に出した reasonCode の集合が一致することを、両方向で確かめる。表の行数も定数で固定する。
 
-`river run --qa-audit-output` は、監査結果を書いた行の後に、検出した reasonCode の要約（件数と AC の id。上位 5 件）と、reasonCode ごとの次の行動を 1 行ずつ stderr に出す。次の行動の文言は `src/lib/qa-audit-summary.mjs` の `QA_AUDIT_NEXT_STEPS` にまとめる。全体を拒否する reasonCode と、表に無い reasonCode には、本表を参照させる汎用の 1 行を出す。本表に reasonCode を足すときは、全体を拒否するもの以外は `QA_AUDIT_NEXT_STEPS` にも行を足す（`tests/qa-audit-summary.test.mjs` が両者を突き合わせる）。要約は stderr に出すだけで、監査結果・終了コード・stdout は変えない。reasonCode が 1 件も無いときは何も出さない。
+`river run --qa-audit-output` は、監査結果を書いた行の後に、検出した reasonCode の要約（件数と AC の id。上位 5 件）と、reasonCode ごとの次の行動を 1 行ずつ stderr に出す。次の行動の文言は `src/lib/qa-audit-summary.mjs` の `QA_AUDIT_NEXT_STEPS` にまとめる。全体を拒否する reasonCode と、表に無い reasonCode には、本表を参照させる汎用の 1 行を出す。本表に reasonCode を足すときは、全体を拒否するもの以外は `QA_AUDIT_NEXT_STEPS` にも行を足す（`tests/qa-audit-summary.test.mjs` が両者を突き合わせる）。要約は stderr に出すだけで、監査結果・終了コード・stdout は変えない。要約を作れなかったときは、要約の代わりに警告を 1 行出す。現行の本番経路（`auditQaEvidence`）は母集団を渡さず、独立性を `unknown` にする。そのため、受理された証拠の要約には、host の側でしか解消できない `QA_AC_POPULATION_UNKNOWN` と `QA_INDEPENDENCE_UNKNOWN` が常に出る。
 
 | reasonCode                                | 扱い                  | 節       |
 | ----------------------------------------- | --------------------- | -------- |

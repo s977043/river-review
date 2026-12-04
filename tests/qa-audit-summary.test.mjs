@@ -11,6 +11,7 @@ import {
   formatQaAuditSummary,
   qaAuditNextStep,
 } from '../src/lib/qa-audit-summary.mjs';
+import { printQaAuditSummary } from '../src/cli/commands/run.mjs';
 import { serializeQaArtifact } from '../src/lib/qa-completion.mjs';
 import { QA_REASON_CODES, auditQaEvidence, evaluateQaEvidence } from '../src/lib/qa-evidence.mjs';
 import { runCliAsSubprocess } from './helpers/cli.mjs';
@@ -100,6 +101,11 @@ describe('river run --qa-audit-output stderr summary', () => {
     });
     assert.equal(readFileSync(auditPath, 'utf8'), serializeQaArtifact(direct).content);
 
+    // The production audit always holds the two codes only the host can clear (§4.1, §9).
+    for (const criterion of direct.criteria) {
+      assert.ok(criterion.reasonCodes.includes('QA_AC_POPULATION_UNKNOWN'));
+      assert.ok(criterion.reasonCodes.includes('QA_INDEPENDENCE_UNKNOWN'));
+    }
     const summary = formatQaAuditSummary(direct);
     assert.ok(summary.length > 0);
     assert.deepEqual(
@@ -142,6 +148,48 @@ describe('river run --qa-audit-output stderr summary', () => {
       'QA evidence audit next steps:',
       `  QA_EVIDENCE_MALFORMED: ${qaAuditNextStep('QA_EVIDENCE_MALFORMED')}`,
     ]);
+  });
+});
+
+describe('printQaAuditSummary', () => {
+  function captureStderr(fn) {
+    const lines = [];
+    const original = console.error;
+    console.error = (...args) => lines.push(args.join(' '));
+    try {
+      fn();
+    } finally {
+      console.error = original;
+    }
+    return lines;
+  }
+
+  test('a formatter that throws prints one warning instead of the summary', () => {
+    const lines = captureStderr(() =>
+      printQaAuditSummary({ accepted: true }, () => {
+        throw new Error('boom');
+      })
+    );
+    assert.deepEqual(lines, ['Warning: cannot summarize the QA evidence audit: boom']);
+  });
+
+  test('an audit the formatter cannot read (criteria: [null]) does not throw', () => {
+    const lines = captureStderr(() => printQaAuditSummary({ accepted: true, criteria: [null] }));
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^Warning: cannot summarize the QA evidence audit: /);
+  });
+
+  test('a readable audit prints the formatter lines', () => {
+    const audit = {
+      accepted: true,
+      criteria: [
+        { acId: 'AC-1', reasonCodes: ['QA_VERIFICATION_FLAKY'], records: [], subcases: [] },
+      ],
+    };
+    assert.deepEqual(
+      captureStderr(() => printQaAuditSummary(audit)),
+      formatQaAuditSummary(audit)
+    );
   });
 });
 

@@ -375,11 +375,26 @@ async function writeQaEvidenceAudit(parsed, evidence, targetPath, outputPath) {
   console.error(
     `QA evidence audit (${result.accepted ? 'accepted' : 'rejected'}) written: ${parsed.qaAuditOutput}`
   );
-  for (const line of formatQaAuditSummary(result)) console.error(line);
+  printQaAuditSummary(result);
   return {
     audit: result,
     file: { fd, path: outputPath, redact, sha256: stored.sha256 },
   };
+}
+
+/**
+ * Print the audit summary to stderr. The summary is informational only, so a failure to build it
+ * prints one warning instead of the summary and never reaches the exit code or the audit file.
+ */
+export function printQaAuditSummary(audit, format = formatQaAuditSummary) {
+  let lines;
+  try {
+    lines = format(audit);
+  } catch (error) {
+    console.error(`Warning: cannot summarize the QA evidence audit: ${error?.message ?? error}`);
+    return;
+  }
+  for (const line of lines) console.error(line);
 }
 
 function unlinkQuietly(file) {

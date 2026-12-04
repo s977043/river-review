@@ -61,7 +61,7 @@ export const QA_AUDIT_NEXT_STEPS = Object.freeze({
     'Keep the file under its root until the audit runs (--qa-artifacts for root: artifacts; macOS 11+ only).',
   QA_ARTIFACT_TOO_LARGE: 'Bring the artifact under the size limit, for example by splitting it.',
   QA_AC_POPULATION_UNKNOWN:
-    'Nothing to fix in the evidence: this version passes no confirmed AC list.',
+    'Nothing to fix in the evidence: this version supplies no confirmed AC list.',
   QA_INDEPENDENCE_UNKNOWN:
     'Nothing to fix in the evidence: this version has no path that establishes independence.',
 });
@@ -122,8 +122,10 @@ function hitLine(hit, accepted) {
 }
 
 /**
- * The summary lines for an audit result. Empty when the audit found no reason code, so a run
- * whose audit is clean prints only the existing `written:` line.
+ * The summary lines for an audit result, or none when the audit holds no reason code. The
+ * production audit (`auditQaEvidence`) passes no AC population and keeps independence `unknown`,
+ * so an accepted audit there always holds QA_AC_POPULATION_UNKNOWN and QA_INDEPENDENCE_UNKNOWN,
+ * which only the host can clear, and the summary is never empty.
  *
  * @param {object} audit - the result of `auditQaEvidence`, as written to `--qa-audit-output`
  * @returns {string[]}
