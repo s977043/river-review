@@ -1,0 +1,4 @@
+fixture log (simulated, not a real run)
+ok 1 - stops after 3 attempts
+ok 2 - responds 503 UPSTREAM_TIMEOUT
+ok 3 - writes nothing

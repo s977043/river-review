@@ -1,0 +1,3 @@
+environment.timeout-retry-cap
+When the upstream API times out, the client retries at most 3 times in total,
+then fails with 503 UPSTREAM_TIMEOUT and writes nothing.
