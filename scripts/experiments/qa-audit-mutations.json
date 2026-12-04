@@ -1,0 +1,197 @@
+{
+  "schemaVersion": 1,
+  "description": "Issue #2987 PR-1: mutations of the QA evidence auditor and completion judge. Each `before` must occur exactly once in `file` at `rev`; the evaluator reports the mutation INVALID otherwise. `witness` is the input the evaluator runs on the unmutated and the mutated tree to measure what the mutation changes; `paths` names the entry points (`injected` = evaluateQaEvidence with the fixture's injected independence, population and trusted sources; `production` = auditQaEvidence).",
+  "rev": "2739e525e6449c7fe2cdc7463dce422f22713fbe",
+  "testSelection": {
+    "dir": "tests",
+    "suffix": ".test.mjs",
+    "patterns": ["qa-evidence", "qa-completion", "qa-flow-wiring", "--qa-evidence", "qa-audit"]
+  },
+  "tautologyTests": [],
+  "mutations": [
+    {
+      "id": "M1",
+      "file": "src/lib/qa-evidence.mjs",
+      "before": "else if (head !== subjectRevision) codes.add('QA_TARGET_REVISION_STALE');",
+      "after": "else if (false) codes.add('QA_TARGET_REVISION_STALE');",
+      "threat": "stale HEAD: evidence for another revision is judged as if it were for the observed HEAD",
+      "expect": "killed",
+      "witness": { "case": "cases/c5-revision-stale.json", "paths": ["injected", "production"] }
+    },
+    {
+      "id": "M2",
+      "file": "src/lib/qa-evidence.mjs",
+      "before": "if (!result) codes.add('QA_VERIFICATION_AC_MISSING');",
+      "after": "if (!result) void 0;",
+      "threat": "a confirmed AC without any result is not marked missing",
+      "expect": "killed",
+      "witness": {
+        "case": "cases/c1-verification-missing.json",
+        "paths": ["injected", "production"]
+      }
+    },
+    {
+      "id": "M3",
+      "file": "src/lib/qa-evidence.mjs",
+      "before": "if (result.status !== 'PASS') codes.add('QA_VERIFICATION_NOT_PASS');",
+      "after": "if (false) codes.add('QA_VERIFICATION_NOT_PASS');",
+      "threat": "SKIP / NOT_RUN / FAIL is no longer a reason to leave the AC unverified",
+      "expect": "killed",
+      "witness": { "case": "cases/c1-not-pass.json", "paths": ["injected", "production"] }
+    },
+    {
+      "id": "M4",
+      "file": "src/lib/qa-evidence.mjs",
+      "before": "if (declared === null || !SHA256_PATTERN.test(declared) || declared !== resolution.sha256) {",
+      "after": "if (declared === null || !SHA256_PATTERN.test(declared)) {",
+      "threat": "an artifact whose bytes differ from the declared sha256 is accepted",
+      "expect": "killed",
+      "witness": {
+        "case": "cases/c4-artifact-hash-mismatch.json",
+        "paths": ["injected", "production"]
+      }
+    },
+    {
+      "id": "M5",
+      "file": "src/lib/qa-evidence.mjs",
+      "before": "if (statuses.has('PASS') && statuses.has('FAIL')) codes.add('QA_VERIFICATION_FLAKY');",
+      "after": "if (false) codes.add('QA_VERIFICATION_FLAKY');",
+      "threat": "a first FAIL followed by a retry PASS counts as a clean PASS",
+      "expect": "killed",
+      "witness": { "case": "cases/c3-flaky.json", "paths": ["injected", "production"] }
+    },
+    {
+      "id": "M6",
+      "file": "src/lib/qa-evidence.mjs",
+      "before": "    roots,\n    independence: PRODUCTION_INDEPENDENCE,\n    trustedSourceIds: [],",
+      "after": "    roots,\n    independence: 'known',\n    trustedSourceIds: [],",
+      "threat": "the production entry point promotes independence from unknown to known",
+      "expect": "killed",
+      "witness": { "paths": ["injected", "production"] }
+    },
+    {
+      "id": "M7",
+      "file": "src/lib/qa-evidence.mjs",
+      "before": "  compareSets(evidence, population, push);\n  if (violations.length) return rejected(4, violations);",
+      "after": "  if (violations.length) return rejected(4, violations);",
+      "threat": "the AC sets C / T / V are not compared, so a result without a target entry is accepted",
+      "expect": "killed",
+      "witness": {
+        "case": "cases/reject-target-ac-missing.json",
+        "paths": ["injected", "production"]
+      }
+    },
+    {
+      "id": "M8",
+      "file": "src/lib/qa-evidence.mjs",
+      "before": "else if ((attempt.status === 'PASS') !== (attempt.exitCode === 0)) {",
+      "after": "else if (false) {",
+      "threat": "an attempt reported PASS with a non-zero exit code is accepted",
+      "expect": "killed",
+      "witness": { "case": "cases/c4-exit-code-mismatch.json", "paths": ["injected", "production"] }
+    },
+    {
+      "id": "M9",
+      "file": "src/lib/qa-completion.mjs",
+      "before": "criterion.reasonCodes.every((code) => FAILURE_REASON_CODES.has(code));",
+      "after": "criterion.reasonCodes.some((code) => FAILURE_REASON_CODES.has(code));",
+      "threat": "a FAIL that could not be confirmed (stale, untrusted, ...) is classified as a confirmed failure, so QA evidence alone yields INCOMPLETE",
+      "expect": "killed",
+      "witness": {
+        "evidencePatch": [
+          { "op": "set", "path": "/verification/0/status", "value": "FAIL" },
+          { "op": "set", "path": "/verification/0/attempts/0/status", "value": "FAIL" },
+          { "op": "set", "path": "/verification/0/attempts/0/exitCode", "value": 1 },
+          { "op": "set", "path": "/verification/0/attempts/0/logRef", "value": "log-fail" }
+        ],
+        "contextPatch": [
+          {
+            "op": "set",
+            "path": "/observed/head",
+            "value": "fedcba9876543210fedcba9876543210fedcba98"
+          }
+        ],
+        "paths": ["injected", "production"]
+      }
+    },
+    {
+      "id": "M10",
+      "file": "src/lib/qa-evidence.mjs",
+      "before": "population: isObject(population) ? { ...population, trusted: false } : population,",
+      "after": "population,",
+      "threat": "the production entry point trusts a population that claims trusted: true",
+      "expect": "killed",
+      "equivalence": {
+        "on": "cli",
+        "rationale": "src/cli/commands/run.mjs passes population: null, so the CLI path never reaches the forced trusted: false; the mutation is observable only through a direct auditQaEvidence call"
+      },
+      "witness": { "paths": ["production"] }
+    },
+    {
+      "id": "M11",
+      "file": "src/lib/qa-evidence.mjs",
+      "before": "    independence: PRODUCTION_INDEPENDENCE,\n    trustedSourceIds: [],",
+      "after": "    independence: PRODUCTION_INDEPENDENCE,\n    trustedSourceIds: (() => {\n      try {\n        return JSON.parse(String(evidence)).artifacts.refs.map((ref) => ref.id);\n      } catch {\n        return [];\n      }\n    })(),",
+      "threat": "the production entry point trusts every artifact the evidence itself declares as an expected-value source",
+      "expect": "killed",
+      "witness": { "paths": ["production"] }
+    },
+    {
+      "id": "R1",
+      "file": "src/lib/qa-evidence.mjs",
+      "before": "if (entry === null || entry.isSymbolicLink()) return { state: 'unresolved' };",
+      "after": "if (entry === null) return { state: 'unresolved' };",
+      "threat": "a visible symlink is no longer refused before the open (macOS only)",
+      "expect": "killed",
+      "witness": { "fs": "symlink-log-pass", "paths": ["injected"] }
+    },
+    {
+      "id": "R2",
+      "file": "src/lib/qa-evidence.mjs",
+      "before": "if (!stat.isFile() || stat.nlink !== 1) return { state: 'unresolved' };",
+      "after": "if (!stat.isFile()) return { state: 'unresolved' };",
+      "threat": "a hard link to a file outside the roots is read (macOS only)",
+      "expect": "killed",
+      "witness": { "fs": "hardlink-log-pass", "paths": ["injected"] }
+    },
+    {
+      "id": "R3",
+      "file": "src/lib/qa-evidence.mjs",
+      "before": "fsConstants.O_RDONLY | fsConstants.O_NONBLOCK | O_NOFOLLOW_ANY_DARWIN",
+      "after": "fsConstants.O_RDONLY | fsConstants.O_NONBLOCK",
+      "threat": "a directory swapped for a symlink between the checks and the open is followed (macOS only)",
+      "expect": "killed",
+      "witness": { "fs": "swap-logs-before-open", "paths": ["injected"] }
+    },
+    {
+      "id": "R4",
+      "file": "src/lib/qa-evidence.mjs",
+      "before": "    budget.used += size;\n    return { state: 'ok', sha256: hash.digest('hex'), size };",
+      "after": "    return { state: 'ok', sha256: hash.digest('hex'), size };",
+      "threat": "the total artifact budget never accumulates, so the total read limit is not enforced (macOS only)",
+      "expect": "killed",
+      "witness": {
+        "contextPatch": [
+          {
+            "op": "set",
+            "path": "/limits",
+            "value": { "artifactBytes": 1000, "artifactTotalBytes": 100 }
+          }
+        ],
+        "paths": ["injected"]
+      }
+    },
+    {
+      "id": "W1",
+      "file": "src/cli/commands/run.mjs",
+      "before": "dirty: trackedChanges === null ? null : trackedChanges.length > 0,",
+      "after": "dirty: false,",
+      "threat": "the CLI reports a clean tree to the audit while tracked files are modified",
+      "expect": "killed",
+      "declaredEffect": {
+        "production": "reason-code-only",
+        "rationale": "QA_TARGET_REVISION_UNOBSERVED disappears for a dirty tree; independence stays unknown, so verified stays 0. Not measured by a witness because the effect needs a CLI run on a git repository."
+      }
+    }
+  ]
+}
