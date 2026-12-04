@@ -75,6 +75,16 @@ sha256 の一致は改変が無いことだけを示します。行列で「確�
 baseline は対象テスト 16 ファイルが全件 pass（985 pass、1 skip）でした。
 
 「効果」は、同じ witness 入力を変異前後のコードで判定して比べた結果です。`注入` は `evaluateQaEvidence` に独立性 `known` などを注入した経路、`本番` は `auditQaEvidence` です。
+効果の区分は、当てはまる最初のものを採ります。「判定反転」以外の区分では、verified の AC は変わりません。
+
+| 効果           | 変異の前後で変わったもの                                                      |
+| -------------- | ----------------------------------------------------------------------------- |
+| 判定反転       | verified の AC、projection の verified 件数、completion の state のどれか     |
+| 受理の変化     | `accepted` だけ                                                               |
+| outcome の変化 | completion の outcome、または projection（verified 0 のまま出現・消滅も含む） |
+| 理由コードのみ | `rejectReasons`・`globalReasonCodes`・各 AC の reasonCodes だけ               |
+| その他の細部   | 上のどれにも当たらない差（artifact の state など）                            |
+| 変化なし       | 差が無い                                                                      |
 
 | 変異 | 無効化した条件                             | 結果   | 効果（注入 / 本番）          | 止めたテスト（抜粋）                                                                  |
 | ---- | ------------------------------------------ | ------ | ---------------------------- | ------------------------------------------------------------------------------------- |
@@ -87,7 +97,7 @@ baseline は対象テスト 16 ファイルが全件 pass（985 pass、1 skip）
 | M7   | AC 集合 C・T・V の照合                     | killed | 判定反転 / 受理の変化        | `reject-target-ac-missing`、`reject-verification-ac-unknown`                          |
 | M8   | 試行の status と終了コードの照合           | killed | 判定反転 / 理由コードのみ    | `c4-exit-code-mismatch`                                                               |
 | M9   | 確定した失敗の分類（`every` を `some` に） | killed | 判定反転 / 変化なし          | `a FAIL under unknown independence is unconfirmed, not INCOMPLETE`                    |
-| M10  | 本番経路の母集団 `trusted: false` の強制   | killed | 本番のみ測定: 理由コードのみ | `base evidence with a trusted-looking population: nothing is projected` ほか 11 件    |
+| M10  | 本番経路の母集団 `trusted: false` の強制   | killed | 本番のみ測定: outcome の変化 | `base evidence with a trusted-looking population: nothing is projected` ほか 11 件    |
 | M11  | 本番経路の信頼できる出所 0 件の強制        | killed | 本番のみ測定: 理由コードのみ | `auditQaEvidence ignores injected independence, trusted sources and population trust` |
 | R1   | symlink の事前拒否（lstat）                | killed | 注入のみ測定: 変化なし       | `refused paths never reach the open`                                                  |
 | R2   | ハードリンク（link count 2）の拒否         | killed | 注入のみ測定: 判定反転       | `a hard link (link count 2) is refused under both names`                              |
@@ -97,21 +107,25 @@ baseline は対象テスト 16 ファイルが全件 pass（985 pass、1 skip）
 
 集計:
 
-| 区分                             | 件数 |
-| -------------------------------- | ---- |
-| killed（再実行で同じ失敗を確認） | 16   |
-| tautology                        | 0    |
-| killed-unconfirmed               | 0    |
-| ERROR / TIMEOUT / INVALID        | 0    |
-| survived（非等価・等価・未分類） | 0    |
+| 区分                             | 件数                                                 |
+| -------------------------------- | ---------------------------------------------------- |
+| killed（再実行で同じ失敗を確認） | 16                                                   |
+| tautology                        | 0（`tautologyTests` の一覧が空のため判定していない） |
+| killed-unconfirmed               | 0                                                    |
+| ERROR / TIMEOUT / INVALID        | 0                                                    |
+| survived（非等価・等価・未分類） | 0                                                    |
 
 分母は 16 です。生存した変異は無いので、フルスイートでの再確認は発生していません。
+評価器の判定は `EVALUATED`（全変異を測り終えた）でした。`EVALUATED` は結果の良し悪しを表さず、生存した変異があっても終了コードは 0 です。
+
+効果の区分は、評価後に分け直しました。初版の区分では、outcome や projection の変化も「理由コードのみ」に入っていたためです。
+変異は実行し直さず、結果 JSON に残した witness の前後比較から付け直しました。区分が変わったのは M10 だけです（理由コードのみ → outcome の変化）。
 
 読み取りの補足:
 
 - 本番経路で verified を反転させる変異は 0 件だった。M1〜M8 は注入経路では判定を反転させるが、本番経路では独立性 `unknown` と母集団の不信が残るので、理由コードだけが変わる。M6 も単独では本番経路の verified を変えない。多層の既定値が、どれか 1 つの外れを吸収している
 - M9 は本番経路では観測できない。本番経路では母集団が確定せず、completion の分類が「失敗の確定」に到達しないため
-- M10 は CLI 経路では等価である。`src/cli/commands/run.mjs` が `population: null` を渡すので、強制された `trusted: false` に到達しない。テストは `auditQaEvidence` の直接呼び出しで止めている
+- M10 は CLI 経路では等価である。`src/cli/commands/run.mjs` が `population: null` を渡すので、強制された `trusted: false` に到達しない。テストは `auditQaEvidence` の直接呼び出しで止めている。直接呼び出しの witness では、completion の outcome が `population-undetermined` から `unconfirmed-only` に変わり、projection が null から verified 0 の値に変わる。state は UNVERIFIED のままである
 - R1 は witness では出力が変わらない。`O_NOFOLLOW_ANY` が open で同じ symlink を拒否するため。止めたテストは、拒否した経路が open に到達しないことを spy で見ている
 - R1〜R4 は macOS 11 以降でだけ意味を持つ。それ以外では artifact を読まないので、変異前後とも unresolved になる
 - `the codes the fixtures emit equal §12 in both directions` は M1〜M3、M5、M7、M8 でも落ちる。ただし、どの変異も振る舞いを見るテストで別に止まっている
@@ -122,16 +136,22 @@ baseline は対象テスト 16 ファイルが全件 pass（985 pass、1 skip）
 - 初回の全体実行では、kill の確認を名前による再実行で行っていたため、R1 が `killed-unconfirmed` になった。スクリプトを同じテスト集合の再実行に直し、全変異を測り直した結果が上の表である
 - テストの順序依存は、この PR では直していない
 
+評価方法の既知の制限:
+
+- kill の再確認は、同じテスト集合を同じ順序で走らせる。検出できるのは flaky な失敗だけで、テストの順序依存は検出できない
+- `node_modules` は symlink でつないでいるので、テストがその下に書くとリポジトリ側の `node_modules` に届き得る。子プロセスのネットワークは遮断していない。`git`・`tar` を呼ぶ `spawnSync` には timeout が無い
+- 生存した変異のフルスイートでの再確認の経路は、生存した変異が 0 件だったため、実際の評価ではまだ動いていない
+
 ## 5. 評価環境と再現
 
-| 項目              | 値                                                                                                                                                                                                               |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 評価した revision | `2739e525e6449c7fe2cdc7463dce422f22713fbe`（`origin/main` と一致）                                                                                                                                               |
-| OS                | macOS（Darwin 25.6.0、arm64）                                                                                                                                                                                    |
-| Node              | v22.22.2（プロセスと `PATH` の両方）                                                                                                                                                                             |
-| baseline          | 対象 16 ファイル、985 pass、1 skip                                                                                                                                                                               |
-| 依存              | `package-lock.json` と導入済みの版の不一致 0 件                                                                                                                                                                  |
-| スクリプト        | `03d7e011` の `qa-audit-mutation-eval.mjs`、変異表 sha256 `8ef2a337…`。その後の変更は witness probe の import 指定子（`node:fs`・`node:path` を `fs`・`path` に）だけで、M6 と R2 を測り直して同じ結果を確認した |
+| 項目              | 値                                                                                                                                                                                                                                                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 評価した revision | `2739e525e6449c7fe2cdc7463dce422f22713fbe`（`origin/main` と一致）                                                                                                                                                                                                                                                       |
+| OS                | macOS（Darwin 25.6.0、arm64）                                                                                                                                                                                                                                                                                            |
+| Node              | v22.22.2（プロセスと `PATH` の両方）                                                                                                                                                                                                                                                                                     |
+| baseline          | 対象 16 ファイル、985 pass、1 skip                                                                                                                                                                                                                                                                                       |
+| 依存              | `package-lock.json` と導入済みの版の不一致 0 件                                                                                                                                                                                                                                                                          |
+| スクリプト        | `03d7e011` の `qa-audit-mutation-eval.mjs`、変異表 sha256 `8ef2a337…`。その後の変更は 3 点。witness probe の import 指定子（`node:fs`・`node:path` を `fs`・`path` に。M6 と R2 を測り直して同じ結果を確認した）、効果の区分の分け直し（結果 JSON から付け直した）、評価器の判定名の改名（`COMPLETE` を `EVALUATED` に） |
 
 再現コマンド:
 

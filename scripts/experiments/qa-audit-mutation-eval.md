@@ -28,7 +28,9 @@ scripts/node22.sh node scripts/experiments/qa-audit-mutation-eval.mjs \
 | `--timeout-factor <n>` | Per-run timeout as a multiple of the measured baseline. Default 3.     |
 | `--no-full-recheck`    | Skip the whole-suite re-run of a surviving mutation (faster, partial). |
 
-Exit codes: 0 evaluation complete, 3 INCONCLUSIVE, 2 usage or environment error.
+Exit codes: 0 `EVALUATED`, 3 `INCONCLUSIVE`, 2 usage or environment error. `EVALUATED` means
+every mutation was measured; it says nothing about the results, so the exit code is 0 also when a
+mutation survived. Read the result classes in the JSON.
 A full run took about 47 minutes on an Apple Silicon laptop (2026-12-04); runs are sequential.
 
 ## What the script does
@@ -59,17 +61,17 @@ passed. The script makes no network calls.
 
 ## Result classes
 
-| Result                           | Meaning                                                                                                                                                                                           |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `killed`                         | Tests that passed unmutated now fail, and they fail again when the same selection is re-run. The failing names are recorded. `killedBy: full-suite` means only the whole-suite recheck caught it. |
-| `tautology`                      | Killed only by tests listed in `tautologyTests` (constant or copied-table comparisons). Not counted as detection.                                                                                 |
-| `killed-unconfirmed`             | The failures did not reproduce on the re-run. Not counted as detection.                                                                                                                           |
-| `ERROR`                          | Non-zero exit without a failing test that passed unmutated (load error, crash). An IPC flake (`Unable to deserialize cloned data`) is re-run once before this.                                    |
-| `TIMEOUT`                        | Longer than `timeout-factor` x the baseline; the process group is killed.                                                                                                                         |
-| `INVALID`                        | `before` is not found exactly once, or the mutated file does not parse.                                                                                                                           |
-| `survived-non-equivalent`        | No test failed, also in the whole-suite recheck, and the witness input shows a different output. A test gap.                                                                                      |
-| `survived-equivalent-on-witness` | No test failed and the witness shows no difference, or the table declares the path on which the mutation cannot be observed. Equivalence is claimed only for that witness or that path.           |
-| `survived-unclassified`          | No test failed and no witness measured the effect.                                                                                                                                                |
+| Result                           | Meaning                                                                                                                                                                                              |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `killed`                         | Tests that passed unmutated now fail, and they fail again when the same selection is re-run. The failing names are recorded. `killedBy: full-suite` means only the whole-suite recheck caught it.    |
+| `tautology`                      | Killed only by tests listed in `tautologyTests` (constant or copied-table comparisons). Not counted as detection. With an empty list nothing is judged tautological, so 0 is then not a measurement. |
+| `killed-unconfirmed`             | The failures did not reproduce on the re-run. Not counted as detection.                                                                                                                              |
+| `ERROR`                          | Non-zero exit without a failing test that passed unmutated (load error, crash). An IPC flake (`Unable to deserialize cloned data`) is re-run once before this.                                       |
+| `TIMEOUT`                        | Longer than `timeout-factor` x the baseline; the process group is killed.                                                                                                                            |
+| `INVALID`                        | `before` is not found exactly once, or the mutated file does not parse.                                                                                                                              |
+| `survived-non-equivalent`        | No test failed, also in the whole-suite recheck, and the witness input shows a different output. A test gap.                                                                                         |
+| `survived-equivalent-on-witness` | No test failed and the witness shows no difference, or the table declares the path on which the mutation cannot be observed. Equivalence is claimed only for that witness or that path.              |
+| `survived-unclassified`          | No test failed and no witness measured the effect.                                                                                                                                                   |
 
 A survived mutation is never reported as detected. INVALID, TIMEOUT, ERROR and INCONCLUSIVE runs are
 left out of the denominator and counted separately.
@@ -84,11 +86,31 @@ a filesystem setup), judged on two entry points:
 - `production`: `auditQaEvidence`, which forces independence `unknown`, an untrusted population
   and no trusted source.
 
-The effect on each path is `verdict-flip` (an AC's `verified`, the projected count or the completion
-state changes), `acceptance-change` (`accepted` changes), `reason-code-only`, or `none`. `W1`
-changes the CLI wiring and has a declared effect instead of a measured one.
+The effect on each path is the first that applies:
+
+| Effect              | What differs between the unmutated and the mutated judgement                                         |
+| ------------------- | ---------------------------------------------------------------------------------------------------- |
+| `verdict-flip`      | The verified ACs, the projected verified count or the completion state                               |
+| `acceptance-change` | `accepted` only; the verified ACs and the state stay the same                                        |
+| `outcome-changed`   | The completion outcome, or the projection (including one that appears or disappears with 0 verified) |
+| `reason-code-only`  | Only `rejectReasons`, `globalReasonCodes` or the reasonCodes of the criteria                         |
+| `other-detail`      | Something else, such as an artifact state, while everything above stays the same                     |
+| `none`              | Nothing                                                                                              |
+
+Every effect after `verdict-flip` leaves what is verified unchanged. `W1` changes the CLI wiring
+and has a declared effect instead of a measured one.
 The `R*` mutations change the artifact reader, which reads only on macOS 11 or later; elsewhere every
 artifact is unresolved and their witnesses show no difference.
+
+## Known limits
+
+- A kill is confirmed by running the same selection again in the same order. That catches a flaky
+  failure, not an order dependence between tests.
+- `node_modules` is linked, not copied: a test that writes under it writes into the repository's
+  `node_modules`. Nothing blocks network access from the child processes. The `git` and `tar`
+  calls (`spawnSync`) have no timeout.
+- The whole-suite recheck of a surviving mutation has not run yet in a real evaluation, because no
+  mutation has survived so far.
 
 ## Troubleshooting
 

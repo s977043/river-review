@@ -102,7 +102,11 @@ describe('qa-audit-mutation-eval', () => {
     const fixture = fixtureRepo('clean-tree', 1);
     const head = git(fixture.repo, 'rev-parse', 'HEAD');
     const { result, stderr } = evaluate(fixture, join(scratch, 'clean-tree.json'));
-    assert.equal(result.mutations[0]?.result, 'killed', stderr);
+    assert.equal(
+      result.mutations[0]?.result,
+      'killed',
+      `${stderr}\ninconclusive: ${JSON.stringify(result.inconclusiveReasons)}`
+    );
     assert.equal(git(fixture.repo, 'status', '--porcelain', '--ignored'), '');
     assert.equal(git(fixture.repo, 'rev-parse', 'HEAD'), head);
     assert.equal(

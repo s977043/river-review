@@ -42,7 +42,7 @@ const HELP = `Usage: node scripts/experiments/qa-audit-mutation-eval.mjs --out <
   --no-full-recheck     do not re-run the whole suite for a surviving mutation
   -h, --help            show this help
 
-Exit codes: 0 evaluation complete, 3 INCONCLUSIVE, 2 usage or environment error.`;
+Exit codes: 0 EVALUATED (also when a mutation survived), 3 INCONCLUSIVE, 2 usage or environment error.`;
 
 export function parseArgs(argv) {
   const options = {
@@ -417,21 +417,35 @@ async function runProbe(tree, witnesses, { env, timeoutMs }) {
   return JSON.parse(run.stdout);
 }
 
-/** What a mutation changed on one path: verdict-flip > acceptance-change > reason-code-only > none. */
+/**
+ * What a mutation changed on one path, first match wins: verdict-flip, acceptance-change,
+ * outcome-changed, reason-code-only, other-detail, none. Every class after verdict-flip leaves the
+ * verified ACs, the verified count and the completion state unchanged.
+ */
 export function classifyEffect(before, after) {
   if (!before || !after) return 'unmeasured';
   const verdict = (s) =>
     JSON.stringify({
       // Only the verified ACs: criteria that appear unverified (a rejection lifted) change no verdict.
       verified: s.criteria.filter((c) => c.verified).map((c) => c.acId),
-      // A projection that appears or disappears with 0 verified changes no verdict.
+      // A projection that appears or disappears with 0 verified is an outcome change, not a verdict.
       projected: s.projection?.verified ?? 0,
       state: s.completion.state ?? s.completion.error,
     });
+  const outcome = (s) =>
+    JSON.stringify({ outcome: s.completion.outcome ?? null, projection: s.projection ?? null });
+  const withoutReasons = (s) =>
+    JSON.stringify({
+      ...s,
+      rejectReasons: null,
+      globalReasonCodes: null,
+      criteria: s.criteria.map(({ acId, verified }) => ({ acId, verified })),
+    });
   if (verdict(before) !== verdict(after)) return 'verdict-flip';
   if (before.accepted !== after.accepted) return 'acceptance-change';
-  if (JSON.stringify(before) !== JSON.stringify(after)) return 'reason-code-only';
-  return 'none';
+  if (outcome(before) !== outcome(after)) return 'outcome-changed';
+  if (JSON.stringify(before) === JSON.stringify(after)) return 'none';
+  return withoutReasons(before) === withoutReasons(after) ? 'reason-code-only' : 'other-detail';
 }
 
 function nodeCheck(file, env) {
@@ -681,7 +695,7 @@ export async function evaluate(options) {
     if (result.mutations.some((m) => m.result === 'INVALID')) {
       result.inconclusiveReasons.push('at least one mutation is INVALID');
     }
-    result.verdict = result.inconclusiveReasons.length > 0 ? 'INCONCLUSIVE' : 'COMPLETE';
+    result.verdict = result.inconclusiveReasons.length > 0 ? 'INCONCLUSIVE' : 'EVALUATED';
     return result;
   } finally {
     process.removeListener('SIGINT', onSignal);
@@ -724,7 +738,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
       if (result.inconclusiveReasons.length > 0) {
         process.stdout.write(`inconclusive: ${result.inconclusiveReasons.join('; ')}\n`);
       }
-      process.exitCode = result.verdict === 'COMPLETE' ? 0 : 3;
+      process.exitCode = result.verdict === 'EVALUATED' ? 0 : 3;
     } catch (error) {
       process.stderr.write(`error: ${error.message}\n`);
       process.exitCode = 2;
