@@ -620,3 +620,16 @@ qa-plan
 | `QA_EVIDENCE_MALFORMED`                   | 全体を拒否            | 3.2、7   |
 | `QA_EVIDENCE_TOO_LARGE`                   | 全体を拒否            | 2、7     |
 | `QA_EVIDENCE_REDACTION_FAILED`            | 全体を拒否            | 7        |
+
+## 13. 証拠の雛形と JUnit XML からの変換
+
+証拠は `src/lib/qa-evidence-junit.mjs` が組み立て、CLI は `scripts/qa-evidence-from-junit.mjs` とする。出力は返す前に `checkQaEvidence` で検証する。
+
+- 雛形（`--skeleton`）: 各 AC の `status` を `NOT_RUN` とし、`notRunReason` を書かない。5 つの理由はどれも「実行していない原因」を主張するため、生成側は選べない。欠落は `QA_VERIFICATION_REASON_MISSING`（記録のみ）であり、AC はもともと数えない（§3.4）
+- JUnit からの変換（`--map`）: AC とテストケースの対応は、利用者が渡す対応表だけで決める。テスト名から AC を推測しない
+  - テストケースの名前は `name` か、親の `testsuite` の名前を前後に空白を付けた `>` でつないだもの（例: `api > auth > rejects expired token`）。`{ "glob": "..." }` の `*` は任意の文字列に一致する
+  - `failure` と `error` は `FAIL`、`skipped` は `SKIP`、対応表が挙げたテストのうちレポートから欠けたものは `NOT_RUN` とする。AC の `status` は、対応するテストの最も悪い結果とする（§3.4.1 の順）
+  - JUnit のファイルを artifact `junit` とし、そのバイト列の sha256 を書く
+  - 試行は `testsuite` の `timestamp` がタイムゾーン付きの RFC 3339 のときだけ書く。`assertions` は 0 / 0、`exitCode` は `null` とする（JUnit に無いため）
+- どちらも、利用者が申告する欄（`expected`、`basis`、`command`、`execution.runner`、`environment.os`、`sensitivity`）を書かない。そのため、§5 の条件 8 を満たす経路があっても verified にならない
+- XML の読み取りは JUnit の要素に限る。DOCTYPE と実体の宣言は展開せずに拒否する。入力は 16 MiB、要素の深さは 64、テストケースは 100,000 件までとする
