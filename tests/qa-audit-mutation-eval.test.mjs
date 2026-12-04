@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, describe, test } from 'node:test';
+import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { applyMutation } from '../scripts/experiments/qa-audit-mutation-eval.mjs';
@@ -14,8 +14,7 @@ import { applyMutation } from '../scripts/experiments/qa-audit-mutation-eval.mjs
 const SCRIPT = fileURLToPath(
   new URL('../scripts/experiments/qa-audit-mutation-eval.mjs', import.meta.url)
 );
-const scratch = mkdtempSync(join(tmpdir(), 'qa-audit-mutation-eval-test-'));
-after(() => rmSync(scratch, { recursive: true, force: true }));
+let scratch;
 
 function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -70,6 +69,10 @@ function evaluate({ repo, table }, out) {
 }
 
 describe('qa-audit-mutation-eval', () => {
+  before(() => {
+    scratch = mkdtempSync(join(tmpdir(), 'qa-audit-mutation-eval-test-'));
+  });
+  after(() => rmSync(scratch, { recursive: true, force: true }));
   test('a mutation whose before text is absent or repeated is INVALID', () => {
     assert.deepEqual(applyMutation('a b', { before: 'c', after: 'd' }), {
       status: 'INVALID',
