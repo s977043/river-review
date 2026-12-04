@@ -31,6 +31,7 @@ import {
   auditQaEvidence,
   qaEvidenceSkillInput,
 } from '../../lib/qa-evidence.mjs';
+import { formatQaAuditSummary } from '../../lib/qa-audit-summary.mjs';
 import { serializeQaArtifact } from '../../lib/qa-completion.mjs';
 import { QA_ONLY_FLOW_ID } from '../../lib/qa-flows.mjs';
 import { resolveCreateOnlyOutput } from './qa-output-path.mjs';
@@ -374,6 +375,7 @@ async function writeQaEvidenceAudit(parsed, evidence, targetPath, outputPath) {
   console.error(
     `QA evidence audit (${result.accepted ? 'accepted' : 'rejected'}) written: ${parsed.qaAuditOutput}`
   );
+  for (const line of formatQaAuditSummary(result)) console.error(line);
   return {
     audit: result,
     file: { fd, path: outputPath, redact, sha256: stored.sha256 },
