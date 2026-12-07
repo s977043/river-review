@@ -1,0 +1,116 @@
+name: QA Dogfood
+
+on:
+  pull_request:
+    paths:
+      - 'src/lib/qa-*.mjs'
+      - 'src/cli/commands/run.mjs'
+      - 'schemas/qa-*.json'
+      - 'tests/qa-*.test.mjs'
+      - 'scripts/qa-evidence-from-junit.mjs'
+      - 'tests/fixtures/qa-dogfood/**'
+      - '.github/workflows/qa-dogfood.yml'
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-dogfood-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qa-dogfood:
+    name: QA evidence audit (observe-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: ./.github/actions/setup-node-deps
+
+      - name: Prepare output directories
+        run: |
+          echo "QA_DIR=$RUNNER_TEMP/qa-dogfood" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/qa-dogfood/artifacts" "$RUNNER_TEMP/qa-dogfood/out"
+
+      - name: Run QA tests with the JUnit reporter
+        run: |
+          node --test --test-reporter=junit \
+            --test-reporter-destination="$QA_DIR/artifacts/junit.xml" \
+            tests/qa-*.test.mjs
+
+      - name: Convert JUnit XML to QA evidence
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          node scripts/qa-evidence-from-junit.mjs \
+            --map tests/fixtures/qa-dogfood/ac-test-map.json \
+            --junit "$QA_DIR/artifacts/junit.xml" \
+            --artifact-root artifacts --artifact-path junit.xml \
+            --repository "$REPOSITORY" \
+            --revision "$(git rev-parse HEAD)" \
+            --output "$QA_DIR/out/qa-evidence.json"
+
+      - name: Audit the QA evidence (QA Only, no LLM)
+        run: |
+          set +e
+          node src/cli.mjs run . \
+            --qa-evidence "$QA_DIR/out/qa-evidence.json" \
+            --qa-artifacts "$QA_DIR/artifacts" \
+            --qa-audit-output "$QA_DIR/out/qa-audit.json" \
+            --entry review-qa-only \
+            2> "$QA_DIR/out/river-run.stderr"
+          status=$?
+          cat "$QA_DIR/out/river-run.stderr" >&2
+          if [ "$status" -ne 0 ]; then
+            echo "::error::river run exited $status"
+            exit "$status"
+          fi
+          if [ "$(jq -r '.accepted' "$QA_DIR/out/qa-audit.json")" != 'true' ]; then
+            echo '::error::The audit rejected evidence that the converter had already validated'
+            exit 1
+          fi
+
+      - name: Publish the audit summary
+        if: always()
+        run: |
+          audit="$QA_DIR/out/qa-audit.json"
+          if [ ! -s "$audit" ]; then
+            echo '## QA evidence audit: no audit was written' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo '## QA evidence audit (observe-only)'
+            echo
+            echo 'Verified is 0 by design: the production path keeps independence unknown, and Linux runners also leave every artifact unresolved (a known limit).'
+            echo
+            echo "- accepted: $(jq -r '.accepted' "$audit")"
+            echo "- artifacts: $(jq -r '[.artifacts[] | "\(.id)=\(.state)"] | join(", ")' "$audit")"
+            echo "- verified: $(jq -r '[.criteria[] | select(.verified)] | length' "$audit") of $(jq -r '.criteria | length' "$audit")"
+            echo "- global reason codes: $(jq -r '.globalReasonCodes | join(", ")' "$audit")"
+            echo
+            echo '| AC | status | verified | reason codes |'
+            echo '| --- | --- | --- | --- |'
+            jq -r '.criteria[] | "| \(.acId) | \(.status) | \(.verified) | \(.reasonCodes | join(", ")) |"' "$audit"
+            if [ -s "$QA_DIR/out/river-run.stderr" ]; then
+              echo
+              echo '### river run stderr'
+              echo
+              echo '```text'
+              cat "$QA_DIR/out/river-run.stderr"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload QA evidence and audit
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: qa-dogfood-${{ github.run_id }}
+          path: ${{ runner.temp }}/qa-dogfood/
+          if-no-files-found: warn
+          retention-days: 30
