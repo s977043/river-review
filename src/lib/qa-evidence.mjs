@@ -148,7 +148,7 @@ const NOT_RUN_REASONS = new Set([
   'requires-human-judgment',
 ]);
 // §3.4.1: worst first.
-const STATUS_SEVERITY = Object.freeze({ FAIL: 0, NOT_RUN: 1, SKIP: 2, PASS: 3 });
+export const STATUS_SEVERITY = Object.freeze({ FAIL: 0, NOT_RUN: 1, SKIP: 2, PASS: 3 });
 const STAGE_ONE_KEYWORDS = new Set(['additionalProperties', 'type', 'maxLength', 'maxItems']);
 
 const ordered = (codes, order) => order.filter((code) => codes.has(code));
