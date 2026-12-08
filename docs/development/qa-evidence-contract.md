@@ -635,6 +635,8 @@ qa-plan
   - suite の直下の `failure` / `error`（setup の失敗など）は、その suite 配下のすべての testcase を `FAIL` にする
   - 問題のある AC の記録を先に、各 AC が一致した testcase の一覧を後に、gaps へ残す
   - JUnit のファイルを artifact `junit` とし、そのバイト列の sha256 を書く
-  - 試行は `testsuite` の `timestamp` がタイムゾーン付きの RFC 3339 のときだけ書く。`assertions` は 0 / 0、`exitCode` は `null` とする（JUnit に無いため）
+  - 試行の `startedAt` には `testsuite` の `timestamp` を使う。タイムゾーン付きの RFC 3339 でない suite（node:test の reporter は `timestamp` を書かない）の testcase には、利用者が `--started-at`（API では `startedAt`）で渡した実行の開始時刻を使う。`timestamp` を持つ suite では `timestamp` が優先する。AC の試行は、一致した testcase の時刻のうち最も早いものとする
+  - `--started-at` は現在時刻などで補わない。渡さなければ、時刻を持たない testcase に一致した AC は試行を書かず、その理由と `--started-at` を gaps に残す。値は `timestamp` と同じ規則（タイムゾーン付きの RFC 3339 で、`Date.parse` が読める）で検査し、満たさなければ無視せずに失敗させる（CLI は使用法の誤りとして終了コード 2、API は `JUNIT_STARTED_AT_INVALID`）
+  - 試行の `assertions` は 0 / 0、`exitCode` は `null` とする（JUnit に無いため）
 - どちらも、利用者が申告する欄（`expected`、`basis`、`command`、`execution.runner`、`environment.os`、`sensitivity`）を書かない。そのため、§5 の条件 8 を満たす経路があっても verified にならない
 - XML の読み取りは JUnit の要素に限る。DOCTYPE と実体の宣言は展開せずに拒否する。入力は 16 MiB、要素の深さは 64、テストケースは 100,000 件までとする。suite と testcase の名前は 1,024 字、full name の合計は 16,777,216 字までとする。対応表の entry 数とテストケース数の積は 10,000,000 まで、CLI が読む対応表は 2 MiB までとする

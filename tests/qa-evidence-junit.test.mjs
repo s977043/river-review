@@ -342,6 +342,66 @@ describe('convertJunitToQaEvidence', () => {
     const { evidence } = convert(MIXED, { 'AC-1': ['returns 200', 'renders header'] });
     assert.equal(evidence.verification[0].status, 'PASS');
     assert.equal(evidence.verification[0].attempts, undefined);
+    assert.ok(
+      evidence.gaps.items.includes(
+        'AC-1: attempts are left out because 1 of 2 matched testcases have no testsuite ' +
+          'timestamp with a time-zone offset. Give the run start time with --started-at to ' +
+          'record them.'
+      )
+    );
+  });
+
+  test('startedAt fills the attempt for testcases whose suite has no timestamp', () => {
+    const startedAt = '2026-12-02T09:00:00+09:00';
+    const result = convert(MIXED, { 'AC-1': ['renders header'] }, { startedAt });
+    assert.equal(result.ok, true, JSON.stringify(result.errors));
+    assert.deepEqual(result.evidence.verification[0].attempts, [
+      {
+        startedAt,
+        status: 'PASS',
+        logRef: JUNIT_ARTIFACT_ID,
+        assertions: { total: 0, passed: 0 },
+        exitCode: null,
+        exitCodeSource: 'JUnit XML does not record the exit code',
+      },
+    ]);
+    assert.ok(!result.evidence.gaps.items.some((item) => item.includes('--started-at')));
+    assertAccepted(result.evidence);
+  });
+
+  test('a suite timestamp wins over startedAt for its own testcases', () => {
+    const earlier = '2026-11-01T00:00:00Z';
+    const own = convert(MIXED, { 'AC-1': ['returns 200'] }, { startedAt: earlier });
+    assert.equal(own.evidence.verification[0].attempts[0].startedAt, '2026-12-01T10:00:00Z');
+    // With a timestamped and an untimestamped testcase, the earliest of the two times is used.
+    const mixed = convert(
+      MIXED,
+      { 'AC-1': ['returns 200', 'renders header'] },
+      { startedAt: earlier }
+    );
+    assert.equal(mixed.evidence.verification[0].attempts[0].startedAt, earlier);
+    const later = convert(
+      MIXED,
+      { 'AC-1': ['returns 200', 'renders header'] },
+      { startedAt: '2026-12-31T00:00:00Z' }
+    );
+    assert.equal(later.evidence.verification[0].attempts[0].startedAt, '2026-12-01T10:00:00Z');
+  });
+
+  test('an invalid startedAt is an error, never ignored', () => {
+    for (const startedAt of [
+      null,
+      '',
+      '2026-12-01T10:00:00',
+      '2026-12-01',
+      '2026-13-45T10:00:00Z',
+      ' 2026-12-01T10:00:00Z',
+      42,
+    ]) {
+      const result = convert(MIXED, { 'AC-1': ['renders header'] }, { startedAt });
+      assert.equal(result.ok, false, String(startedAt));
+      assert.equal(result.errors[0].code, 'JUNIT_STARTED_AT_INVALID');
+    }
   });
 
   test('the earliest timestamp of the matched tests is the attempt start', () => {
@@ -622,6 +682,44 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
     assert.match(again.stderr, /Cannot write/);
   });
 
+  test('--started-at gives attempts to a node:test report, which has no timestamp', () => {
+    const base = [
+      '--map',
+      mapPath,
+      '--junit',
+      junitPath,
+      '--artifact-path',
+      'junit.xml',
+      ...target,
+    ];
+    const without = JSON.parse(run(base).stdout);
+    assert.equal(without.verification[0].attempts, undefined);
+    assert.ok(without.gaps.items.some((item) => item.includes('--started-at')));
+
+    const { code, stdout } = run([...base, '--started-at', '2026-12-09T01:02:03.456Z']);
+    assert.equal(code, 0);
+    const evidence = JSON.parse(stdout);
+    assert.equal(evidence.verification[0].attempts[0].startedAt, '2026-12-09T01:02:03.456Z');
+    assertAccepted(evidence);
+  });
+
+  test('an invalid --started-at is a usage error', () => {
+    const base = [
+      '--map',
+      mapPath,
+      '--junit',
+      junitPath,
+      '--artifact-path',
+      'junit.xml',
+      ...target,
+    ];
+    for (const value of ['2026-12-09T01:02:03', 'yesterday', '']) {
+      const { code, stderr } = run([...base, '--started-at', value]);
+      assert.equal(code, 2, value);
+      assert.match(stderr, /--started-at must be RFC 3339/);
+    }
+  });
+
   test('an absolute --junit path needs --artifact-path', () => {
     const { code, stderr } = run(['--map', mapPath, '--junit', junitPath, ...target]);
     assert.equal(code, 1);
@@ -691,6 +789,14 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
       'AC-1',
       '--artifact-path',
       'junit.xml',
+    ],
+    '--skeleton with --started-at': [
+      '--skeleton',
+      ...target,
+      '--ac',
+      'AC-1',
+      '--started-at',
+      '2026-12-09T01:02:03Z',
     ],
   };
   for (const [name, argv] of Object.entries(usage)) {

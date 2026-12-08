@@ -56,6 +56,7 @@ node scripts/qa-evidence-from-junit.mjs --map ./map.json --junit junit.xml \
 - AC とテストの対応は `map.json` だけで決まる。対応表が挙げたテストのうち JUnit から欠けたものは `NOT_RUN`、skipped は `SKIP`、failure と error は `FAIL` になる
 - 期待値・`basis`・実行コマンド・`execution.runner`・`environment.os` は JUnit に無いので書かない。必要なら手で追記する
 - `--junit` のパスは、そのまま artifact のパスになる。リポジトリの外にあるファイルは `--artifact-root artifacts --artifact-path <相対パス>` で指定する
+- 試行（`attempts`）の開始時刻は `testsuite` の `timestamp` から取る。node:test の JUnit reporter は `timestamp` を書かないので、テストを実行する直前の時刻を `--started-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"` のようにタイムゾーン付きの RFC 3339 で渡す。渡さなければ試行は書かれず、gaps にその理由が残る
 
 ## 実行する
 
