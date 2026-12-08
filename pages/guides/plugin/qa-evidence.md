@@ -84,6 +84,18 @@ node "<plugin root>/scripts/plugin-river.mjs" run . \
 - `globalReasonCodes`: 証拠全体に掛かる理由（`QA_AC_POPULATION_UNKNOWN` など）
 - `skillFindings`: `qaEvidence` を読む skill が証拠を読み終えたときだけ加わる所見である。`--dry-run` など LLM を呼ばない実行では欄自体が無い
 
+監査結果を書いた行の後に、stderr へ要約が出ます。検出した理由コードの上位 5 件（件数と AC の id）と、理由コードごとの次の行動です。全件は監査結果のファイルにあります。
+
+```text
+QA evidence audit findings (top 5 of 9 reason codes):
+  QA_TARGET_REVISION_UNOBSERVED [uncount]: 2 AC (AC-1, AC-2)
+  QA_VERIFICATION_FLAKY [uncount]: 1 AC (AC-1)
+  ...
+QA evidence audit next steps:
+  QA_TARGET_REVISION_UNOBSERVED: Commit or revert the tracked changes (revision.changedFiles in the audit) and re-run QA.
+  ...
+```
+
 ### 完了判定（stderr と `--qa-completion-output`）
 
 stderr に次の形の行が出ます。
