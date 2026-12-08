@@ -39,6 +39,24 @@ QA を実行できるのは、ランチャー `scripts/plugin-river.mjs` を同�
 
 すべての欄の定義は `docs/development/qa-evidence-contract.md` が正本です。
 
+### 雛形と JUnit XML から作る
+
+River Review のリポジトリを clone していれば、`scripts/qa-evidence-from-junit.mjs` で証拠を作れます（プラグインには同梱していません）。
+
+```bash
+# 雛形: 各 AC を NOT_RUN にした証拠
+node scripts/qa-evidence-from-junit.mjs --skeleton --repository owner/name \
+  --revision "$(git rev-parse HEAD)" --ac AC-1 --ac AC-2 --output ./qa-evidence.json
+
+# JUnit XML から: map.json は {"AC-1": ["suite > test name"], "AC-2": [{"glob": "login > *"}]}
+node scripts/qa-evidence-from-junit.mjs --map ./map.json --junit junit.xml \
+  --repository owner/name --revision "$(git rev-parse HEAD)" --output ./qa-evidence.json
+```
+
+- AC とテストの対応は `map.json` だけで決まる。対応表が挙げたテストのうち JUnit から欠けたものは `NOT_RUN`、skipped は `SKIP`、failure と error は `FAIL` になる
+- 期待値・`basis`・実行コマンド・`execution.runner`・`environment.os` は JUnit に無いので書かない。必要なら手で追記する
+- `--junit` のパスは、そのまま artifact のパスになる。リポジトリの外にあるファイルは `--artifact-root artifacts --artifact-path <相対パス>` で指定する
+
 ## 実行する
 
 `<plugin root>` は、プラグインがインストールされたディレクトリです。エージェントに実行を頼む場合は、river-review スキルが自分の SKILL.md と同じ手順で plugin root を求めます。レビュー対象のリポジトリで次を実行します。
