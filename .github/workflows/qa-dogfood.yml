@@ -39,6 +39,7 @@ jobs:
 
       - name: Run QA tests with the JUnit reporter
         run: |
+          echo "QA_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
           node --test --test-reporter=junit \
             --test-reporter-destination="$QA_DIR/artifacts/junit.xml" \
             tests/qa-*.test.mjs
@@ -53,6 +54,7 @@ jobs:
             --artifact-root artifacts --artifact-path junit.xml \
             --repository "$REPOSITORY" \
             --revision "$(git rev-parse HEAD)" \
+            --started-at "$QA_STARTED_AT" \
             --output "$QA_DIR/out/qa-evidence.json"
 
       - name: Audit the QA evidence (QA Only, no LLM)
