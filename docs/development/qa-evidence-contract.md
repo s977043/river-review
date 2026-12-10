@@ -637,6 +637,9 @@ qa-plan
   - JUnit のファイルを artifact `junit` とし、そのバイト列の sha256 を書く
   - 試行の `startedAt` には `testsuite` の `timestamp` を使う。タイムゾーン付きの RFC 3339 でない suite（node:test の reporter は `timestamp` を書かない）の testcase には、利用者が `--started-at`（API では `startedAt`）で渡した実行の開始時刻を使う。`timestamp` を持つ suite では `timestamp` が優先する。AC の試行は、一致した testcase の時刻のうち最も早いものとする
   - `--started-at` は現在時刻などで補わない。渡さなければ、時刻を持たない testcase に一致した AC は試行を書かず、その理由と `--started-at` を gaps に残す。値は `timestamp` と同じ規則（タイムゾーン付きの RFC 3339 で、`Date.parse` が読める）で検査し、満たさなければ無視せずに失敗させる（CLI は使用法の誤りとして終了コード 2、API は `JUNIT_STARTED_AT_INVALID`）
-  - 試行の `assertions` は 0 / 0、`exitCode` は `null` とする（JUnit に無いため）
-- どちらも、利用者が申告する欄（`expected`、`basis`、`command`、`execution.runner`、`environment.os`、`sensitivity`）を書かない。そのため、§5 の条件 8 を満たす経路があっても verified にならない
+  - 試行の `assertions` は 0 / 0 とする（JUnit に無いため）
+  - 試行の `command` と `exitCode` は JUnit に無いので、利用者が `--command` と `--exit-code`（API では `command` と `exitCode`）で渡したときだけ、すべての試行に同じ値を書く。片方だけ渡されたら、その片方だけを書く。渡されなければ `command` を書かず、`exitCode` は `null` とする。どちらも既定値で補わない。値は §2.1 の上限で検査する。`command` は空白だけでない 8,192 字以内の文字列、`exitCode` は -2147483648〜4294967295 の整数とし、CLI は 10 進の整数だけを受け付ける。CLI は値を 10 進の整数として読むので、`-0` や `007` のような符号付きゼロ・先頭ゼロは数値（`0`、`7`）に正規化して書く。満たさなければ無視せずに失敗させる（CLI は使用法の誤りとして終了コード 2、API は `JUNIT_COMMAND_INVALID` と `JUNIT_EXIT_CODE_INVALID`）。先頭の gaps には、埋まらなかった項目だけを挙げる
+  - `command` はすべての試行に複製される。そのため 1 件が 8,192 字以内でも、AC の数 × `command` の長さで証拠全体が §2.1 の 1 MiB を超えると、変換は `QA_EVIDENCE_TOO_LARGE` で失敗する（CLI は変換の失敗として終了コード 1、使用法の誤りの 2 ではない）。たとえば AC 200 件に 5,000 字の `command` を渡すと超える。長いコマンドはファイルにして artifact として参照する
+  - 渡された `exitCode` はテスト実行全体の値で、AC ごとの値ではない。失敗したテストがあれば 0 以外になり、`PASS` の AC の試行と食い違う。変換器は `status` と `exitCode` のどちらも書き換えず、食い違いは §3.4 の `QA_EXECUTION_EXIT_CODE_MISMATCH`（数えない）として監査に委ねる。`exitCodeSource` には、呼び出し側が実行全体の終了コードとして渡した値であることを書く
+- どちらも、利用者が申告する欄（`expected`、`basis`、`execution.runner`、`environment.os`、`sensitivity`）を書かない。`command` は、利用者が渡したときだけ書く。そのため、§5 の条件 8 を満たす経路があっても verified にならない
 - XML の読み取りは JUnit の要素に限る。DOCTYPE と実体の宣言は展開せずに拒否する。入力は 16 MiB、要素の深さは 64、テストケースは 100,000 件までとする。suite と testcase の名前は 1,024 字、full name の合計は 16,777,216 字までとする。対応表の entry 数とテストケース数の積は 10,000,000 まで、CLI が読む対応表は 2 MiB までとする
