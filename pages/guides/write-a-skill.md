@@ -32,8 +32,10 @@
 - `id`: 安定した識別子（移動・リネームしても不変）
 - `name`: 人間向けの短い名前
 - `description`: 何をチェックするか（1文）
-- `phase`: `upstream` / `midstream` / `downstream`
-- `applyTo`: 対象ファイルの glob
+- `category`: `core` / `upstream` / `midstream` / `downstream`（ルーティングの第一キー）
+- `applyTo`: 対象ファイルの glob（別名の `files` / `path_patterns` も使える）
+
+`category` を省略すると、ローダーが `skills/<category>/` のディレクトリ名から、それも無ければ `phase` から補います。`phase` は後方互換のための任意フィールドです。`skills/<category>/` 配下に置いたスキルでは、`phase` に 2 要素以上の配列を書いた場合を除き、`phase` は `category` の値で上書きされます。
 
 ## 推奨テンプレ（最小）
 
@@ -149,6 +151,25 @@ River Review のコメントは `<file>:<line>: <message>` 形式で投稿され
 - `npm test`
 - 可能なら “誤検知ガード/Non-goals” の確認観点（何を言わないか）
 
+## validator が見るもの
+
+`npm run skills:validate`（`scripts/validate-skills.mjs`）は、スキルファイルごとに次の 3 点を判定します。
+
+| 対象                                  | 判定                                                              | 結果                                 |
+| ------------------------------------- | ----------------------------------------------------------------- | ------------------------------------ |
+| frontmatter                           | `schemas/skill.schema.json` に合うか（必須フィールド、enum の値） | エラー（`❌`、終了コード 1）         |
+| `applyTo` / `files` / `path_patterns` | 候補が 1 つだけの波括弧 glob（例: `**/*.{sql}`）を含まないか      | エラー（`❌`、終了コード 1）         |
+| 本文の見出し                          | Non-goals と誤検知ガードの節があるか                              | 警告（`⚠️`、終了コードは変わらない） |
+
+- 波括弧 glob は `**/*.sql` のように書くか、`**/*.{js,ts}` のように候補を 2 つ以上並べる。
+- 見出しは文字列で判定する。Non-goals は `## Non-goals` で始まる見出しか本文中の「扱わないこと」で検出される。
+- 誤検知ガードは `## False-positive guards` で始まる見出しか、本文中の「抑制条件」「誤検知ガード」で検出される。
+- `skills/_template.md` の見出し（`## Non-goals / 扱わないこと`、`## False-positive guards / 抑制条件`）をそのまま使えば、両方の判定を通る。
+- `tags` に `sample` / `hello` / `policy` / `process` のいずれかを持つスキルは、見出しの警告の対象外である。
+- `skills/agent-skills/` 配下と `skill.yaml` は対象外である（それぞれ `npm run agent-skills:validate` と `npm run validate:skill-yaml` で検証する）。
+
+同じコマンドは、`skills/registry.yaml` の `path` と `id`、fixtures の整合も検査します。登録の手順は [スキルを追加する](./add-new-skill.md) を参照してください。
+
 ## Fixtures と評価ワークフロー
 
 各スキルには `fixtures/`（入力 diff サンプル）と `golden/`（期待出力）という兄弟ディレクトリを用意できます。これらは Minimum Acceptance Bar を客観的に検証するための評価セットです。
@@ -156,7 +177,7 @@ River Review のコメントは `<file>:<line>: <message>` 形式で投稿され
 ### ディレクトリ構造
 
 ```text
-skills/<phase>/<skill-id>/
+skills/<category>/<skill-id>/
 ├── SKILL.md
 ├── fixtures/
 │   ├── 01-true-positive-<説明>.md   # 指摘すべきケース
