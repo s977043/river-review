@@ -6,7 +6,10 @@
 //     --revision <40-hex> --ac AC-1 --ac AC-2 [--output qa-evidence.json]
 //   node scripts/qa-evidence-from-junit.mjs --map map.json --repository owner/name \
 //     --revision <40-hex> [--junit junit.xml] [--artifact-root repository|artifacts]
-//     [--artifact-path <path>] [--output qa-evidence.json]
+//     [--artifact-path <path>] [--started-at <RFC 3339 with offset>] [--output qa-evidence.json]
+//
+// --started-at is the run's start time for testcases whose testsuite has no timestamp (the
+// node:test reporter writes none). It is never defaulted; without it those give no attempts.
 //
 // Exit codes: 0 written, 1 the input could not be converted, 2 usage error.
 import {
@@ -25,6 +28,7 @@ import {
   JUNIT_LIMITS,
   buildQaEvidenceSkeleton,
   convertJunitToQaEvidence,
+  isRfc3339WithOffset,
 } from '../src/lib/qa-evidence-junit.mjs';
 import { isDirectRun } from './lib/is-direct-run.mjs';
 
@@ -37,6 +41,7 @@ const OPTIONS = {
   map: { type: 'string' },
   'artifact-root': { type: 'string' },
   'artifact-path': { type: 'string' },
+  'started-at': { type: 'string' },
   output: { type: 'string' },
   help: { type: 'boolean', default: false },
 };
@@ -46,6 +51,7 @@ const USAGE = [
   '  qa-evidence-from-junit --skeleton --repository <owner/name> --revision <sha> --ac <id>...',
   '  qa-evidence-from-junit --map <map.json> --repository <owner/name> --revision <sha>',
   '    [--junit <file>] [--artifact-root repository|artifacts] [--artifact-path <path>]',
+  '    [--started-at <RFC 3339 with offset>]  start time for suites without a timestamp',
   'Common: [--output <new file>] (default: stdout)',
 ].join('\n');
 
@@ -70,6 +76,7 @@ const CONFLICTS = [
   ['skeleton', 'junit'],
   ['skeleton', 'artifact-root'],
   ['skeleton', 'artifact-path'],
+  ['skeleton', 'started-at'],
 ];
 
 /**
@@ -107,6 +114,11 @@ export function main(argv, io = {}) {
       return 2;
     }
   }
+  const startedAt = values['started-at'];
+  if (startedAt !== undefined && !isRfc3339WithOffset(startedAt)) {
+    stderr(`--started-at must be RFC 3339 with a time-zone offset, got: ${startedAt}\n${USAGE}\n`);
+    return 2;
+  }
 
   let result;
   if (values.skeleton) {
@@ -135,6 +147,7 @@ export function main(argv, io = {}) {
         root: values['artifact-root'] ?? 'repository',
         path: values['artifact-path'] ?? junitPath,
       },
+      startedAt,
     });
   }
 

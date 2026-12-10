@@ -31,6 +31,7 @@ import {
   auditQaEvidence,
   qaEvidenceSkillInput,
 } from '../../lib/qa-evidence.mjs';
+import { formatQaAuditSummary } from '../../lib/qa-audit-summary.mjs';
 import { serializeQaArtifact } from '../../lib/qa-completion.mjs';
 import { QA_ONLY_FLOW_ID } from '../../lib/qa-flows.mjs';
 import { resolveCreateOnlyOutput } from './qa-output-path.mjs';
@@ -374,10 +375,26 @@ async function writeQaEvidenceAudit(parsed, evidence, targetPath, outputPath) {
   console.error(
     `QA evidence audit (${result.accepted ? 'accepted' : 'rejected'}) written: ${parsed.qaAuditOutput}`
   );
+  printQaAuditSummary(result);
   return {
     audit: result,
     file: { fd, path: outputPath, redact, sha256: stored.sha256 },
   };
+}
+
+/**
+ * Print the audit summary to stderr. The summary is informational only, so a failure to build it
+ * prints one warning instead of the summary and never reaches the exit code or the audit file.
+ */
+export function printQaAuditSummary(audit, format = formatQaAuditSummary) {
+  let lines;
+  try {
+    lines = format(audit);
+  } catch (error) {
+    console.error(`Warning: cannot summarize the QA evidence audit: ${error?.message ?? error}`);
+    return;
+  }
+  for (const line of lines) console.error(line);
 }
 
 function unlinkQuietly(file) {

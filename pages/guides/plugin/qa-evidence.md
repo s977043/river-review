@@ -56,6 +56,7 @@ node scripts/qa-evidence-from-junit.mjs --map ./map.json --junit junit.xml \
 - AC とテストの対応は `map.json` だけで決まる。対応表が挙げたテストのうち JUnit から欠けたものは `NOT_RUN`、skipped は `SKIP`、failure と error は `FAIL` になる
 - 期待値・`basis`・実行コマンド・`execution.runner`・`environment.os` は JUnit に無いので書かない。必要なら手で追記する
 - `--junit` のパスは、そのまま artifact のパスになる。リポジトリの外にあるファイルは `--artifact-root artifacts --artifact-path <相対パス>` で指定する
+- 試行（`attempts`）の開始時刻は `testsuite` の `timestamp` から取る。node:test の JUnit reporter は `timestamp` を書かないので、テストを実行する直前の時刻を `--started-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"` のようにタイムゾーン付きの RFC 3339 で渡す。渡さなければ試行は書かれず、gaps にその理由が残る
 
 ## 実行する
 
@@ -83,6 +84,18 @@ node "<plugin root>/scripts/plugin-river.mjs" run . \
 - `criteria[]`: AC ごとの `status` と `verified`（初版では常に `false`）、`reasonCodes`（unverified に数えた理由）
 - `globalReasonCodes`: 証拠全体に掛かる理由（`QA_AC_POPULATION_UNKNOWN` など）
 - `skillFindings`: `qaEvidence` を読む skill が証拠を読み終えたときだけ加わる所見である。`--dry-run` など LLM を呼ばない実行では欄自体が無い
+
+監査結果を書いた行の後に、stderr へ要約が出ます。検出した理由コードの上位 5 件（件数と AC の id）と、理由コードごとの次の行動です。全件は監査結果のファイルにあります。
+
+```text
+QA evidence audit findings (top 5 of 9 reason codes):
+  QA_TARGET_REVISION_UNOBSERVED [uncount]: 2 AC (AC-1, AC-2)
+  QA_VERIFICATION_FLAKY [uncount]: 1 AC (AC-1)
+  ...
+QA evidence audit next steps:
+  QA_TARGET_REVISION_UNOBSERVED: Commit or revert the tracked changes (revision.changedFiles in the audit) and re-run QA.
+  ...
+```
 
 ### 完了判定（stderr と `--qa-completion-output`）
 

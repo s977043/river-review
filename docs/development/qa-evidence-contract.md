@@ -566,6 +566,8 @@ qa-plan
 
 テストでは、本表の reasonCode の集合と、負例 fixture が実際に出した reasonCode の集合が一致することを、両方向で確かめる。表の行数も定数で固定する。
 
+`river run --qa-audit-output` は、監査結果を書いた行の後に、検出した reasonCode の要約（件数と AC の id。上位 5 件）と、reasonCode ごとの次の行動を 1 行ずつ stderr に出す。次の行動の文言は `src/lib/qa-audit-summary.mjs` の `QA_AUDIT_NEXT_STEPS` にまとめる。全体を拒否する reasonCode と、表に無い reasonCode には、本表を参照させる汎用の 1 行を出す。本表に reasonCode を足すときは、全体を拒否するもの以外は `QA_AUDIT_NEXT_STEPS` にも行を足す（`tests/qa-audit-summary.test.mjs` が両者を突き合わせる）。要約は stderr に出すだけで、監査結果・終了コード・stdout は変えない。要約を作れなかったときは、要約の代わりに警告を 1 行出す。現行の本番経路（`auditQaEvidence`）は母集団を渡さず、独立性を `unknown` にする。そのため、受理された証拠の要約には、host の側でしか解消できない `QA_AC_POPULATION_UNKNOWN` と `QA_INDEPENDENCE_UNKNOWN` が常に出る。
+
 | reasonCode                                | 扱い                  | 節       |
 | ----------------------------------------- | --------------------- | -------- |
 | `QA_TARGET_REPOSITORY_INVALID`            | 全体を拒否            | 3.1      |
@@ -633,6 +635,8 @@ qa-plan
   - suite の直下の `failure` / `error`（setup の失敗など）は、その suite 配下のすべての testcase を `FAIL` にする
   - 問題のある AC の記録を先に、各 AC が一致した testcase の一覧を後に、gaps へ残す
   - JUnit のファイルを artifact `junit` とし、そのバイト列の sha256 を書く
-  - 試行は `testsuite` の `timestamp` がタイムゾーン付きの RFC 3339 のときだけ書く。`assertions` は 0 / 0、`exitCode` は `null` とする（JUnit に無いため）
+  - 試行の `startedAt` には `testsuite` の `timestamp` を使う。タイムゾーン付きの RFC 3339 でない suite（node:test の reporter は `timestamp` を書かない）の testcase には、利用者が `--started-at`（API では `startedAt`）で渡した実行の開始時刻を使う。`timestamp` を持つ suite では `timestamp` が優先する。AC の試行は、一致した testcase の時刻のうち最も早いものとする
+  - `--started-at` は現在時刻などで補わない。渡さなければ、時刻を持たない testcase に一致した AC は試行を書かず、その理由と `--started-at` を gaps に残す。値は `timestamp` と同じ規則（タイムゾーン付きの RFC 3339 で、`Date.parse` が読める）で検査し、満たさなければ無視せずに失敗させる（CLI は使用法の誤りとして終了コード 2、API は `JUNIT_STARTED_AT_INVALID`）
+  - 試行の `assertions` は 0 / 0、`exitCode` は `null` とする（JUnit に無いため）
 - どちらも、利用者が申告する欄（`expected`、`basis`、`command`、`execution.runner`、`environment.os`、`sensitivity`）を書かない。そのため、§5 の条件 8 を満たす経路があっても verified にならない
 - XML の読み取りは JUnit の要素に限る。DOCTYPE と実体の宣言は展開せずに拒否する。入力は 16 MiB、要素の深さは 64、テストケースは 100,000 件までとする。suite と testcase の名前は 1,024 字、full name の合計は 16,777,216 字までとする。対応表の entry 数とテストケース数の積は 10,000,000 まで、CLI が読む対応表は 2 MiB までとする

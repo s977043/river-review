@@ -53,6 +53,10 @@ const SUITE_SEPARATOR = ' > ';
 const failure = (code, message) => ({ ok: false, errors: [{ code, message }] });
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
+/** An RFC 3339 date-time with a time-zone offset that `Date.parse` reads. */
+export const isRfc3339WithOffset = (value) =>
+  typeof value === 'string' && RFC3339_WITH_OFFSET.test(value) && !Number.isNaN(Date.parse(value));
+
 function decodeEntities(raw) {
   let out = '';
   let index = 0;
@@ -220,13 +224,7 @@ export function parseJunitXml(input) {
       if (suiteName && suiteName.length > JUNIT_LIMITS.nameLength) return nameTooLong();
       if (suiteName) frame.suites = [...frame.suites, suiteName];
       const timestamp = tag.attributes.get('timestamp');
-      if (
-        timestamp &&
-        RFC3339_WITH_OFFSET.test(timestamp) &&
-        !Number.isNaN(Date.parse(timestamp))
-      ) {
-        frame.startedAt = timestamp;
-      }
+      if (isRfc3339WithOffset(timestamp)) frame.startedAt = timestamp;
     } else if (tag.name === 'testcase') {
       if (testcases.length >= JUNIT_LIMITS.testcases) {
         return failure(
@@ -459,6 +457,9 @@ export function buildQaEvidenceSkeleton({ repository, subjectRevision, acIds }) 
  * @param {string} input.subjectRevision
  * @param {{ root: 'repository' | 'artifacts', path: string }} input.artifact - where the audit
  *   reads the report from (§3.5)
+ * @param {string} [input.startedAt] - the run's start time, RFC 3339 with an offset, used only
+ *   for testcases whose testsuite has no usable `timestamp` (node:test writes none). Never
+ *   defaulted: without it such testcases give no attempt.
  */
 export function convertJunitToQaEvidence({
   junit,
@@ -466,7 +467,14 @@ export function convertJunitToQaEvidence({
   repository,
   subjectRevision,
   artifact,
+  startedAt,
 }) {
+  if (startedAt !== undefined && !isRfc3339WithOffset(startedAt)) {
+    return failure(
+      'JUNIT_STARTED_AT_INVALID',
+      'startedAt must be an RFC 3339 date-time with a time-zone offset, such as 2026-12-01T10:00:00Z'
+    );
+  }
   const parsed = parseJunitXml(junit);
   if (!parsed.ok) return parsed;
   const normalized = normalizeMapping(mapping);
@@ -533,10 +541,16 @@ export function convertJunitToQaEvidence({
     const result = { acId, status };
     if (status === 'PASS' || status === 'FAIL') {
       const times = [...matched]
-        .map((testcase) => testcase.startedAt)
+        .map((testcase) => testcase.startedAt ?? startedAt ?? null)
         .filter((time) => time !== null)
         .sort((a, b) => Date.parse(a) - Date.parse(b));
-      if (times.length === matched.size) {
+      if (times.length < matched.size) {
+        gaps.push(
+          `${acId}: attempts are left out because ${matched.size - times.length} of ` +
+            `${matched.size} matched testcases have no testsuite timestamp with a time-zone ` +
+            'offset. Give the run start time with --started-at to record them.'
+        );
+      } else {
         result.attempts = [
           {
             startedAt: times[0],
