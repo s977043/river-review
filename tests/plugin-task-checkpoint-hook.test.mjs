@@ -20,8 +20,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..');
 const SCRIPT = path.join(REPO_ROOT, 'scripts', 'plugin-task-checkpoint-hook.sh');
 
-async function runHook({ cwd, env, stdin = '' }) {
-  const child = execFile('bash', [SCRIPT], { cwd, env }, () => {});
+async function runHook({ cwd, env, stdin = '', script = SCRIPT }) {
+  const child = execFile('bash', [script], { cwd, env }, () => {});
   let stdout = '';
   let stderr = '';
   child.stdout.on('data', (d) => (stdout += d));
@@ -65,6 +65,45 @@ describe('plugin-task-checkpoint-hook.sh (#2054 PR-5)', () => {
     assert.equal(artifact.flow?.id, 'task-completion-review');
     // The artifact stays out of the consumer's working tree.
     assert.ok(!fs.existsSync(path.join(dir, '.river')), 'hook wrote into the project tree');
+  });
+
+  test('installed plugin (plugin-dist, no node_modules): emits a Review Artifact through the bundled CLI (#2984)', async (t) => {
+    const { dir, cleanup } = await createTempGitRepo({
+      prefix: 'river-hook-dist-',
+      initialFiles: { 'src/app.js': 'export const value = 1;\n' },
+      changedFiles: { 'src/app.js': 'export const value = 2;\n' },
+    });
+    t.after(cleanup);
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'river-hook-tmp-'));
+    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    const install = fs.mkdtempSync(path.join(os.tmpdir(), 'river-hook-install-'));
+    t.after(() => fs.rmSync(install, { recursive: true, force: true }));
+    const pluginRoot = path.join(install, 'river-review');
+    fs.cpSync(path.join(REPO_ROOT, 'plugin-dist', 'river-review'), pluginRoot, { recursive: true });
+    assert.ok(!fs.existsSync(path.join(pluginRoot, 'node_modules')));
+    const env = {
+      ...process.env,
+      CLAUDE_PROJECT_DIR: dir,
+      CLAUDE_PLUGIN_ROOT: pluginRoot,
+      TMPDIR: tmp,
+    };
+    delete env.RIVER_REPO_ROOT;
+
+    const result = await runHook({
+      cwd: dir,
+      env,
+      stdin: '{}',
+      script: path.join(pluginRoot, 'scripts', 'plugin-task-checkpoint-hook.sh'),
+    });
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /pinned to entry review-task: /);
+    const files = artifactsIn(tmp);
+    assert.equal(files.length, 1, `expected one artifact, got ${files}`);
+    const artifact = JSON.parse(
+      fs.readFileSync(path.join(tmp, 'river-review-task-checkpoint', files[0]), 'utf8')
+    );
+    assert.equal(artifact.flow?.entry, 'review-task');
+    assert.equal(artifact.flow?.id, 'task-completion-review');
   });
 
   test('RIVER_TASK_CHECKPOINT_HOOK=0 opts out: exits 0, no output, writes nothing', async (t) => {
