@@ -3,7 +3,8 @@
 // Both produce evidence for docs/development/qa-evidence-contract.md (§N below points there) and
 // leave every field the consumer must self-report unfilled, so no output is counted as verified:
 // `expected`, `basis`, `command`, `exitCode`, `execution.runner` and `environment.os` are left out
-// or null. Each output is checked with `checkQaEvidence` before it is returned.
+// or null. The conversion writes `command` and `exitCode` only when the caller gives them.
+// Each output is checked with `checkQaEvidence` before it is returned.
 //
 // The JUnit reader handles only the elements a JUnit report needs (testsuites / testsuite /
 // testcase / failure / error / skipped). It refuses DOCTYPE and entity declarations instead of
@@ -34,6 +35,10 @@ export const JUNIT_LIMITS = Object.freeze({
   acceptanceCriteria: 200,
   gapItems: 100,
   gapItemLength: 2_048,
+  // §2.1: the attempt `command` length and the `exitCode` range.
+  commandLength: 8_192,
+  exitCodeMin: -2_147_483_648,
+  exitCodeMax: 4_294_967_295,
 });
 
 export const JUNIT_ARTIFACT_ID = 'junit';
@@ -48,6 +53,8 @@ const NAME_START = /[A-Za-z_:]/;
 const NAME_CHAR = /[-A-Za-z0-9._:]/;
 const NAMED_ENTITIES = Object.freeze({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" });
 const EXIT_CODE_SOURCE = 'JUnit XML does not record the exit code';
+const GIVEN_EXIT_CODE_SOURCE =
+  'Given by the caller as the exit code of the whole test run, not of this AC';
 const SUITE_SEPARATOR = ' > ';
 
 const failure = (code, message) => ({ ok: false, errors: [{ code, message }] });
@@ -56,6 +63,16 @@ const isObject = (value) => value !== null && typeof value === 'object' && !Arra
 /** An RFC 3339 date-time with a time-zone offset that `Date.parse` reads. */
 export const isRfc3339WithOffset = (value) =>
   typeof value === 'string' && RFC3339_WITH_OFFSET.test(value) && !Number.isNaN(Date.parse(value));
+
+/** An attempt `command`: not blank and at most `commandLength` code points, as the schema counts. */
+export const isValidCommand = (value) =>
+  typeof value === 'string' &&
+  value.trim() !== '' &&
+  [...value].length <= JUNIT_LIMITS.commandLength;
+
+/** An attempt `exitCode`: an integer in the §2.1 range. */
+export const isValidExitCode = (value) =>
+  Number.isInteger(value) && value >= JUNIT_LIMITS.exitCodeMin && value <= JUNIT_LIMITS.exitCodeMax;
 
 function decodeEntities(raw) {
   let out = '';
@@ -460,6 +477,11 @@ export function buildQaEvidenceSkeleton({ repository, subjectRevision, acIds }) 
  * @param {string} [input.startedAt] - the run's start time, RFC 3339 with an offset, used only
  *   for testcases whose testsuite has no usable `timestamp` (node:test writes none). Never
  *   defaulted: without it such testcases give no attempt.
+ * @param {string} [input.command] - the command that ran the tests, written to every attempt
+ * @param {number} [input.exitCode] - the exit code of that whole run, written to every attempt
+ *   as is. It is one value for the run, not per AC, so a run with a failing test gives a
+ *   non-zero code that the audit reports as a mismatch on the passing ACs (§3.4). Neither is
+ *   defaulted: without them `command` is left out and `exitCode` is null.
  */
 export function convertJunitToQaEvidence({
   junit,
@@ -468,11 +490,25 @@ export function convertJunitToQaEvidence({
   subjectRevision,
   artifact,
   startedAt,
+  command,
+  exitCode,
 }) {
   if (startedAt !== undefined && !isRfc3339WithOffset(startedAt)) {
     return failure(
       'JUNIT_STARTED_AT_INVALID',
       'startedAt must be an RFC 3339 date-time with a time-zone offset, such as 2026-12-01T10:00:00Z'
+    );
+  }
+  if (command !== undefined && !isValidCommand(command)) {
+    return failure(
+      'JUNIT_COMMAND_INVALID',
+      `command must be a non-blank string of at most ${JUNIT_LIMITS.commandLength} characters`
+    );
+  }
+  if (exitCode !== undefined && !isValidExitCode(exitCode)) {
+    return failure(
+      'JUNIT_EXIT_CODE_INVALID',
+      `exitCode must be an integer from ${JUNIT_LIMITS.exitCodeMin} to ${JUNIT_LIMITS.exitCodeMax}`
     );
   }
   const parsed = parseJunitXml(junit);
@@ -557,8 +593,9 @@ export function convertJunitToQaEvidence({
             status,
             logRef: JUNIT_ARTIFACT_ID,
             assertions: { total: 0, passed: 0 },
-            exitCode: null,
-            exitCodeSource: EXIT_CODE_SOURCE,
+            ...(command === undefined ? {} : { command }),
+            exitCode: exitCode ?? null,
+            exitCodeSource: exitCode === undefined ? EXIT_CODE_SOURCE : GIVEN_EXIT_CODE_SOURCE,
           },
         ];
       }
@@ -567,9 +604,17 @@ export function convertJunitToQaEvidence({
   });
 
   const unused = parsed.testcases.length - used.size;
+  const unfilled = [
+    'Expected values',
+    'basis',
+    'assertions',
+    ...(command === undefined ? ['command'] : []),
+    ...(exitCode === undefined ? ['exit code'] : []),
+    'execution.runner',
+  ];
   gaps.unshift(
-    'Converted from JUnit XML. Expected values, basis, assertions, command, exit code, ' +
-      'execution.runner and environment.os are not in JUnit and are left unfilled.'
+    `Converted from JUnit XML. ${unfilled.join(', ')} and environment.os are not in JUnit ` +
+      'and are left unfilled.'
   );
   if (unused > 0) gaps.push(`${unused} testcases in the JUnit report are not mapped to any AC`);
   // Problems come first so that clipping to the gap limit drops the matched lists before them.
