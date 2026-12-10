@@ -47,9 +47,16 @@ The core model of River Review has three layers.
 
 Those three layers form the following judgment loop.
 
-```text
-review judgment -> turn into a Skill -> apply to an Artifact -> Finding / Evidence / Verdict
-  -> a human or the caller decides -> remember and evaluate the outcome -> improve the Skill
+```mermaid
+flowchart LR
+  J["Review judgment"] --> S["Turn into<br/>a Skill"]
+  S --> A["Apply to<br/>an Artifact"]
+  A --> F["Finding / Evidence<br/>/ Verdict"]
+  F --> D["Human or<br/>caller decides"]
+  D --> M["Remember and<br/>evaluate outcome"]
+  M -->|improve the Skill| S
+  classDef focal stroke-width:3px
+  class D focal
 ```
 
 The loop starts from a review judgment the team actually made. That judgment is written out as a Skill, applied to an Artifact, and yields Finding, Evidence, and Verdict as decision material. The final decision belongs to a human or to the caller, and the outcome is remembered, evaluated, and fed back into improving the Skill.
@@ -85,7 +92,7 @@ Those nine types are the **conceptual** review targets. The implemented input co
 
 ## More decision material, no transfer of responsibility
 
-River Review is a mechanism for adding decision material, not for delegating responsibility. Roles divide as follows.
+River Review is a mechanism for adding decision material, not for delegating responsibility. Roles divide as shown in the table below. PlanGate in the table is a planning gate, separate from River Review, that decides whether work may proceed to implementation based on plan artifacts (PBI, plan, TODO, test cases).
 
 | Actor                   | Responsibility                                                                                                     |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------ |
