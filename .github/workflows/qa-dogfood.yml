@@ -40,9 +40,16 @@ jobs:
       - name: Run QA tests with the JUnit reporter
         run: |
           echo "QA_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
-          node --test --test-reporter=junit \
-            --test-reporter-destination="$QA_DIR/artifacts/junit.xml" \
-            tests/qa-*.test.mjs
+          cmd=(node --test --test-reporter=junit
+            "--test-reporter-destination=$QA_DIR/artifacts/junit.xml"
+            tests/qa-*.test.mjs)
+          echo "QA_COMMAND=${cmd[*]}" >> "$GITHUB_ENV"
+          set +e
+          "${cmd[@]}"
+          code=$?
+          set -e
+          echo "QA_EXIT_CODE=$code" >> "$GITHUB_ENV"
+          exit "$code"
 
       - name: Convert JUnit XML to QA evidence
         env:
@@ -55,6 +62,8 @@ jobs:
             --repository "$REPOSITORY" \
             --revision "$(git rev-parse HEAD)" \
             --started-at "$QA_STARTED_AT" \
+            --command "$QA_COMMAND" \
+            --exit-code "$QA_EXIT_CODE" \
             --output "$QA_DIR/out/qa-evidence.json"
 
       - name: Audit the QA evidence (QA Only, no LLM)
