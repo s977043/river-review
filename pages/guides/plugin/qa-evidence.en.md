@@ -12,7 +12,7 @@ This page shows how to record the result of QA you ran yourself as JSON evidence
 
 ## Update the plugin
 
-You need a version that ships the launcher `scripts/plugin-river.mjs`. If you have an older one, update it as described in [Update, disable, and uninstall](./update-and-uninstall.en.md).
+You need a version that ships the launcher `scripts/plugin-river.mjs`. The converter `bundles/qa-evidence-from-junit/index.mjs` and `/river-review:qa` need a version that ships them. If you have an older one, update it as described in [Update, disable, and uninstall](./update-and-uninstall.en.md).
 
 ## Minimal evidence JSON
 
@@ -38,6 +38,38 @@ Fields fall into two kinds.
 | Counted as unverified when missing | `acceptanceCriteria[].expected` (`value` / `source`), `verification[].basis`, `verification[].attempts`, `execution.runner`, `environment.os`, `artifacts.refs[].sha256`, and others | Accepted, but the AC counts as unverified with a reason code (such as `QA_EXECUTION_RUNNER_MISSING`) |
 
 `docs/development/qa-evidence-contract.md` is the source of truth for every field.
+
+### Build it from a skeleton or JUnit XML
+
+The plugin ships the converter as a single file that needs no node_modules, at `bundles/qa-evidence-from-junit/index.mjs`. In a clone of the River Review repository, `scripts/qa-evidence-from-junit.mjs` takes the same arguments.
+
+```bash
+# Skeleton: every AC is NOT_RUN
+node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --skeleton --repository owner/name \
+  --revision "$(git rev-parse HEAD)" --ac AC-1 --ac AC-2 --output ./qa-evidence.json
+
+# From JUnit XML: map.json is {"AC-1": ["suite > test name"], "AC-2": [{"glob": "login > *"}]}
+node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json --junit junit.xml \
+  --repository owner/name --revision "$(git rev-parse HEAD)" --output ./qa-evidence.json
+```
+
+- Only `map.json` links ACs to tests. A mapped test missing from the JUnit report is `NOT_RUN`, skipped is `SKIP`, and failure or error is `FAIL`.
+- The node:test JUnit reporter writes no `timestamp`. Pass the time just before the test run as `--started-at`, in RFC 3339 with a time-zone offset. Without it no attempts are written, and gaps records why.
+
+## Run it all with `/river-review:qa` (Claude Code)
+
+In Claude Code one command builds the evidence, runs the audit and the completion assessment, and summarizes them. Run your tests first and keep the JUnit XML; the command does not run tests.
+
+```text
+/river-review:qa --junit junit.xml --map map.json --tasks tasks.md --started-at 2026-12-11T01:02:03Z
+```
+
+- `--entry review-qa-only` skips the code review. The default is `review-qa`.
+- Without `--started-at`, no attempts are written. The command never fills in a time.
+- Without `--repository owner/name`, it is taken from `git remote get-url origin`; if that fails, the command asks.
+- Output goes to `.river/qa/<UTC time>/` as `qa-evidence.json`, `qa-audit.json`, and `qa-completion.json`.
+
+Codex does not receive slash commands. In Codex, ask the agent to follow the steps below.
 
 ## Run it
 

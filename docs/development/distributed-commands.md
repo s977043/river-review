@@ -11,6 +11,7 @@ River Review プラグインとして配布されるスラッシュコマンド�
 | `/challenge`    | `challenge.md`    | Adversarial review (pre-mortem, war game)                                              |
 | `/review-team`  | `review-team.md`  | Parallel multi-role review with consensusLevel and Tech Lead report                    |
 | `/setup-team`   | `setup-team.md`   | Set up River Review in a project (`.river/rules.md`, plugin install, integration mode) |
+| `/qa`           | `qa.md`           | Experimental: JUnit XML → QA evidence → audit → completion assessment                  |
 
 > **整合性**: 配布対象コマンドの追加・変更時は `.claude-plugin/plugin.json` の `commands` と CLAUDE.md `Custom Commands` 表も更新すること。この表と `commands/*.md` の一致は `npm run check:doc-enum`（`meta:validate` 経由で CI 必須チェック）が機械検証する。
 

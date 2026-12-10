@@ -12,7 +12,7 @@
 
 ## プラグインを更新する
 
-QA を実行できるのは、ランチャー `scripts/plugin-river.mjs` を同梱した版からです。古い版を入れている場合は、[更新・無効化・アンインストール](./update-and-uninstall.md) の手順で更新してください。
+QA を実行できるのは、ランチャー `scripts/plugin-river.mjs` を同梱した版からです。変換スクリプト `bundles/qa-evidence-from-junit/index.mjs` と `/river-review:qa` は、それらを同梱した版から使えます。古い版を入れている場合は、[更新・無効化・アンインストール](./update-and-uninstall.md) の手順で更新してください。
 
 ## 証拠 JSON の最小例
 
@@ -41,15 +41,15 @@ QA を実行できるのは、ランチャー `scripts/plugin-river.mjs` を同�
 
 ### 雛形と JUnit XML から作る
 
-River Review のリポジトリを clone していれば、`scripts/qa-evidence-from-junit.mjs` で証拠を作れます（プラグインには同梱していません）。
+証拠は変換スクリプトで作れます。プラグインには、node_modules なしで動くよう 1 ファイルにまとめた版を `bundles/qa-evidence-from-junit/index.mjs` として同梱しています。River Review のリポジトリを clone していれば、`scripts/qa-evidence-from-junit.mjs` も同じ引数で使えます。
 
 ```bash
 # 雛形: 各 AC を NOT_RUN にした証拠
-node scripts/qa-evidence-from-junit.mjs --skeleton --repository owner/name \
+node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --skeleton --repository owner/name \
   --revision "$(git rev-parse HEAD)" --ac AC-1 --ac AC-2 --output ./qa-evidence.json
 
 # JUnit XML から: map.json は {"AC-1": ["suite > test name"], "AC-2": [{"glob": "login > *"}]}
-node scripts/qa-evidence-from-junit.mjs --map ./map.json --junit junit.xml \
+node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json --junit junit.xml \
   --repository owner/name --revision "$(git rev-parse HEAD)" --output ./qa-evidence.json
 ```
 
@@ -57,6 +57,22 @@ node scripts/qa-evidence-from-junit.mjs --map ./map.json --junit junit.xml \
 - 期待値・`basis`・実行コマンド・`execution.runner`・`environment.os` は JUnit に無いので書かない。必要なら手で追記する
 - `--junit` のパスは、そのまま artifact のパスになる。リポジトリの外にあるファイルは `--artifact-root artifacts --artifact-path <相対パス>` で指定する
 - 試行（`attempts`）の開始時刻は `testsuite` の `timestamp` から取る。node:test の JUnit reporter は `timestamp` を書かないので、テストを実行する直前の時刻を `--started-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"` のようにタイムゾーン付きの RFC 3339 で渡す。渡さなければ試行は書かれず、gaps にその理由が残る
+
+## `/river-review:qa` でまとめて実行する（Claude Code）
+
+Claude Code では、証拠の作成から監査・完了判定・要約までを 1 つのコマンドで実行できます。テストは先に自分で実行し、JUnit XML を用意しておきます（コマンドはテストを実行しません）。
+
+```text
+/river-review:qa --junit junit.xml --map map.json --tasks tasks.md --started-at 2026-12-11T01:02:03Z
+```
+
+- `--entry review-qa-only` を付けるとコードレビューを行わない。既定は `review-qa`
+- `--started-at` を省くと、試行（`attempts`）は書かれない。コマンドが時刻を補うことはない
+- `--repository owner/name` を省くと、`git remote get-url origin` から求める。求められなければ尋ねる
+- 出力は `.river/qa/<UTC の時刻>/` に `qa-evidence.json`・`qa-audit.json`・`qa-completion.json` として書く
+- 結果は AC ごとの状態・完了判定・次の行動として日本語で要約される
+
+Codex にはスラッシュコマンドが配布されません。Codex では次の手順をエージェントに依頼してください。
 
 ## 実行する
 

@@ -27,7 +27,8 @@
     "./commands/challenge.md",
     "./commands/skill.md",
     "./commands/check.md",
-    "./commands/pr.md"
+    "./commands/pr.md",
+    "./commands/qa.md"
   ],
   "agents": "./agents/river-review.md",
   "skills": "./skills/agent-skills/",

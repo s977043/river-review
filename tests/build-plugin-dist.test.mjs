@@ -16,6 +16,13 @@ test('the plugin dist ships no package.json and keeps the manifest', async () =>
   assert.ok(!PLUGIN_INPUTS.includes('package.json'));
 });
 
+test('the plugin dist ships /qa and the bundled JUnit converter it runs', async () => {
+  const expected = await buildExpected();
+  assert.ok(expected.has('commands/qa.md'));
+  assert.ok(expected.has('bundles/qa-evidence-from-junit/index.mjs'));
+  assert.ok(expected.has('scripts/plugin-river.mjs'));
+});
+
 test('diffDist reports missing, differing, mode-changed and unexpected files', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-plugin-dist-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

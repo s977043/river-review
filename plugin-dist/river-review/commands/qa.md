@@ -1,0 +1,85 @@
+---
+description: 'Experimental QA flow: turn JUnit XML into QA evidence, audit it, and report the completion assessment'
+argument-hint: '--junit <file> --map <map.json> --tasks <file> [--entry review-qa|review-qa-only] [--started-at <RFC 3339>] [--repository <owner/name>]'
+allowed-tools: Read, Bash(echo:*), Bash(test -f:*), Bash(git rev-parse:*), Bash(git remote get-url:*), Bash(git status:*), Bash(date:*), Bash(mkdir -p:*), Bash(node:*)
+---
+
+自分で実行したテストの JUnit XML を QA の証拠（`schemas/qa-evidence.schema.json`）に変換し、River Review に監査と完了判定をさせて、結果を日本語で要約する。Experimental の機能である（ADR-017）。手順と出力の詳細は River Review の公開ドキュメント「プラグインから QA の証拠を監査する」にある。
+
+- このコマンドはテストを実行しない。テストは利用者が先に実行し、JUnit XML を用意しておく
+- 外部へは何も送らない（ネットワークを使うのは `--entry review-qa` のコードレビューが LLM を呼ぶ設定のときだけで、それは `river run` の通常の挙動である）
+
+## 引数
+
+引数: `$ARGUMENTS`
+
+| 引数                        | 必須 | 意味                                                                                                            |
+| --------------------------- | ---- | --------------------------------------------------------------------------------------------------------------- |
+| `--junit <file>`            | 必須 | 利用者が実行したテストの JUnit XML                                                                              |
+| `--map <map.json>`          | 必須 | AC とテストの対応表。例: `{"AC-1": ["suite > test name"], "AC-2": [{"glob": "login > *"}]}`                     |
+| `--tasks <file>`            | 必須 | GFM のタスク行（`- [ ]` / `- [x]`）で書いた tasks ファイル。無いと QA Flow は完了判定を出さずに止まる           |
+| `--entry <name>`            | 任意 | `review-qa`（既定。変更のコードレビューも行う）か `review-qa-only`（コードレビューを行わない）                  |
+| `--started-at <RFC 3339>`   | 任意 | テストを実行した直前の時刻（タイムゾーン付き。例: `2026-12-11T01:02:03Z`）。JUnit に `timestamp` が無いとき使う |
+| `--repository <owner/name>` | 任意 | 証拠に書くリポジトリ名。省略時は `git remote get-url origin` から求める                                         |
+
+必須の引数が欠けている、`--entry` が上の 2 つ以外、または指定したファイルが無い（`test -f` で確かめる）ときは、何を渡せばよいかを出力して止まる。
+
+## 1. plugin root を求める
+
+以下の `<plugin root>` は、利用者のプロジェクトではなく River Review プラグインのルートを指す。
+
+1. `${CLAUDE_PLUGIN_ROOT}/scripts/plugin-river.mjs` と `${CLAUDE_PLUGIN_ROOT}/bundles/qa-evidence-from-junit/index.mjs` の両方が `test -f` で実在すれば、`${CLAUDE_PLUGIN_ROOT}` を `<plugin root>` とする。プラグインとして読み込まれていれば、この `${CLAUDE_PLUGIN_ROOT}` はコマンド展開時に絶対パスへ置換されている。
+2. パスに `${CLAUDE_PLUGIN_ROOT}` が文字列のまま残っている、または手順 1 で見つからないときは、Bash で `echo "$CLAUDE_PLUGIN_ROOT"` を実行し、出力された絶対パスで手順 1 と同じ 2 ファイルを確かめる。
+3. echo の出力が空、または echo が拒否・失敗したとき: river-review リポジトリ内で `./plugin-dist/river-review/` に同じ 2 ファイルがあれば、その絶対パスを `<plugin root>` とする。
+4. それでも見つからなければ推測で進めない。試したパスと理由を報告し、QA を実行できるのはランチャーと変換スクリプトを同梱した版からなので、プラグインを更新するよう伝えて止まる。
+
+## 2. 対象を確かめる
+
+利用者のリポジトリ（cwd）で次を実行する。
+
+1. `git rev-parse HEAD` で 40 桁の revision を得る。失敗したら git リポジトリの中で実行するよう伝えて止まる。
+2. `--repository` が無ければ `git remote get-url origin` を実行し、`git@host:owner/name.git` や `https://host/owner/name(.git)` から `owner/name` を取り出す。取り出せなければ、利用者に `owner/name` を尋ねて止まる（推測で埋めない）。
+3. `git status --porcelain --untracked-files=no` の出力が空でなければ、追跡中のファイルに未コミットの変更があり、監査が `QA_TARGET_REVISION_UNOBSERVED` を付けることを先に伝える（止まらずに続ける）。
+4. `--started-at` が無ければ、「試行（`attempts`）の開始時刻が無いので書かれず、gaps に理由が残る。次は `--started-at` にテストを実行した直前の時刻を渡すとよい」と伝える。時刻を推測で補ったり、今の時刻を代わりに渡したりしない。
+
+## 3. 出力先を作る
+
+`date -u +%Y%m%dT%H%M%SZ` の出力を `<timestamp>` として、`mkdir -p .river/qa/<timestamp>` を実行する。以下の出力はすべてこの中に書く。どのファイルもまだ存在しないパスであること（変換スクリプトと `river run` は既存のファイルを上書きしない）。
+
+## 4. 証拠を作る
+
+```bash
+node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map <map.json> --junit <junit> \
+  --repository <owner/name> --revision <HEAD の 40 桁> \
+  [--started-at <RFC 3339>] --output .river/qa/<timestamp>/qa-evidence.json
+```
+
+- `--junit` は、リポジトリ内のファイルならリポジトリのルートからの相対パスで渡す。そのまま証拠の artifact のパスになる。リポジトリの外にあるときは `--artifact-root artifacts --artifact-path <ファイル名>` も付ける
+- 終了コードが 0 以外なら、stderr をそのまま示して止まる（1 は入力を変換できない、2 は引数の誤り）
+
+## 5. 監査と完了判定を実行する
+
+```bash
+node "<plugin root>/scripts/plugin-river.mjs" run . \
+  --qa-evidence .river/qa/<timestamp>/qa-evidence.json \
+  --qa-audit-output .river/qa/<timestamp>/qa-audit.json \
+  --entry <entry> \
+  --artifact tasks=<tasks> \
+  --qa-completion-output .river/qa/<timestamp>/qa-completion.json
+```
+
+- `--entry review-qa-only` のときに `--output json` を付けない（受け付けない）
+- 終了コードが 0 以外なら、stderr を示して止まる。0 でも、stderr の `QA evidence audit` と `QA completion` で始まる行は次の要約に使う
+
+## 6. 結果を要約する
+
+`qa-audit.json` と `qa-completion.json` を Read し、次の順に日本語で要約する。ファイルに無い値を補わない。
+
+1. **監査**: `accepted`。`false` なら `rejectReasons` と `violations` を挙げる
+2. **AC ごと**: 表（AC / `status` / `verified` / `reasonCodes` の上位 3 件）。`globalReasonCodes` があれば表の下に挙げる
+3. **完了判定**: `state` と理由コード、`unsupportedClaims` の件数。stderr の `QA completion` 行も添える
+4. **次の行動**: stderr の `QA evidence audit next steps:` の各行を、理由コードごとに 1 行ずつ日本語にする
+5. **注記**: 初版では、どの AC も `verified: true` にならないのは設計どおりである（AC の母集団を渡す経路が無く、QA の実行者と監査の独立性が常に `unknown` のため）。完了判定が `COMPLETE` / `INCOMPLETE` ではなく `UNVERIFIED` などになるのも同じ理由である
+6. **出力の場所**: `.river/qa/<timestamp>/` の 3 ファイル
+
+最後に 1 行だけ、「試してうまくいかなかった点や分かりにくかった点があれば、短く教えてください」と尋ねる。答えはどこにも送らない。
