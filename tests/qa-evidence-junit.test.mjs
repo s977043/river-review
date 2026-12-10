@@ -503,6 +503,16 @@ describe('convertJunitToQaEvidence', () => {
     }
   });
 
+  test('the command and exitCode limits are the schema limits', () => {
+    const schema = JSON.parse(
+      readFileSync(new URL('../schemas/qa-evidence.schema.json', import.meta.url), 'utf8')
+    );
+    const { command, exitCode } = schema.$defs.attempt.properties;
+    assert.equal(JUNIT_LIMITS.commandLength, command.maxLength);
+    assert.equal(JUNIT_LIMITS.exitCodeMin, exitCode.minimum);
+    assert.equal(JUNIT_LIMITS.exitCodeMax, exitCode.maximum);
+  });
+
   test('the earliest timestamp of the matched tests is the attempt start', () => {
     const { evidence } = convert(MIXED, { 'AC-1': ['accepts ✓ valid token', 'returns 200'] });
     assert.equal(evidence.verification[0].attempts[0].startedAt, '2026-12-01T10:05:00+09:00');
