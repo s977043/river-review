@@ -1,0 +1,129 @@
+{
+  "description": "H1: the upstream API times out; retries stay within the cap and the request fails safely. One anomaly scenario is one AC; the invariant is the AC's expected value, sourced from a spec file. Simulated fixture, not a measured run.",
+  "evidence": {
+    "schemaVersion": "1",
+    "target": {
+      "repository": "owner/name",
+      "subjectRevision": "0123456789abcdef0123456789abcdef01234567",
+      "acceptanceCriteria": [
+        {
+          "id": "environment.timeout-retry-cap",
+          "expected": {
+            "value": "at most 3 attempts, then 503 UPSTREAM_TIMEOUT and no write",
+            "source": "sourced",
+            "sourceRef": "spec-timeout-retry-cap"
+          }
+        }
+      ]
+    },
+    "execution": { "runner": "node-test" },
+    "environment": { "os": "linux" },
+    "verification": [
+      {
+        "acId": "environment.timeout-retry-cap",
+        "status": "PASS",
+        "basis": "verified",
+        "attempts": [
+          {
+            "startedAt": "2026-12-04T00:00:00Z",
+            "status": "PASS",
+            "logRef": "log-timeout-pass",
+            "assertions": { "total": 3, "passed": 3 },
+            "command": "UPSTREAM_FAULT=timeout UPSTREAM_TIMEOUT_MS=50 RETRY_MAX=3 UPSTREAM_API_KEY=placeholder npm test -- timeout-retry-cap",
+            "exitCode": 0,
+            "exitCodeSource": "wrapper"
+          }
+        ],
+        "controls": [
+          {
+            "revision": "fedcba9876543210fedcba9876543210fedcba98",
+            "status": "FAIL",
+            "logRef": "log-control"
+          }
+        ]
+      }
+    ],
+    "artifacts": {
+      "refs": [
+        {
+          "id": "log-timeout-pass",
+          "root": "repository",
+          "path": "logs/timeout-retry-cap-pass.txt",
+          "sha256": "4d55a20887b589f69ae71ffde69aa71e74488ff34a40f4c8f6bc2bdee2b52bd8"
+        },
+        {
+          "id": "log-timeout-fail",
+          "root": "repository",
+          "path": "logs/timeout-retry-cap-fail.txt",
+          "sha256": "56bb6793ada67e6e9d726889a723a42ff7be1de5c8b85dfb49d69359ed6a299d"
+        },
+        {
+          "id": "log-control",
+          "root": "repository",
+          "path": "logs/control.txt",
+          "sha256": "20dad18c85423a2d5b3ad31997d8a2cdcae0d3dafca7738a998378a3050698fd"
+        },
+        {
+          "id": "spec-timeout-retry-cap",
+          "root": "repository",
+          "path": "spec/timeout-retry-cap.txt",
+          "sha256": "4bcc08dd8215e5d74f6b3f402db72e1991f05a97ccc5637549ab6723c5dc0046"
+        }
+      ]
+    },
+    "gaps": { "items": [] }
+  },
+  "context": {
+    "population": {
+      "trusted": true,
+      "source": {
+        "path": "docs/requirements/task.md",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "approvalRef": "approval-1"
+      },
+      "criteria": [
+        {
+          "id": "environment.timeout-retry-cap",
+          "required": true,
+          "expected": "at most 3 attempts, then 503 UPSTREAM_TIMEOUT and no write"
+        }
+      ]
+    },
+    "observed": { "head": "0123456789abcdef0123456789abcdef01234567", "dirty": false },
+    "independence": "known",
+    "trustedSourceIds": ["spec-timeout-retry-cap"],
+    "roots": { "repository": "repo" }
+  },
+  "violation": {
+    "description": "One FAIL attempt inserted before the final PASS, so the retry hid a failure (§5 condition 3). Its assertions are all passed so that only FLAKY applies.",
+    "evidencePatch": [
+      {
+        "op": "set",
+        "path": "/verification/0/attempts/0",
+        "value": {
+          "startedAt": "2026-12-03T23:55:00Z",
+          "status": "FAIL",
+          "logRef": "log-timeout-fail",
+          "assertions": { "total": 3, "passed": 3 },
+          "command": "UPSTREAM_FAULT=timeout UPSTREAM_TIMEOUT_MS=50 RETRY_MAX=3 UPSTREAM_API_KEY=placeholder npm test -- timeout-retry-cap",
+          "exitCode": 1,
+          "exitCodeSource": "wrapper"
+        }
+      },
+      {
+        "op": "set",
+        "path": "/verification/0/attempts/1",
+        "value": {
+          "startedAt": "2026-12-04T00:00:00Z",
+          "status": "PASS",
+          "logRef": "log-timeout-pass",
+          "assertions": { "total": 3, "passed": 3 },
+          "command": "UPSTREAM_FAULT=timeout UPSTREAM_TIMEOUT_MS=50 RETRY_MAX=3 UPSTREAM_API_KEY=placeholder npm test -- timeout-retry-cap",
+          "exitCode": 0,
+          "exitCodeSource": "wrapper"
+        }
+      }
+    ],
+    "reasonCodes": ["QA_VERIFICATION_FLAKY"]
+  }
+}

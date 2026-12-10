@@ -1,0 +1,3 @@
+state.duplicate-submit
+When the same request is submitted twice with one idempotency key,
+the side effect happens once and both responses carry the same order id.
