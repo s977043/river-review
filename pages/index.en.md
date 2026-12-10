@@ -73,6 +73,7 @@ Start with existing Skills and measurement. Codify new team-specific judgment on
 ## Understand the concept
 
 - [Concept: turning review into an organizational judgment asset](./explanation/concept.en.md)
+- [Architecture guide and reference](./explanation/architecture-guide.en.md)
 - [Welcome to River Review](./explanation/intro.en.md)
 - [What is River Review](./explanation/what-is-river-review.en.md)
 - [Human Judgment Focus](./explanation/human-judgment-focus.en.md)
