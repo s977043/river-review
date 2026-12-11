@@ -404,6 +404,115 @@ describe('convertJunitToQaEvidence', () => {
     }
   });
 
+  const UNFILLED_ALL =
+    'Converted from JUnit XML. Expected values, basis, assertions, command, exit code, ' +
+    'execution.runner and environment.os are not in JUnit and are left unfilled.';
+
+  test('without command and exitCode, attempts and the first gap stay as before', () => {
+    const { evidence } = convert(MIXED, { 'AC-1': ['returns 200'] });
+    const [attempt] = evidence.verification[0].attempts;
+    assert.equal('command' in attempt, false);
+    assert.equal(attempt.exitCode, null);
+    assert.equal(attempt.exitCodeSource, 'JUnit XML does not record the exit code');
+    assert.equal(evidence.gaps.items[0], UNFILLED_ALL);
+  });
+
+  test('command and exitCode fill every attempt and leave the first gap', () => {
+    const result = convert(
+      MIXED,
+      { 'AC-pass': ['api > returns 200'], 'AC-fail': ['handles timeout'] },
+      { command: 'npm test -- --reporter=junit', exitCode: 1 }
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.errors));
+    for (const { attempts } of result.evidence.verification) {
+      assert.equal(attempts.length, 1);
+      assert.equal(attempts[0].command, 'npm test -- --reporter=junit');
+      assert.equal(attempts[0].exitCode, 1);
+      assert.equal(
+        attempts[0].exitCodeSource,
+        'Given by the caller as the exit code of the whole test run, not of this AC'
+      );
+    }
+    assert.equal(
+      result.evidence.gaps.items[0],
+      'Converted from JUnit XML. Expected values, basis, assertions, execution.runner and ' +
+        'environment.os are not in JUnit and are left unfilled.'
+    );
+    assertAccepted(result.evidence);
+  });
+
+  test('only the given one of command and exitCode is filled', () => {
+    const commandOnly = convert(MIXED, { 'AC-1': ['returns 200'] }, { command: 'npm test' });
+    const [withCommand] = commandOnly.evidence.verification[0].attempts;
+    assert.equal(withCommand.command, 'npm test');
+    assert.equal(withCommand.exitCode, null);
+    assert.equal(withCommand.exitCodeSource, 'JUnit XML does not record the exit code');
+    assert.equal(
+      commandOnly.evidence.gaps.items[0],
+      'Converted from JUnit XML. Expected values, basis, assertions, exit code, ' +
+        'execution.runner and environment.os are not in JUnit and are left unfilled.'
+    );
+
+    const exitCodeOnly = convert(MIXED, { 'AC-1': ['returns 200'] }, { exitCode: 0 });
+    const [withExitCode] = exitCodeOnly.evidence.verification[0].attempts;
+    assert.equal('command' in withExitCode, false);
+    assert.equal(withExitCode.exitCode, 0);
+    assert.equal(
+      exitCodeOnly.evidence.gaps.items[0],
+      'Converted from JUnit XML. Expected values, basis, assertions, command, ' +
+        'execution.runner and environment.os are not in JUnit and are left unfilled.'
+    );
+    assertAccepted(commandOnly.evidence);
+    assertAccepted(exitCodeOnly.evidence);
+  });
+
+  test('an invalid command is an error, never ignored', () => {
+    for (const command of [null, '', '   ', 42, 'x'.repeat(JUNIT_LIMITS.commandLength + 1)]) {
+      const result = convert(MIXED, { 'AC-1': ['returns 200'] }, { command });
+      assert.equal(result.ok, false, String(command).slice(0, 20));
+      assert.equal(result.errors[0].code, 'JUNIT_COMMAND_INVALID');
+    }
+    // The limit counts code points, as the schema's maxLength does.
+    for (const command of [
+      'x'.repeat(JUNIT_LIMITS.commandLength),
+      '😀'.repeat(JUNIT_LIMITS.commandLength),
+    ]) {
+      const result = convert(MIXED, { 'AC-1': ['returns 200'] }, { command });
+      assert.equal(result.ok, true, JSON.stringify(result.errors));
+    }
+  });
+
+  test('an invalid exitCode is an error, never ignored', () => {
+    for (const exitCode of [
+      null,
+      '0',
+      1.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      -2_147_483_649,
+      4_294_967_296,
+    ]) {
+      const result = convert(MIXED, { 'AC-1': ['returns 200'] }, { exitCode });
+      assert.equal(result.ok, false, String(exitCode));
+      assert.equal(result.errors[0].code, 'JUNIT_EXIT_CODE_INVALID');
+    }
+    for (const exitCode of [-2_147_483_648, 4_294_967_295, 3_221_225_477]) {
+      const result = convert(MIXED, { 'AC-1': ['returns 200'] }, { exitCode });
+      assert.equal(result.ok, true, JSON.stringify(result.errors));
+      assert.equal(result.evidence.verification[0].attempts[0].exitCode, exitCode);
+    }
+  });
+
+  test('the command and exitCode limits are the schema limits', () => {
+    const schema = JSON.parse(
+      readFileSync(new URL('../schemas/qa-evidence.schema.json', import.meta.url), 'utf8')
+    );
+    const { command, exitCode } = schema.$defs.attempt.properties;
+    assert.equal(JUNIT_LIMITS.commandLength, command.maxLength);
+    assert.equal(JUNIT_LIMITS.exitCodeMin, exitCode.minimum);
+    assert.equal(JUNIT_LIMITS.exitCodeMax, exitCode.maximum);
+  });
+
   test('the earliest timestamp of the matched tests is the attempt start', () => {
     const { evidence } = convert(MIXED, { 'AC-1': ['accepts ✓ valid token', 'returns 200'] });
     assert.equal(evidence.verification[0].attempts[0].startedAt, '2026-12-01T10:05:00+09:00');
@@ -585,6 +694,56 @@ describe('no overstatement on the audit paths', () => {
       'QA_TARGET_EXPECTED_MISSING',
     ]);
   });
+
+  test('a given command and run exit code clear the two execution reasons, and a run exit code that disagrees with an AC is a mismatch, not corrected', () => {
+    const population = determineAcPopulation({
+      trusted: true,
+      source: { path: 'ac.md', sha256: 'b'.repeat(64), approvalRef: 'approval' },
+      criteria: Object.keys(mapping).map((id) => ({ id, required: true, expected: 'ok' })),
+    });
+    const judge = (exitCode) => {
+      const { evidence } = convert(MIXED, mapping, { command: 'npm test', exitCode });
+      const result = judgeQaEvidence({
+        checked: checkQaEvidence(JSON.stringify(evidence), { population }),
+        population,
+        observed: { head: REVISION, dirty: false, changedFiles: [] },
+        artifactResolutions: new Map([
+          [
+            JUNIT_ARTIFACT_ID,
+            {
+              state: 'ok',
+              sha256: createHash('sha256').update(MIXED).digest('hex'),
+              size: MIXED.length,
+            },
+          ],
+        ]),
+        independence: 'known',
+      });
+      assert.equal(result.accepted, true);
+      assert.equal(result.projection.verified, 0);
+      return {
+        evidence,
+        codes: (acId) => result.criteria.find((criterion) => criterion.acId === acId).reasonCodes,
+      };
+    };
+
+    // The run failed (AC-fail), so its exit code is 1 for every AC, the passing ones included.
+    const failedRun = judge(1);
+    const pass = failedRun.evidence.verification.find((result) => result.acId === 'AC-pass');
+    assert.equal(pass.status, 'PASS');
+    assert.equal(pass.attempts[0].status, 'PASS');
+    assert.equal(pass.attempts[0].exitCode, 1);
+    for (const acId of ['AC-pass', 'AC-fail']) {
+      assert.ok(!failedRun.codes(acId).includes('QA_EXECUTION_COMMAND_MISSING'), acId);
+      assert.ok(!failedRun.codes(acId).includes('QA_EXECUTION_EXIT_CODE_UNKNOWN'), acId);
+    }
+    assert.ok(failedRun.codes('AC-pass').includes('QA_EXECUTION_EXIT_CODE_MISMATCH'));
+    assert.ok(!failedRun.codes('AC-fail').includes('QA_EXECUTION_EXIT_CODE_MISMATCH'));
+
+    const passedRun = judge(0);
+    assert.ok(!passedRun.codes('AC-pass').includes('QA_EXECUTION_EXIT_CODE_MISMATCH'));
+    assert.ok(passedRun.codes('AC-fail').includes('QA_EXECUTION_EXIT_CODE_MISMATCH'));
+  });
 });
 
 describe('buildQaEvidenceSkeleton', () => {
@@ -720,6 +879,53 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
     }
   });
 
+  test('--command and --exit-code fill the attempts; a negative code needs the = form', () => {
+    const base = [
+      '--map',
+      mapPath,
+      '--junit',
+      junitPath,
+      '--artifact-path',
+      'junit.xml',
+      ...target,
+      '--started-at',
+      '2026-12-09T01:02:03Z',
+    ];
+    const { code, stdout } = run([...base, '--command', 'npm test', '--exit-code', '0']);
+    assert.equal(code, 0);
+    const evidence = JSON.parse(stdout);
+    const [attempt] = evidence.verification[0].attempts;
+    assert.equal(attempt.command, 'npm test');
+    assert.equal(attempt.exitCode, 0);
+    assertAccepted(evidence);
+
+    const negative = run([...base, '--exit-code=-1073741819']);
+    assert.equal(negative.code, 0, negative.stderr);
+    assert.equal(JSON.parse(negative.stdout).verification[0].attempts[0].exitCode, -1073741819);
+  });
+
+  test('an invalid --command or --exit-code is a usage error', () => {
+    const base = [
+      '--map',
+      mapPath,
+      '--junit',
+      junitPath,
+      '--artifact-path',
+      'junit.xml',
+      ...target,
+    ];
+    for (const value of ['1.0', ' 1', '0x1', '', 'one', '1e3', '4294967296', '-2147483649']) {
+      const { code, stderr } = run([...base, `--exit-code=${value}`]);
+      assert.equal(code, 2, value);
+      assert.match(stderr, /--exit-code must be a decimal integer/);
+    }
+    for (const value of ['', '   ', 'x'.repeat(JUNIT_LIMITS.commandLength + 1)]) {
+      const { code, stderr } = run([...base, '--command', value]);
+      assert.equal(code, 2, value.slice(0, 20));
+      assert.match(stderr, /--command must be a non-blank string/);
+    }
+  });
+
   test('an absolute --junit path needs --artifact-path', () => {
     const { code, stderr } = run(['--map', mapPath, '--junit', junitPath, ...target]);
     assert.equal(code, 1);
@@ -798,6 +1004,8 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
       '--started-at',
       '2026-12-09T01:02:03Z',
     ],
+    '--skeleton with --command': ['--skeleton', ...target, '--ac', 'AC-1', '--command', 'npm test'],
+    '--skeleton with --exit-code': ['--skeleton', ...target, '--ac', 'AC-1', '--exit-code', '0'],
   };
   for (const [name, argv] of Object.entries(usage)) {
     test(`usage error: ${name} exits 2`, () => {

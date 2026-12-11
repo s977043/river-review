@@ -6,10 +6,13 @@
 //     --revision <40-hex> --ac AC-1 --ac AC-2 [--output qa-evidence.json]
 //   node scripts/qa-evidence-from-junit.mjs --map map.json --repository owner/name \
 //     --revision <40-hex> [--junit junit.xml] [--artifact-root repository|artifacts]
-//     [--artifact-path <path>] [--started-at <RFC 3339 with offset>] [--output qa-evidence.json]
+//     [--artifact-path <path>] [--started-at <RFC 3339 with offset>] [--command <string>]
+//     [--exit-code <integer>] [--output qa-evidence.json]
 //
 // --started-at is the run's start time for testcases whose testsuite has no timestamp (the
 // node:test reporter writes none). It is never defaulted; without it those give no attempts.
+// --command and --exit-code are the command that ran the tests and the exit code of that whole
+// run, written to every attempt. Neither is defaulted.
 //
 // Exit codes: 0 written, 1 the input could not be converted, 2 usage error.
 import {
@@ -29,6 +32,8 @@ import {
   buildQaEvidenceSkeleton,
   convertJunitToQaEvidence,
   isRfc3339WithOffset,
+  isValidCommand,
+  isValidExitCode,
 } from '../src/lib/qa-evidence-junit.mjs';
 import { isDirectRun } from './lib/is-direct-run.mjs';
 
@@ -42,6 +47,8 @@ const OPTIONS = {
   'artifact-root': { type: 'string' },
   'artifact-path': { type: 'string' },
   'started-at': { type: 'string' },
+  command: { type: 'string' },
+  'exit-code': { type: 'string' },
   output: { type: 'string' },
   help: { type: 'boolean', default: false },
 };
@@ -52,6 +59,7 @@ const USAGE = [
   '  qa-evidence-from-junit --map <map.json> --repository <owner/name> --revision <sha>',
   '    [--junit <file>] [--artifact-root repository|artifacts] [--artifact-path <path>]',
   '    [--started-at <RFC 3339 with offset>]  start time for suites without a timestamp',
+  '    [--command <string>] [--exit-code <integer>]  command and exit code of the whole run',
   'Common: [--output <new file>] (default: stdout)',
 ].join('\n');
 
@@ -77,6 +85,8 @@ const CONFLICTS = [
   ['skeleton', 'artifact-root'],
   ['skeleton', 'artifact-path'],
   ['skeleton', 'started-at'],
+  ['skeleton', 'command'],
+  ['skeleton', 'exit-code'],
 ];
 
 /**
@@ -119,6 +129,23 @@ export function main(argv, io = {}) {
     stderr(`--started-at must be RFC 3339 with a time-zone offset, got: ${startedAt}\n${USAGE}\n`);
     return 2;
   }
+  const command = values.command;
+  if (command !== undefined && !isValidCommand(command)) {
+    stderr(
+      `--command must be a non-blank string of at most ${JUNIT_LIMITS.commandLength} characters\n${USAGE}\n`
+    );
+    return 2;
+  }
+  const exitCodeText = values['exit-code'];
+  // Only a plain decimal integer: Number() would also read "1.0", " 1", "0x1" and "".
+  const exitCode = exitCodeText === undefined ? undefined : Number(exitCodeText);
+  if (exitCodeText !== undefined && (!/^-?\d+$/.test(exitCodeText) || !isValidExitCode(exitCode))) {
+    stderr(
+      `--exit-code must be a decimal integer from ${JUNIT_LIMITS.exitCodeMin} to ` +
+        `${JUNIT_LIMITS.exitCodeMax}, got: ${exitCodeText}\n${USAGE}\n`
+    );
+    return 2;
+  }
 
   let result;
   if (values.skeleton) {
@@ -148,6 +175,8 @@ export function main(argv, io = {}) {
         path: values['artifact-path'] ?? junitPath,
       },
       startedAt,
+      command,
+      exitCode,
     });
   }
 

@@ -1,0 +1,19 @@
+{
+  "AC-reason-codes": [
+    "reason code vocabulary > the module table equals §12 of the contract, row for row",
+    "reason code vocabulary > AC_REASON_ORDER lists exactly the codes that stop an AC from being counted",
+    "negative fixtures (CASES) > the codes the fixtures emit equal §12 in both directions"
+  ],
+  "AC-fail-closed": [
+    { "glob": "fail-closed inputs > *" },
+    { "glob": "no capability without a confirmed store > *" },
+    "a failure outside the judge parts is not judge-invalid > an audit whose projection disagrees with its criteria throws before it is stored"
+  ],
+  "AC-negative-scenarios": [{ "glob": "negative fixtures (CASES) > *" }],
+  "AC-no-overclaim": [
+    "independence and the production path (§4.1, §5 condition 8, §9) > the production path verifies 0 ACs and keeps conditions 6 and 8 unmet for every fixture",
+    { "glob": "QA evidence alone never yields COMPLETE > *" },
+    "no overstatement on the audit paths > auditQaEvidence accepts the converted evidence and verifies nothing"
+  ],
+  "AC-artifact-read-rules": [{ "glob": "artifact read rules (§3.5) > *" }]
+}
