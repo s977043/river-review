@@ -70,7 +70,9 @@ Claude Code では、証拠の作成から監査・完了判定・要約まで�
 ```
 
 - `--entry review-qa-only` を付けるとコードレビューを行わない。既定は `review-qa`
-- `--started-at` を省くと、試行（`attempts`）は書かれない。コマンドが時刻を補うことはない
+- `--started-at` を省くと、JUnit に `timestamp` が無いテストの試行（`attempts`）は書かれない。コマンドが時刻を補うことはない
+- `--command 'npm test'` と `--exit-code 0` を付けると、その値を変換スクリプトへ渡す。省けば渡さず、推測で補うこともない。`--command` の値は記録するだけで実行しない。意味と注意点（秘密値を含めない、`-` で始まる値は `--command=<値>` の形で渡すなど）は[雛形と JUnit XML から作る](#雛形と-junit-xml-から作る)と同じである
+- `--exit-code` には、パイプ越しではないテストコマンド自身の終了コードを数値で渡す。スラッシュコマンドの引数では `$status` などの変数は展開されない
 - `--repository owner/name` を省くと、`git remote get-url origin` から求める。求められなければ尋ねる
 - 出力は `.river/qa/<UTC の時刻>/` に `qa-evidence.json`・`qa-audit.json`・`qa-completion.json` として書く
 - 結果は AC ごとの状態・完了判定・次の行動として日本語で要約される

@@ -55,6 +55,8 @@ node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json -
 
 - Only `map.json` links ACs to tests. A mapped test missing from the JUnit report is `NOT_RUN`, skipped is `SKIP`, and failure or error is `FAIL`.
 - The node:test JUnit reporter writes no `timestamp`. Pass the time just before the test run as `--started-at`, in RFC 3339 with a time-zone offset. Without it no attempts are written, and gaps records why.
+- JUnit does not record the command or the exit code either. Pass the command that ran the tests as `--command "npm test"` and the exit code of that whole run as `--exit-code "$status"`; both are written to every attempt. Without them the AC counts as unverified (`QA_EXECUTION_COMMAND_MISSING`, `QA_EXECUTION_EXIT_CODE_UNKNOWN`). A value that starts with `-` needs the `--command=<value>` or `--exit-code=<value>` form. The `--command` value is written as is, so leave out tokens and other secrets.
+- The exit code is one value for the whole run, not per AC. If any test failed it is non-zero, and the audit does not count the `PASS` ACs (`QA_EXECUTION_EXIT_CODE_MISMATCH`).
 
 ## Run it all with `/river-review:qa` (Claude Code)
 
@@ -65,7 +67,9 @@ In Claude Code one command builds the evidence, runs the audit and the completio
 ```
 
 - `--entry review-qa-only` skips the code review. The default is `review-qa`.
-- Without `--started-at`, no attempts are written. The command never fills in a time.
+- Without `--started-at`, no attempts are written for tests that have no `timestamp` in the JUnit report. The command never fills in a time.
+- `--command 'npm test'` and `--exit-code 0` are handed to the converter. When omitted they are not passed, and the command never guesses them. The `--command` value is only recorded, not run. Their meaning and cautions are the same as in [Build it from a skeleton or JUnit XML](#build-it-from-a-skeleton-or-junit-xml).
+- For `--exit-code`, give the number the test command itself returned, not one read through a pipe. Variables such as `$status` are not expanded in slash command arguments.
 - Without `--repository owner/name`, it is taken from `git remote get-url origin`; if that fails, the command asks.
 - Output goes to `.river/qa/<UTC time>/` as `qa-evidence.json`, `qa-audit.json`, and `qa-completion.json`.
 

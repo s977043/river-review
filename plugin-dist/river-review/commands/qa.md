@@ -1,6 +1,6 @@
 ---
 description: 'Experimental QA flow: turn JUnit XML into QA evidence, audit it, and report the completion assessment'
-argument-hint: '--junit <file> --map <map.json> --tasks <file> [--entry review-qa|review-qa-only] [--started-at <RFC 3339>] [--repository <owner/name>]'
+argument-hint: '--junit <file> --map <map.json> --tasks <file> [--entry review-qa|review-qa-only] [--started-at <RFC 3339>] [--command <string>] [--exit-code <integer>] [--repository <owner/name>]'
 allowed-tools: Read, Bash(echo:*), Bash(test -f:*), Bash(git rev-parse:*), Bash(git remote get-url:*), Bash(git status:*), Bash(date:*), Bash(mkdir -p:*), Bash(node:*)
 ---
 
@@ -20,9 +20,18 @@ allowed-tools: Read, Bash(echo:*), Bash(test -f:*), Bash(git rev-parse:*), Bash(
 | `--tasks <file>`            | 必須 | GFM のタスク行（`- [ ]` / `- [x]`）で書いた tasks ファイル。無いと QA Flow は完了判定を出さずに止まる           |
 | `--entry <name>`            | 任意 | `review-qa`（既定。変更のコードレビューも行う）か `review-qa-only`（コードレビューを行わない）                  |
 | `--started-at <RFC 3339>`   | 任意 | テストを実行した直前の時刻（タイムゾーン付き。例: `2026-12-11T01:02:03Z`）。JUnit に `timestamp` が無いとき使う |
+| `--command <string>`        | 任意 | テストを実行したコマンド。記録として証拠に書くだけで、このコマンドは実行しない                                  |
+| `--exit-code <integer>`     | 任意 | テストコマンド自身の終了コード（10 進の整数）。実行全体で 1 つの値で、AC ごとの値ではない                       |
 | `--repository <owner/name>` | 任意 | 証拠に書くリポジトリ名。省略時は `git remote get-url origin` から求める                                         |
 
 必須の引数が欠けている、`--entry` が上の 2 つ以外、または指定したファイルが無い（`test -f` で確かめる）ときは、何を渡せばよいかを出力して止まる。
+
+`--command` と `--exit-code` は次のとおり扱う。
+
+- 渡されたものだけを変換スクリプトへ渡す。渡されなければ省略し、推測や既定値で補わない。JUnit の結果から終了コードを推定したり、tasks や package.json からコマンドを推定したりしない
+- `--command` の値は実行しない。終了コードを得るためにテストを実行し直すこともしない
+- `--exit-code` は、パイプ越しの値（`npm test | tee log` の直後の `$?` など）ではなく、テストコマンド自身の終了コードである。`$status` や `$?` のような変数名はこのコマンドでは展開されないので、`-?[0-9]+` の数値でなければ、数値で渡すよう伝えて止まる
+- 変換スクリプトは `--command` の値を伏せ字にせず、そのまま証拠に書く。トークンやパスワードなどの秘密値を含むコマンドは渡さない。含むように見えるときは、証拠を作らずに、秘密値を除いて渡し直すよう伝えて止まる
 
 ## 1. plugin root を求める
 
@@ -51,10 +60,13 @@ allowed-tools: Read, Bash(echo:*), Bash(test -f:*), Bash(git rev-parse:*), Bash(
 ```bash
 node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map <map.json> --junit <junit> \
   --repository <owner/name> --revision <HEAD の 40 桁> \
-  [--started-at <RFC 3339>] --output .river/qa/<timestamp>/qa-evidence.json
+  [--started-at <RFC 3339>] [--command='<command>'] [--exit-code=<integer>] \
+  --output .river/qa/<timestamp>/qa-evidence.json
 ```
 
 - `--junit` は、リポジトリ内のファイルならリポジトリのルートからの相対パスで渡す。そのまま証拠の artifact のパスになる。リポジトリの外にあるときは `--artifact-root artifacts --artifact-path <ファイル名>` も付ける
+- `--command` の値はシェルに解釈させず、1 つの引数として渡す。値全体をシングルクォートで囲み、値の中の `'` は `'\''` に置き換える。ダブルクォートでは囲まない（`$(...)` やバッククォートが実行される）。例: 値が `node --test "a b" $(echo x)` なら `--command='node --test "a b" $(echo x)'`
+- `--command=<値>` と `--exit-code=<値>` の `=` の形で渡す。`-` で始まる値は、空白で区切ると引数の誤りになる
 - 終了コードが 0 以外なら、stderr をそのまま示して止まる（1 は入力を変換できない、2 は引数の誤り）
 
 ## 5. 監査と完了判定を実行する

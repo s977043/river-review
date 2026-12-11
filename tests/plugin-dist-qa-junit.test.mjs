@@ -30,6 +30,41 @@ function runNode(script, args, cwd) {
   return spawnSync(process.execPath, [script, ...args], { cwd, env, encoding: 'utf8' });
 }
 
+test('the bundled converter writes --command and --exit-code to the attempt', (t) => {
+  const work = scratch(t, 'river-plugin-qa-');
+  const map = join(work, 'map.json');
+  writeFileSync(map, JSON.stringify({ 'AC-1': ['login > accepts valid password'] }));
+  const command = 'node --test "a b" $(echo x)';
+
+  const converted = runNode(
+    join(PLUGIN_DIST, 'bundles', 'qa-evidence-from-junit', 'index.mjs'),
+    [
+      '--map',
+      map,
+      '--junit',
+      NODE_TEST_JUNIT,
+      '--artifact-root',
+      'artifacts',
+      '--artifact-path',
+      'node-test.xml',
+      '--repository',
+      'owner/name',
+      '--revision',
+      'a'.repeat(40),
+      '--started-at',
+      '2026-12-11T01:02:03Z',
+      `--command=${command}`,
+      '--exit-code=1',
+    ],
+    work
+  );
+
+  assert.equal(converted.status, 0, converted.stderr);
+  const [attempt] = JSON.parse(converted.stdout).verification[0].attempts;
+  assert.equal(attempt.command, command);
+  assert.equal(attempt.exitCode, 1);
+});
+
 test('the bundled converter builds evidence that the plugin QA path accepts', async (t) => {
   const root = join(scratch(t, 'river-plugin-'), 'river-review');
   cpSync(PLUGIN_DIST, root, { recursive: true });
