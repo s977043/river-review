@@ -71,7 +71,9 @@ In Claude Code one command builds the evidence, runs the audit and the completio
 - `--command 'npm test'` and `--exit-code 0` are handed to the converter. When omitted they are not passed, and the command never guesses them. The `--command` value is only recorded, not run. Their meaning and cautions are the same as in [Build it from a skeleton or JUnit XML](#build-it-from-a-skeleton-or-junit-xml).
 - For `--exit-code`, give the number the test command itself returned, not one read through a pipe. Variables such as `$status` are not expanded in slash command arguments.
 - Without `--repository owner/name`, it is taken from `git remote get-url origin`; if that fails, the command asks.
-- Output goes to `.river/qa/<UTC time>/` as `qa-evidence.json`, `qa-audit.json`, and `qa-completion.json`.
+- When the JUnit XML is outside the repository, the command passes its directory to the audit as `--qa-artifacts`. A directory that contains the repository (as with `../junit.xml`) cannot be used; put the file in a directory of its own.
+- Output goes to `.river/qa/<UTC time>/` as `qa-evidence.json`, `qa-audit.json`, and `qa-completion.json`. The evidence holds the `--command` value as is, so do not commit `.river/qa/`.
+- The summary (the state of each AC, the completion assessment, and the next steps) is written in Japanese.
 
 Codex does not receive slash commands. In Codex, ask the agent to follow the steps below.
 
@@ -90,6 +92,7 @@ node "<plugin root>/scripts/plugin-river.mjs" run . \
 
 - `--entry review-qa` reviews the change and judges the QA. `--entry review-qa-only` runs no code review and refuses `--output json`.
 - Without `--artifact tasks=<file>`, the QA Flow stops on a missing required input and produces no completion assessment (stderr says why). Write the tasks file as GFM task lines (`- [ ]` / `- [x]`).
+- If you built the evidence with `--artifact-root artifacts`, pass the directory that holds the JUnit XML as `--qa-artifacts <dir>`. Without it the reference stays unresolved (`QA_ARTIFACT_UNRESOLVED`).
 - `--qa-audit-output` and `--qa-completion-output` must name paths that do not exist yet.
 - The launcher only runs the bundled CLI with the plugin root as `RIVER_REPO_ROOT`.
 

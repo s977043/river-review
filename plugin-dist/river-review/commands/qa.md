@@ -33,11 +33,23 @@ allowed-tools: Read, Bash(echo:*), Bash(test -f:*), Bash(git rev-parse:*), Bash(
 - `--exit-code` は、パイプ越しの値（`npm test | tee log` の直後の `$?` など）ではなく、テストコマンド自身の終了コードである。`$status` や `$?` のような変数名はこのコマンドでは展開されないので、`-?[0-9]+` の数値でなければ、数値で渡すよう伝えて止まる
 - 変換スクリプトは `--command` の値を伏せ字にせず、そのまま証拠に書く。トークンやパスワードなどの秘密値を含むコマンドは渡さない。含むように見えるときは、証拠を作らずに、秘密値を除いて渡し直すよう伝えて止まる
 
+### 値をコマンドに埋め込む規則
+
+このコマンドの全手順で、利用者の引数・git の出力・パス（`<plugin root>` を含む）を Bash に埋め込むときは、次を守る。
+
+- 値全体をシングルクォートで囲み、値の中の `'` は `'\''` に置き換える。ダブルクォートで囲んだり、クォートを省いたりしない（`$(...)` やバッククォートが実行される）。例: 値が `node --test "a b" $(echo x)` なら `--command='node --test "a b" $(echo x)'`、ファイル名が `it's a.xml` なら `test -f 'it'\''s a.xml'`
+- 次の値は、埋め込む前に文字列を読んで照合する（照合のために Bash へ渡さない）。全体が形に一致しなければ、埋め込まずに止まり、正しい値を尋ねる
+  - `--repository`: `^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`（引数で渡された値と `git remote` から得た値の両方）
+  - revision: `^[0-9a-f]{40}$`
+  - `--started-at`: `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$`
+  - `--exit-code`: `^-?[0-9]+$`
+  - `--entry`: `review-qa` か `review-qa-only`
+
 ## 1. plugin root を求める
 
 以下の `<plugin root>` は、利用者のプロジェクトではなく River Review プラグインのルートを指す。
 
-1. `${CLAUDE_PLUGIN_ROOT}/scripts/plugin-river.mjs` と `${CLAUDE_PLUGIN_ROOT}/bundles/qa-evidence-from-junit/index.mjs` の両方が `test -f` で実在すれば、`${CLAUDE_PLUGIN_ROOT}` を `<plugin root>` とする。プラグインとして読み込まれていれば、この `${CLAUDE_PLUGIN_ROOT}` はコマンド展開時に絶対パスへ置換されている。
+1. `${CLAUDE_PLUGIN_ROOT}/scripts/plugin-river.mjs` と `${CLAUDE_PLUGIN_ROOT}/bundles/qa-evidence-from-junit/index.mjs` の両方が `test -f` で実在すれば（上の規則どおりシングルクォートで囲む）、`${CLAUDE_PLUGIN_ROOT}` を `<plugin root>` とする。プラグインとして読み込まれていれば、この `${CLAUDE_PLUGIN_ROOT}` はコマンド展開時に絶対パスへ置換されている。
 2. パスに `${CLAUDE_PLUGIN_ROOT}` が文字列のまま残っている、または手順 1 で見つからないときは、Bash で `echo "$CLAUDE_PLUGIN_ROOT"` を実行し、出力された絶対パスで手順 1 と同じ 2 ファイルを確かめる。
 3. echo の出力が空、または echo が拒否・失敗したとき: river-review リポジトリ内で `./plugin-dist/river-review/` に同じ 2 ファイルがあれば、その絶対パスを `<plugin root>` とする。
 4. それでも見つからなければ推測で進めない。試したパスと理由を報告し、QA を実行できるのはランチャーと変換スクリプトを同梱した版からなので、プラグインを更新するよう伝えて止まる。
@@ -47,39 +59,42 @@ allowed-tools: Read, Bash(echo:*), Bash(test -f:*), Bash(git rev-parse:*), Bash(
 利用者のリポジトリ（cwd）で次を実行する。
 
 1. `git rev-parse HEAD` で 40 桁の revision を得る。失敗したら git リポジトリの中で実行するよう伝えて止まる。
-2. `--repository` が無ければ `git remote get-url origin` を実行し、`git@host:owner/name.git` や `https://host/owner/name(.git)` から `owner/name` を取り出す。取り出せなければ、利用者に `owner/name` を尋ねて止まる（推測で埋めない）。
+2. `--repository` が無ければ `git remote get-url origin` を実行し、`git@host:owner/name.git` や `https://host/owner/name(.git)` から `owner/name` を取り出す。取り出せない、または上の形に一致しなければ、利用者に `owner/name` を尋ねて止まる（推測で埋めない）。
 3. `git status --porcelain --untracked-files=no` の出力が空でなければ、追跡中のファイルに未コミットの変更があり、監査が `QA_TARGET_REVISION_UNOBSERVED` を付けることを先に伝える（止まらずに続ける）。
-4. `--started-at` が無ければ、「試行（`attempts`）の開始時刻が無いので書かれず、gaps に理由が残る。次は `--started-at` にテストを実行した直前の時刻を渡すとよい」と伝える。時刻を推測で補ったり、今の時刻を代わりに渡したりしない。
+4. `--started-at` が無ければ、「試行（`attempts`）の開始時刻が無いので書かれず、gaps に理由が残る。次は `--started-at` にテストを実行した直前の時刻を渡すとよい」と伝える。時刻を推測で補ったり、今の時刻を代わりに渡したりしない。JUnit にも `timestamp` が無ければ、渡された `--command` と `--exit-code` も試行と一緒に書かれないことを添える。
+5. `--junit` がリポジトリの外にあるときは、そのファイルがあるディレクトリの絶対パスを `<junit dir>` とし、手順 4 と手順 5 で使う。`<junit dir>` がリポジトリを含む（`../junit.xml` など）ときは、`river run` が出力先を拒否するので、JUnit XML をリポジトリの外の専用ディレクトリに移して渡し直すよう伝えて止まる。
 
 ## 3. 出力先を作る
 
-`date -u +%Y%m%dT%H%M%SZ` の出力を `<timestamp>` として、`mkdir -p .river/qa/<timestamp>` を実行する。以下の出力はすべてこの中に書く。どのファイルもまだ存在しないパスであること（変換スクリプトと `river run` は既存のファイルを上書きしない）。
+`date -u +%Y%m%dT%H%M%SZ` の出力を `<timestamp>` として、`mkdir -p .river/qa/<timestamp>` を実行する。以下の出力はすべてこの中に書く。どのファイルもまだ存在しないパスであること（変換スクリプトと `river run` は既存のファイルを上書きしない）。証拠には `--command` の値がそのまま入るので、`.river/qa/` はコミットしないよう利用者に伝える。
 
 ## 4. 証拠を作る
 
 ```bash
-node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map <map.json> --junit <junit> \
-  --repository <owner/name> --revision <HEAD の 40 桁> \
-  [--started-at <RFC 3339>] [--command='<command>'] [--exit-code=<integer>] \
-  --output .river/qa/<timestamp>/qa-evidence.json
+node '<plugin root>/bundles/qa-evidence-from-junit/index.mjs' --map='<map.json>' --junit='<junit>' \
+  [--artifact-root=artifacts --artifact-path='<JUnit のファイル名>'] \
+  --repository='<owner/name>' --revision='<HEAD の 40 桁>' \
+  [--started-at='<RFC 3339>'] [--command='<command>'] [--exit-code='<integer>'] \
+  --output='.river/qa/<timestamp>/qa-evidence.json'
 ```
 
-- `--junit` は、リポジトリ内のファイルならリポジトリのルートからの相対パスで渡す。そのまま証拠の artifact のパスになる。リポジトリの外にあるときは `--artifact-root artifacts --artifact-path <ファイル名>` も付ける
-- `--command` の値はシェルに解釈させず、1 つの引数として渡す。値全体をシングルクォートで囲み、値の中の `'` は `'\''` に置き換える。ダブルクォートでは囲まない（`$(...)` やバッククォートが実行される）。例: 値が `node --test "a b" $(echo x)` なら `--command='node --test "a b" $(echo x)'`
-- `--command=<値>` と `--exit-code=<値>` の `=` の形で渡す。`-` で始まる値は、空白で区切ると引数の誤りになる
+- `--junit` は、リポジトリ内のファイルならリポジトリのルートからの相対パスで渡す。そのまま証拠の artifact のパスになる。リポジトリの外にあるときだけ `--artifact-root` と `--artifact-path` を付ける
+- 値は上の例のとおり `=` の形で渡す。`-` で始まる値は、空白で区切ると引数の誤りになる
 - 終了コードが 0 以外なら、stderr をそのまま示して止まる（1 は入力を変換できない、2 は引数の誤り）
 
 ## 5. 監査と完了判定を実行する
 
 ```bash
-node "<plugin root>/scripts/plugin-river.mjs" run . \
-  --qa-evidence .river/qa/<timestamp>/qa-evidence.json \
-  --qa-audit-output .river/qa/<timestamp>/qa-audit.json \
-  --entry <entry> \
-  --artifact tasks=<tasks> \
-  --qa-completion-output .river/qa/<timestamp>/qa-completion.json
+node '<plugin root>/scripts/plugin-river.mjs' run . \
+  --qa-evidence '.river/qa/<timestamp>/qa-evidence.json' \
+  [--qa-artifacts '<junit dir>'] \
+  --qa-audit-output '.river/qa/<timestamp>/qa-audit.json' \
+  --entry '<entry>' \
+  --artifact 'tasks=<tasks>' \
+  --qa-completion-output '.river/qa/<timestamp>/qa-completion.json'
 ```
 
+- `--qa-artifacts` は、JUnit がリポジトリの外にある（手順 4 で `--artifact-root=artifacts` を付けた）ときだけ付ける。付けないと監査が JUnit を見つけられず、`QA_ARTIFACT_UNRESOLVED` になる
 - `--entry review-qa-only` のときに `--output json` を付けない（受け付けない）
 - 終了コードが 0 以外なら、stderr を示して止まる。0 でも、stderr の `QA evidence audit` と `QA completion` で始まる行は次の要約に使う
 
@@ -88,7 +103,7 @@ node "<plugin root>/scripts/plugin-river.mjs" run . \
 `qa-audit.json` と `qa-completion.json` を Read し、次の順に日本語で要約する。ファイルに無い値を補わない。
 
 1. **監査**: `accepted`。`false` なら `rejectReasons` と `violations` を挙げる
-2. **AC ごと**: 表（AC / `status` / `verified` / `reasonCodes` の上位 3 件）。`globalReasonCodes` があれば表の下に挙げる
+2. **AC ごと**: 表（AC / `status` / `verified` / `reasonCodes` の上位 3 件）。`globalReasonCodes` があれば表の下に挙げる。`--exit-code` は実行全体の値なので、AC の `status` と食い違うと `QA_EXECUTION_EXIT_CODE_MISMATCH` が付く。この理由コードは、上位 3 件に入らなくても必ず挙げる
 3. **完了判定**: `state` と理由コード、`unsupportedClaims` の件数。stderr の `QA completion` 行も添える
 4. **次の行動**: stderr の `QA evidence audit next steps:` の各行を、理由コードごとに 1 行ずつ日本語にする
 5. **注記**: 初版では、どの AC も `verified: true` にならないのは設計どおりである（AC の母集団を渡す経路が無く、QA の実行者と監査の独立性が常に `unknown` のため）。完了判定が `COMPLETE` / `INCOMPLETE` ではなく `UNVERIFIED` などになるのも同じ理由である

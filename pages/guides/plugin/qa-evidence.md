@@ -74,7 +74,8 @@ Claude Code では、証拠の作成から監査・完了判定・要約まで�
 - `--command 'npm test'` と `--exit-code 0` を付けると、その値を変換スクリプトへ渡す。省けば渡さず、推測で補うこともない。`--command` の値は記録するだけで実行しない。意味と注意点（秘密値を含めない、`-` で始まる値は `--command=<値>` の形で渡すなど）は[雛形と JUnit XML から作る](#雛形と-junit-xml-から作る)と同じである
 - `--exit-code` には、パイプ越しではないテストコマンド自身の終了コードを数値で渡す。スラッシュコマンドの引数では `$status` などの変数は展開されない
 - `--repository owner/name` を省くと、`git remote get-url origin` から求める。求められなければ尋ねる
-- 出力は `.river/qa/<UTC の時刻>/` に `qa-evidence.json`・`qa-audit.json`・`qa-completion.json` として書く
+- JUnit XML がリポジトリの外にあるときは、そのディレクトリを `--qa-artifacts` として監査に渡す。リポジトリを含むディレクトリ（`../junit.xml` など）は使えないので、専用のディレクトリに置く
+- 出力は `.river/qa/<UTC の時刻>/` に `qa-evidence.json`・`qa-audit.json`・`qa-completion.json` として書く。証拠には `--command` の値がそのまま入るので、`.river/qa/` はコミットしない
 - 結果は AC ごとの状態・完了判定・次の行動として日本語で要約される
 
 Codex にはスラッシュコマンドが配布されません。Codex では次の手順をエージェントに依頼してください。
@@ -94,6 +95,7 @@ node "<plugin root>/scripts/plugin-river.mjs" run . \
 
 - `--entry review-qa` は変更のレビューと QA の判定を行う。`--entry review-qa-only` はコードレビューを行わず、`--output json` を受け付けない
 - `--artifact tasks=<file>` を渡さないと、QA Flow は必須入力の不足で止まり、完了判定を出さない（stderr に理由が出る）。tasks のファイルは GFM のタスク行（`- [ ]` / `- [x]`）で書く
+- 証拠を `--artifact-root artifacts` で作ったときは、JUnit XML のあるディレクトリを `--qa-artifacts <dir>` で渡す。渡さないと、その参照は解決されない（`QA_ARTIFACT_UNRESOLVED`）
 - `--qa-audit-output` と `--qa-completion-output` には、まだ存在しないパスを指定する
 - ランチャーは、同梱の CLI bundle に plugin root を `RIVER_REPO_ROOT` として渡して実行するだけである
 
