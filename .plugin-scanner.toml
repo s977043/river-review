@@ -17,6 +17,8 @@ ignore_paths = [
   "plugin-dist/river-review/scripts/**",
   "plugin-dist/river-review/skills/*/*/fixtures/**",
   "plugin-dist/river-review/skills/*/fixtures/**",
+  # ncc output of scripts/qa-evidence-from-junit.mjs, built by the same script.
+  "plugin-dist/river-review/bundles/**",
   # False positives: these files contain secret-pattern regexes (redactor),
   # eval-detection logic, and path strings — not actual secrets or dynamic eval.
   "src/lib/review-engine.mjs",
