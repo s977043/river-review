@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.143.0](https://github.com/s977043/river-review/compare/v1.142.0...v1.143.0) (2026-12-11)
+
+
+### Features
+
+* **cli:** run の QA 証拠監査で検出した理由コードと次の行動を stderr に要約する ([#2996](https://github.com/s977043/river-review/issues/2996)) ([583cdd5](https://github.com/s977043/river-review/commit/583cdd50b093680c06c80747066fb8f2b27f1e15))
+* **qa:** generate QA evidence skeletons and convert JUnit XML ([#2997](https://github.com/s977043/river-review/issues/2997)) ([debcc6c](https://github.com/s977043/river-review/commit/debcc6cf9cd2dfca41c3bce97f8e2966dade9d02))
+* **qa:** let the JUnit converter take the run command and exit code ([#3008](https://github.com/s977043/river-review/issues/3008)) ([d1b1327](https://github.com/s977043/river-review/commit/d1b1327aa879263510a42bf1734caa59c16c3242))
+
+
+### Bug Fixes
+
+* **qa:** let the JUnit converter take the run start time with --started-at ([#3005](https://github.com/s977043/river-review/issues/3005)) ([9333fa2](https://github.com/s977043/river-review/commit/9333fa20cc72282804850f8386191015898d11a4))
+
 ## [1.142.0](https://github.com/s977043/river-review/compare/v1.141.0...v1.142.0) (2026-12-03)
 
 
