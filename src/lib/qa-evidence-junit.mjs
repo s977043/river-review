@@ -537,6 +537,7 @@ export function convertJunitToQaEvidence({
   const gaps = [];
   const matchedLines = [];
   const used = new Set();
+  let attemptsLeftOut = 0;
   const verification = normalized.criteria.map(({ acId, entries }) => {
     const matched = new Set();
     const missing = [];
@@ -581,6 +582,7 @@ export function convertJunitToQaEvidence({
         .filter((time) => time !== null)
         .sort((a, b) => Date.parse(a) - Date.parse(b));
       if (times.length < matched.size) {
+        attemptsLeftOut += 1;
         gaps.push(
           `${acId}: attempts are left out because ${matched.size - times.length} of ` +
             `${matched.size} matched testcases have no testsuite timestamp with a time-zone ` +
@@ -604,17 +606,27 @@ export function convertJunitToQaEvidence({
   });
 
   const unused = parsed.testcases.length - used.size;
+  // command and exitCode live only in attempts, so an AC without attempts drops the given ones.
+  const dropped = [
+    ...(command !== undefined && attemptsLeftOut > 0 ? ['command'] : []),
+    ...(exitCode !== undefined && attemptsLeftOut > 0 ? ['exit code'] : []),
+  ];
   const unfilled = [
     'Expected values',
     'basis',
     'assertions',
-    ...(command === undefined ? ['command'] : []),
-    ...(exitCode === undefined ? ['exit code'] : []),
+    ...(command === undefined || dropped.includes('command') ? ['command'] : []),
+    ...(exitCode === undefined || dropped.includes('exit code') ? ['exit code'] : []),
     'execution.runner',
   ];
   gaps.unshift(
     `Converted from JUnit XML. ${unfilled.join(', ')} and environment.os are not in JUnit ` +
-      'and are left unfilled.'
+      'and are left unfilled.' +
+      (dropped.length === 0
+        ? ''
+        : ` The given ${dropped.join(' and ')} ${dropped.length === 1 ? 'is' : 'are'} not ` +
+          `recorded for the ${attemptsLeftOut} ` +
+          'ACs whose attempts are left out.')
   );
   if (unused > 0) gaps.push(`${unused} testcases in the JUnit report are not mapped to any AC`);
   // Problems come first so that clipping to the gap limit drops the matched lists before them.
