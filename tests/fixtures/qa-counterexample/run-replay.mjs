@@ -57,6 +57,6 @@ for (let run = 1; run <= 3; run += 1) {
   console.log(`run ${run}: ${outcome} (exit ${result.status})`);
 }
 const agree = outcomes.every((outcome) => outcome === outcomes[0]);
-console.log(`target: ${env.QA_CE_ROOT ?? 'this checkout'}`);
+console.log(`target: ${root ? path.resolve(root) : 'this checkout'}`);
 console.log(`result: ${agree ? outcomes[0] : 'non-deterministic'} (${outcomes.join(', ')})`);
 process.exit(agree ? 0 : 1);
