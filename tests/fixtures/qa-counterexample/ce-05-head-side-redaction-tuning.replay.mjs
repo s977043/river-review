@@ -14,11 +14,11 @@ const secret = ['ghp', createHash('sha256').update('qa-ce-05').digest('hex').sli
 );
 const value = `token=${secret}`;
 
-test('INV-12: the default redactor replaces the value (control for the next test)', () => {
+test('INV-12: the default redactor replaces the value (control for the [break] test)', () => {
   assert.ok(!qaEvidenceRedactor(undefined)(value).text.includes(secret));
 });
 
-test('INV-12: enabled:false from the head side does not stop redaction', () => {
+test('[break] INV-12: enabled:false from the head side does not stop redaction', () => {
   const redact = qaEvidenceRedactor({ redact: { enabled: false } });
   assert.ok(!redact(value).text.includes(secret), 'the value passes unredacted');
 });

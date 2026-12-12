@@ -1,5 +1,6 @@
-// CE-10 / INV-04 (X02 + P10): a tracked file whose content differs from HEAD is observed as a
-// tracked change, so the audit sees a dirty tree. Here the file is marked skip-worktree.
+// CE-10 / INV-04 (X02 + P10), observation layer only: a tracked file whose content differs from
+// HEAD is observed as a tracked change. Here the file is marked skip-worktree. The rule's
+// reasonCode is not asserted, so the candidate stays "static grounds" (§7.3).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -22,13 +23,13 @@ function repoWithChangedFile({ skipWorktree }) {
   return dir;
 }
 
-test('INV-04: a changed tracked file is observed (control for the next test)', async () => {
+test('INV-04: a changed tracked file is observed (control for the [break] test)', async () => {
   const dir = repoWithChangedFile({ skipWorktree: false });
   assert.deepEqual(await listTrackedChanges(dir), ['f.txt']);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('INV-04: a changed skip-worktree file is observed', async () => {
+test('[break] INV-04: a changed skip-worktree file is observed', async () => {
   const dir = repoWithChangedFile({ skipWorktree: true });
   const changes = await listTrackedChanges(dir);
   fs.rmSync(dir, { recursive: true, force: true });

@@ -21,16 +21,18 @@ async function codesWithSpecAt(specPath) {
     observed: { head: copy.target.subjectRevision, dirty: false, changedFiles: [] },
     roots: { repository: path.join(fixtures, 'repo') },
   });
-  assert.equal(audit.accepted, true);
+  if (!audit.accepted) throw new Error('precondition: the evidence was rejected');
   return JSON.stringify(audit.criteria);
 }
 
-test('INV-16: a resolved head-side source is untrusted (control for the next test)', async () => {
+test('INV-16: a resolved head-side source is untrusted (control for the [break] test)', async () => {
   assert.match(await codesWithSpecAt('spec/ac-1.txt'), /QA_TARGET_EXPECTED_SOURCE_UNTRUSTED/);
 });
 
-test('INV-16: an unresolved head-side source is still untrusted', async () => {
+test('[break] INV-16: an unresolved head-side source is still untrusted', async () => {
   const codes = await codesWithSpecAt('spec/missing.txt');
-  assert.match(codes, /QA_TARGET_EXPECTED_SOURCE_UNRESOLVED/);
+  if (!codes.includes('QA_TARGET_EXPECTED_SOURCE_UNRESOLVED')) {
+    throw new Error('precondition: the source resolved');
+  }
   assert.match(codes, /QA_TARGET_EXPECTED_SOURCE_UNTRUSTED/);
 });

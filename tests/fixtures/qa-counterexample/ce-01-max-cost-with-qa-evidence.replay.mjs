@@ -24,7 +24,7 @@ function river(cwd, args) {
 
 const usdOf = (result) => Number(/Estimated cost \$([0-9.]+) exceeds/.exec(result.stderr)?.[1]);
 
-test('INV-11: --qa-evidence does not change the exit code under --max-cost', async (t) => {
+test('[break] INV-11: --qa-evidence does not change the exit code under --max-cost', async (t) => {
   const { dir, cleanup } = await createRepoWithSilentCatchChange();
   t.after(cleanup);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-ce-01-'));
