@@ -56,12 +56,12 @@ caller が使う収束シグナルは次のとおり。
 
 ### 反復の2種類
 
-| 観点 | Fixed-snapshot repeated review | Iterative review |
-| --- | --- | --- |
-| 対象 | 同じ成果物・設定・指示 | caller が修正した成果物 |
-| 目的 | 初回に見逃した問題の追加発見 | 指摘解消、回帰、修正後の品質検証 |
-| 計数 | fresh な完走 review pass | caller の review/revise cycle |
-| 指摘の消失 | 検出揺らぎ。解消の証拠ではない | #2322 の明示的な再検証が必要 |
+| 観点       | Fixed-snapshot repeated review | Iterative review                 |
+| ---------- | ------------------------------ | -------------------------------- |
+| 対象       | 同じ成果物・設定・指示         | caller が修正した成果物          |
+| 目的       | 初回に見逃した問題の追加発見   | 指摘解消、回帰、修正後の品質検証 |
+| 計数       | fresh な完走 review pass       | caller の review/revise cycle    |
+| 指摘の消失 | 検出揺らぎ。解消の証拠ではない | #2322 の明示的な再検証が必要     |
 
 Fixed-snapshot の探索では前回の finding を次の探索入力に混ぜず、集約・検証を別に行う。同一ロールを繰り返しても agreement / consensusLevel を増幅しない。実行を分離してもモデルの誤りが独立とは限らない。
 
@@ -69,7 +69,7 @@ Iterative review では従来の5ループを維持する運用を候補とし�
 
 ### caller が管理する計数と安全境界
 
-- 最低成功 review pass 数（初期候補5）、最大実行試行数（失敗・timeout含む）、最大修正 cycle 数、時間・費用予算を分ける。現行の reference loop の既定5は最大 iteration 数、3回の REVISE は再計画助言であり、最低回数ではない。
+- 最低成功 review pass 数（初期候補5）、実行試行の上限（失敗・timeout含む）、最大修正 cycle 数、時間・費用予算を分ける。現行の reference loop の既定5は最大 iteration 数、3回の REVISE は再計画助言であり、最低回数ではない。
 - 1 pass は必要な review units がすべて実行されたレビュー全体を指す。unit・chunk・再試行を別 pass として数えない。snapshot、指示、Skill/role、実行設定、run/execution ID、coverage、LLM 実行根拠を照合する。
 - 未実行・欠測・部分実行・結果の再利用・重複 execution・異なる snapshot は同一条件の完走回数に算入しない。実行根拠が不明なら unknown。既存 Layer 1 / Layer 2 の信号や gate opt-in の意味は変更しない。
 - caller は既存の停止・承認条件を優先する。通常の収束シグナルを改変せず、許可された場合に限り追加の探索を行う。人間へのエスカレーション、振動に対する安全停止、権限、費用・時間上限は最低回数より優先。回数不足や未解決事項を明示して停止し、clean/GO に変換しない。
@@ -78,9 +78,9 @@ Iterative review では従来の5ループを維持する運用を候補とし�
 
 ### 実験と採用判断
 
-[#3013](https://github.com/s977043/river-review/issues/3013) を owner とし、#2701 の人間確認済み incident/revert ケース、#1574 の paired replay、#1978 の Finding Critic、#2322 の Resolution、#2378 の Human Attention を利用可能な範囲で再利用する。別の Gate、評価エンジン、finding 解消契約を作らない。
+[#3013](https://github.com/s977043/river-review/issues/3013) を owner とする。再利用する既存資産は、#2701 の人間確認済み incident/revert ケース、#1574 の paired replay、#1978 の Finding Critic、#2322 の Resolution、#2378 の Human Attention とする。別の Gate、評価エンジン、finding 解消契約を作らない。
 
-1. API-free fixture で late discovery（1〜4回指摘なし、5回目に有効な指摘）、全回 clean、重複、同一箇所の別原因、誤検知、timeout/未実行、重大指摘の消失、修正後の回帰、snapshot 変更、安全停止・予算不足を検査する。
+1. API-free fixture で次を検査する。late discovery（1〜4回指摘なし、5回目に有効な指摘）・全回 clean・重複・同一箇所の別原因・誤検知・timeout/未実行・重大指摘の消失・修正後の回帰・snapshot 変更・安全停止と予算不足。
 2. 実験条件と予算を事前固定し、同一 trial の1/3/5回目までの累積結果を比較する。正解付き positive と clean のケースを含め、複数 trial でばらつきを記録する。別観点・別モデル比較は別因子として扱う。
 3. oracle に一致した有効な新規指摘、重大見逃し、誤検知、重複対応、人間の確認負荷、実行時間・費用、欠測を比較する。fingerprint 数や完走回数を真の検出率へ置き換えない。
 4. 実証結果を Keep / Adapt / Revert / Inconclusive の判断材料として残す。実 LLM 実行・製品への opt-in 実装・既定変更は、必要性・安全性・実行条件を別途確認してから行う。
