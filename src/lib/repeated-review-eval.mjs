@@ -12,8 +12,10 @@
  * increments, false positives and the spread across trials with it.
  */
 
-function labelOf(finding) {
-  if (typeof finding?.oracleId === 'string' && finding.oracleId) return 'valid';
+function labelOf(finding, oracleIds) {
+  if (typeof finding?.oracleId === 'string' && finding.oracleId) {
+    return oracleIds.has(finding.oracleId) ? 'valid' : 'label-error';
+  }
   if (finding?.oracleVerdict === 'false-positive') return 'false-positive';
   return 'unjudged';
 }
@@ -37,11 +39,21 @@ export function evaluateOraclePrefixes({ ledger, oracle = [], prefixes = [1, 3, 
     if (prefix > ledger.validPassCount) {
       return { prefix, status: 'insufficient-passes', validPassCount: ledger.validPassCount };
     }
-    const seen = ledger.findings.filter((f) => f.firstSeenValidPass <= prefix);
+    // Judge each occurrence by its own label, so a later occurrence sharing a
+    // candidate key is neither lost nor dated back to the first one.
+    const occurrences = ledger.findings.flatMap((f) =>
+      (f.occurrences ?? []).filter((o) => o.validPass <= prefix).map((o) => ({ f, o }))
+    );
+    const distinct = (label) =>
+      new Set(
+        occurrences
+          .filter(({ o }) => labelOf(o.finding, oracleIds) === label)
+          .map(({ f }) => f.candidateKey)
+      ).size;
     const detected = new Set(
-      seen
-        .filter((f) => labelOf(f.finding) === 'valid' && oracleIds.has(f.finding.oracleId))
-        .map((f) => f.finding.oracleId)
+      occurrences
+        .filter(({ o }) => labelOf(o.finding, oracleIds) === 'valid')
+        .map(({ o }) => o.finding.oracleId)
     );
     const row = {
       prefix,
@@ -50,8 +62,9 @@ export function evaluateOraclePrefixes({ ledger, oracle = [], prefixes = [1, 3, 
       newValidSincePreviousPrefix: [...detected].filter((id) => !previousDetected.has(id)).length,
       recall: oracleIds.size === 0 ? null : detected.size / oracleIds.size,
       severeMisses: [...severeIds].filter((id) => !detected.has(id)).sort(),
-      falsePositives: seen.filter((f) => labelOf(f.finding) === 'false-positive').length,
-      unjudged: seen.filter((f) => labelOf(f.finding) === 'unjudged').length,
+      falsePositives: distinct('false-positive'),
+      unjudged: distinct('unjudged'),
+      labelErrors: distinct('label-error'),
     };
     previousDetected = detected;
     return row;

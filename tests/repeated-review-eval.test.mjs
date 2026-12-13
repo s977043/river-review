@@ -11,6 +11,7 @@ import { evaluateOraclePrefixes, summarizeTrials } from '../src/lib/repeated-rev
 const CONDITION = { instructionDigest: 'i1', skillVersion: 's1', model: 'm1', harness: 'h1' };
 const SNAPSHOT = { digest: 'snap-A', condition: CONDITION };
 const COMPLETE = {
+  llmNotExecuted: false,
   reviewCoverage: { status: 'complete', requiredUnits: 1, completedRequiredUnits: 1 },
 };
 const ORACLE = [
@@ -75,6 +76,18 @@ describe('repeated review prefix evaluator (#3013)', () => {
     const stray = { ...D1, oracleId: 'NOT-IN-ORACLE' };
     const r = evaluateOraclePrefixes({ ledger: ledger([[stray]]), oracle: ORACLE, prefixes: [1] });
     assert.equal(r.rows[0].recall, 0);
+    assert.equal(r.rows[0].labelErrors, 1);
+  });
+
+  test('each occurrence is judged at its own prefix', () => {
+    const mild = { ...D1, severity: 'minor', oracleId: undefined };
+    const r = evaluateOraclePrefixes({
+      ledger: ledger([[mild], [], [{ ...D1, severity: 'major' }], [], []]),
+      oracle: ORACLE,
+    });
+    assert.deepEqual(r.rows[0].severeMisses, ['D1']);
+    assert.equal(r.rows[0].unjudged, 1);
+    assert.deepEqual(r.rows[1].detectedOracleIds, ['D1']);
   });
 
   test('prefixes beyond the valid passes are reported, not extrapolated', () => {

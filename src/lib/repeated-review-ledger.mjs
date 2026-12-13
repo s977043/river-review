@@ -54,11 +54,31 @@ export function validateRepeatedVerificationConfig(input = {}) {
 
 const CONDITION_KEYS = ['instructionDigest', 'skillVersion', 'model', 'harness'];
 
-const isNonEmptyString = (v) => typeof v === 'string' && v.length > 0;
+const isNonEmptyString = (v) => typeof v === 'string' && v.trim().length > 0;
 
 function conditionKey(condition) {
   if (!condition || !CONDITION_KEYS.every((k) => isNonEmptyString(condition[k]))) return null;
-  return CONDITION_KEYS.map((k) => `${k}=${condition[k]}`).join('|');
+  return JSON.stringify(CONDITION_KEYS.map((k) => condition[k]));
+}
+
+// Counts only a run that proves it executed: an explicit LLM-executed fact and
+// complete coverage with consistent, non-zero required-unit counts. This is
+// stricter than `isIncompleteCoverageStatus`, which treats unknown as usable.
+function executionEvidenceReason(record) {
+  if (record?.llmNotExecuted !== false) {
+    return record?.llmNotExecuted === true ? 'coverage-not_executed' : 'llm-execution-unknown';
+  }
+  const coverage = normalizeRunCoverageStatus(record);
+  if (coverage !== 'complete') return `coverage-${coverage}`;
+  const { requiredUnits, completedRequiredUnits } = record.reviewCoverage;
+  if (
+    !Number.isSafeInteger(requiredUnits) ||
+    requiredUnits < 1 ||
+    completedRequiredUnits !== requiredUnits
+  ) {
+    return 'coverage-counts-unverified';
+  }
+  return null;
 }
 
 function exclusionReason(pass, snapshot, seenExecutionIds) {
@@ -74,9 +94,7 @@ function exclusionReason(pass, snapshot, seenExecutionIds) {
   if (pass.cached === true) return 'cached-result';
   if (pass.cached !== false) return 'cache-status-unknown';
   if (pass.status !== 'completed') return pass.status === 'timed_out' ? 'timed-out' : 'failed';
-  const coverage = normalizeRunCoverageStatus(pass.record);
-  if (coverage !== 'complete') return `coverage-${coverage}`;
-  return null;
+  return executionEvidenceReason(pass.record);
 }
 
 /**
@@ -129,16 +147,27 @@ export function evaluateRepeatedReview({ config, snapshot, passes = [], stop = {
     const keysThisPass = new Set();
     for (const finding of pass.findings) {
       const key = computeFingerprintV2(finding);
+      const severity = normalizeSeverity(finding.severity);
       const entry = findings.get(key) ?? {
         candidateKey: key,
         finding,
-        severity: normalizeSeverity(finding.severity),
+        severity,
         firstSeenValidPass: validPassNumber,
         firstSeenAttempt: attempt,
         observedInValidPasses: [],
         sources: [],
+        occurrences: [],
         status: 'open',
       };
+      // A shared key is only a grouping candidate: keep every occurrence's own
+      // finding so a later, more severe or differently labelled one survives.
+      entry.occurrences.push({
+        validPass: validPassNumber,
+        attempt,
+        executionId: pass.executionId,
+        finding,
+      });
+      if (SEVERITY_RANK[severity] > SEVERITY_RANK[entry.severity]) entry.severity = severity;
       if (!keysThisPass.has(key)) {
         keysThisPass.add(key);
         entry.observedInValidPasses.push(validPassNumber);
@@ -161,8 +190,9 @@ export function evaluateRepeatedReview({ config, snapshot, passes = [], stop = {
   let status;
   if (stop.humanEscalation) status = 'stopped-escalated';
   else if (stop.safetyStop || stop.permissionDenied) status = 'stopped-policy';
+  else if (stop.budgetExhausted) status = 'stopped-limit';
   else if (shortfall === 0) status = 'minimum-reached';
-  else if (stop.budgetExhausted || attempts >= cfg.maximumReviewAttempts) status = 'stopped-limit';
+  else if (attempts >= cfg.maximumReviewAttempts) status = 'stopped-limit';
   else status = 'continue';
 
   return {

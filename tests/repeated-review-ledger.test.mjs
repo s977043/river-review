@@ -17,6 +17,7 @@ const CONDITION = { instructionDigest: 'i1', skillVersion: 's1', model: 'm1', ha
 const SNAPSHOT = { digest: 'snap-A', condition: CONDITION };
 const CONFIG = { enabled: true };
 const COMPLETE = {
+  llmNotExecuted: false,
   reviewCoverage: { status: 'complete', requiredUnits: 1, completedRequiredUnits: 1 },
 };
 
@@ -89,7 +90,8 @@ describe('repeated review ledger (#3013)', () => {
     const once = run([pass(1, [fp])]);
     const five = run([1, 2, 3, 4, 5].map((n) => pass(n, [fp, fp])));
     assert.deepEqual(five.findings[0].observedInValidPasses, [1, 2, 3, 4, 5]);
-    const strip = ({ observedInValidPasses, sources, detectionPattern, ...rest }) => rest;
+    const strip = ({ observedInValidPasses, sources, detectionPattern, occurrences, ...rest }) =>
+      rest;
     assert.deepEqual(strip(five.findings[0]), strip(once.findings[0]));
     assert.deepEqual(five.severeOpen, []);
   });
@@ -121,6 +123,7 @@ describe('repeated review ledger (#3013)', () => {
 
   test('9. timeout and partial coverage are not counted', () => {
     const partial = {
+      llmNotExecuted: false,
       reviewCoverage: { status: 'partial', requiredUnits: 2, completedRequiredUnits: 1 },
     };
     const r = run([pass(1, [], { status: 'timed_out' }), pass(2, [], { record: partial })]);
@@ -132,9 +135,29 @@ describe('repeated review ledger (#3013)', () => {
   });
 
   test('10. unknown coverage does not count as a completed pass', () => {
-    const r = run([pass(1, [], { record: {} })]);
+    const r = run([
+      pass(1, [], { record: { llmNotExecuted: false } }),
+      pass(2, [], { record: { reviewCoverage: COMPLETE.reviewCoverage } }),
+      pass(3, [], {
+        record: { llmNotExecuted: false, reviewCoverage: { status: 'complete' } },
+      }),
+      pass(4, [], {
+        record: {
+          llmNotExecuted: false,
+          reviewCoverage: { status: 'complete', requiredUnits: 2, completedRequiredUnits: 1 },
+        },
+      }),
+    ]);
     assert.equal(r.validPassCount, 0);
-    assert.equal(r.excluded[0].reason, 'coverage-unknown');
+    assert.deepEqual(
+      r.excluded.map((e) => e.reason),
+      [
+        'coverage-unknown',
+        'llm-execution-unknown',
+        'coverage-counts-unverified',
+        'coverage-partial',
+      ]
+    );
   });
 
   test('11. duplicate execution IDs do not inflate the count', () => {
@@ -208,6 +231,43 @@ describe('repeated review ledger (#3013)', () => {
       passes: [1, 2, 3, 4, 5].map((n) => pass(n, [], { status: 'timed_out' })),
     });
     assert.equal(capped.status, 'stopped-limit');
+    const full = [1, 2, 3, 4, 5].map((n) => pass(n));
+    assert.equal(run(full, { stop: { budgetExhausted: true } }).status, 'stopped-limit');
+  });
+
+  test('16b. condition fields cannot collide or be blank', () => {
+    const snapshot = {
+      digest: 'snap-A',
+      condition: { ...CONDITION, model: 'm|harness=x', harness: 'h' },
+    };
+    const forged = { ...CONDITION, model: 'm', harness: 'x|harness=h' };
+    const r = evaluateRepeatedReview({
+      config: CONFIG,
+      snapshot,
+      passes: [
+        pass(1, [], { condition: forged }),
+        pass(2, [], { condition: { ...CONDITION, model: ' ' } }),
+      ],
+    });
+    assert.deepEqual(
+      r.excluded.map((e) => e.reason),
+      ['condition-mismatch', 'condition-unknown']
+    );
+  });
+
+  test('16c. a later, more severe occurrence under the same candidate key survives', () => {
+    const mild = { ...NULL_DEREF, severity: 'minor' };
+    const severe = { ...NULL_DEREF, severity: 'major', oracleId: 'D1' };
+    const r = run([pass(1, [mild]), pass(2), pass(3, [severe])]);
+    assert.equal(r.findings.length, 1);
+    assert.equal(r.severeOpen.length, 1);
+    assert.deepEqual(
+      r.findings[0].occurrences.map((o) => [o.validPass, o.finding.severity]),
+      [
+        [1, 'minor'],
+        [3, 'major'],
+      ]
+    );
   });
 
   test('17. human escalation stops below the minimum', () => {
