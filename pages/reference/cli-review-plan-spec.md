@@ -22,11 +22,11 @@ river review plan [options]
 ### 最小例
 
 ```bash
-# 入力 artifact をカレントディレクトリから自動検出してレビュー計画を実行
-river review plan
+# 入力 artifact をカレントディレクトリから自動検出してレビュー計画を生成
+river review plan --plan-only
 
 # 明示的に artifact を指定し、JSON 出力をファイルへ書き出す
-river review plan \
+river review plan --plan-only \
   --artifact pbi-input=./artifacts/pbi-input.md \
   --artifact plan=./artifacts/plan.md \
   --artifact diff=./artifacts/diff.patch \
@@ -36,6 +36,8 @@ river review plan \
 # 計画のみを生成（実行しない）
 river review plan --plan-only --output json
 ```
+
+現在の実装（Phase 3）は `--plan-only` を指定したときだけ動作します。指定しないと skill の実行が未配線であることを示すエラーになり、exit 3 で終了します（`src/lib/review-plan.mjs`）。
 
 ## 引数
 
