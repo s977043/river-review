@@ -34,6 +34,7 @@ function pass(n, findings = [], overrides = {}) {
     snapshotDigest: SNAPSHOT.digest,
     condition: CONDITION,
     status: 'completed',
+    cached: false,
     record: COMPLETE,
     findings,
     ...overrides,
@@ -158,9 +159,12 @@ describe('repeated review ledger (#3013)', () => {
   });
 
   test('12. cached results are not new passes', () => {
-    const r = run([pass(1), pass(2, [], { cached: true })]);
+    const r = run([pass(1), pass(2, [], { cached: true }), pass(3, [], { cached: undefined })]);
     assert.equal(r.validPassCount, 1);
-    assert.equal(r.excluded[0].reason, 'cached-result');
+    assert.deepEqual(
+      r.excluded.map((e) => e.reason),
+      ['cached-result', 'cache-status-unknown']
+    );
   });
 
   test('13. passes on an older snapshot are not reused', () => {

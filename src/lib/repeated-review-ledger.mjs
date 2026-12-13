@@ -72,6 +72,7 @@ function exclusionReason(pass, snapshot, seenExecutionIds) {
     return 'malformed-findings';
   }
   if (pass.cached === true) return 'cached-result';
+  if (pass.cached !== false) return 'cache-status-unknown';
   if (pass.status !== 'completed') return pass.status === 'timed_out' ? 'timed-out' : 'failed';
   const coverage = normalizeRunCoverageStatus(pass.record);
   if (coverage !== 'complete') return `coverage-${coverage}`;
