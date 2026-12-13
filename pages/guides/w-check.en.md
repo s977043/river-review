@@ -10,51 +10,80 @@ Typical use cases:
 - Cross-check a human reviewer's findings against an AI review to remove hallucinated references
 - Triage results from multiple AI tools run in parallel into a single, consolidated output
 
+`--ensemble` merges each reviewer's output file into a single `review-external` artifact, and the synthesis skill cross-checks it against the PR diff before emitting one of three verdicts.
+
+```mermaid
+flowchart LR
+  F[".river/reviews/*.md<br/>reviewer outputs"] -->|--ensemble| E["review-external"]
+  S["review-self<br/>(optional)"] --> Y
+  E --> Y["synthesis skill<br/>dedup and hallucination check"]
+  D["PR diff"] -->|cross-check| Y
+  Y --> V["verdict"]
+  V --> M["merge-ready"]
+  V --> H["human-review"]
+  V --> B["block"]
+  classDef focal stroke-width:3px
+  class Y focal
+```
+
 ## Quick Start
 
-This section walks through the minimal steps to run a W-check from scratch.
+If you are using W-check for the first time, the following steps get it running from scratch.
 
-### Step 1: Save your AI review outputs as Markdown files
+1. **Run each AI reviewer and save its output to a Markdown file**
 
-After running each AI reviewer (Codex, Gemini, etc.), save the output as a Markdown file:
+   Example: using Codex and Gemini
 
-```bash
-# Example: save outputs from two AI reviewers
-codex review > codex-review.md
-# (or copy/paste the output manually)
-```
+   ```bash
+   # Save the Codex review output
+   codex review > codex-review.md
 
-### Step 2: Place the files in `.river/reviews/`
+   # Save the Gemini review output
+   gemini review > gemini-review.md
+   ```
 
-```bash
-mkdir -p .river/reviews
-cp codex-review.md   .river/reviews/codex.md
-cp gemini-review.md  .river/reviews/gemini.md
-# Optionally add your own self-review
-cp self-review.md    .river/reviews/self.md
-```
+   Free-form UTF-8 Markdown is fine (no specific schema required).
+   See "[Artifact Specification](#artifact-specification)" for details.
 
-### Step 3: Run `river review exec`
+2. **Place the review result files in `.river/reviews/`**
 
-```bash
-river review exec \
-  --ensemble .river/reviews/ \
-  --phase midstream
-```
+   ```bash
+   mkdir -p .river/reviews
+   cp codex-review.md .river/reviews/codex.md
+   cp gemini-review.md .river/reviews/gemini.md
+   # A self-review can be passed separately (see the next step)
+   ```
 
-Use `--artifact review-self=<path>` if your self-review is stored separately and should be tracked with the `self-review` provenance label.
+3. **Run `river review exec`**
 
-### Step 4: Interpret the verdict
+   ```bash
+   river review exec \
+     --ensemble .river/reviews/ \
+     --phase midstream
+   ```
 
-The synthesis skill emits one of three verdicts in `summary.notes`:
+   To pass a self-review as well:
 
-| Verdict        | Meaning                                                                      |
-| -------------- | ---------------------------------------------------------------------------- |
-| `merge-ready`  | No confirmed critical or major findings. Safe to merge.                      |
-| `human-review` | One or more major findings confirmed. Human review recommended before merge. |
-| `block`        | One or more critical findings confirmed. Merge blocked until resolved.       |
+   ```bash
+   river review exec \
+     --artifact review-self=./self-review.md \
+     --ensemble .river/reviews/ \
+     --phase midstream
+   ```
 
-> **Degraded mode**: W-check runs even if only one artifact is provided (e.g., `--ensemble` only, with no `--artifact review-self`). Synthesis accuracy is lower because cross-validation between reviewer types is skipped.
+4. **Interpret the output**
+
+   The synthesis skill deduplicates findings and checks them for hallucinations, then emits one of the following verdicts:
+
+   | Verdict        | Meaning                                                                                              |
+   | -------------- | ---------------------------------------------------------------------------------------------------- |
+   | `merge-ready`  | No confirmed critical / major findings → safe to merge                                               |
+   | `human-review` | A confirmed major finding, or a finding that needs human judgment remains → human review recommended |
+   | `block`        | One or more confirmed critical findings → merge on hold                                              |
+
+   For details on the output format, see "[Output Example](#how-the-synthesis-skill-works)".
+
+> **Degraded mode**: W-check still runs if either artifact is missing, but accuracy is lower than when both are provided. See "[Artifact Specification](#artifact-specification)" for details.
 
 ## Artifact Specification
 
@@ -96,16 +125,15 @@ river review exec \
   --phase midstream
 ```
 
-If both `--artifact review-external` and `--ensemble` are specified, `--ensemble` takes precedence.
+If both `--artifact review-external` and `--ensemble` are specified, `--artifact review-external` takes precedence (if `--artifact` comes first, `--ensemble` is ignored with a warning; if it comes later, it overrides silently).
 
 ## Setting Up in GitHub Actions
 
-GitHub Actions `inputs` do not yet have a built-in field for `review-self` / `review-external` (planned for a future release). As a workaround, you can call `runners/github-action/dist/index.mjs` directly to achieve equivalent behavior.
+GitHub Actions `inputs` do not yet have a field for `review-self` / `review-external` (planned for a future release). As a workaround, you can call `dist/index.mjs` directly to achieve equivalent behavior.
 
-> **Warning**: Do not pass review content through environment variables (e.g., `echo "$REVIEW" > file.md`). GitHub Actions environment variables have a **48 KB silent truncation limit** — large review outputs will be silently cut off without any error, producing incomplete results.
-> **Note**: `github.action_path` is only valid inside a composite action. Do not use it directly from a caller workflow — it will resolve incorrectly.
+### Recommended: pass review files through artifacts
 
-Use the `upload-artifact` / `download-artifact` pattern to safely transfer review files between jobs:
+GitHub Actions repository/environment variables (`vars.*`) have a **48 KB limit** for storing multi-line Markdown, and large review outputs are **silently truncated**. Use `actions/upload-artifact` / `actions/download-artifact` to pass the files instead.
 
 ```yaml
 jobs:
@@ -114,22 +142,23 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Run AI reviews
-        run: |
-          mkdir -p .river/reviews
-          # Run each AI reviewer and save output to .river/reviews/
-          # e.g., codex review > .river/reviews/codex.md
-          #        gemini review > .river/reviews/gemini.md
+      - name: Run Codex review
+        run: codex review > codex-review.md
+        # Adjust to the command of each AI tool
 
       - name: Upload review artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ai-reviews
-          path: .river/reviews/
+          path: |
+            codex-review.md
 
   w-check:
-    runs-on: ubuntu-latest
     needs: ai-reviews
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v6
 
@@ -146,7 +175,10 @@ jobs:
             --ensemble .river/reviews/
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
+
+> **Note**: The `runners/github-action/dist/index.mjs` path assumes the repository's checkout path. `github.action_path` is only valid inside a composite action, so it cannot be used directly from a caller workflow. Once calling River Review as an Action with `uses: s977043/river-review@vX.Y.Z` is supported for this, migrate to that form.
 
 ## How the Synthesis Skill Works
 

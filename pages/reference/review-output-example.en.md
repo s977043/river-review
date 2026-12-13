@@ -25,6 +25,19 @@ router.post('/users', async (req, res) => {
   - Add `try/catch` and return appropriate status codes like 422/500.
   - Move domain validation to the service layer and keep the route only for input normalization.
 
+```typescript
+// api/routes/user.ts
+router.post('/users', async (req, res) => {
+  try {
+    const payload = userSchema.parse(req.body); // validate input with zod or similar
+    const user = await userService.create(payload);
+    return res.status(201).json(user);
+  } catch (err) {
+    return res.status(422).json({ message: 'invalid payload', detail: err.message });
+  }
+});
+```
+
 ## Midstream (Implementation Phase)
 
 ### Target Code (Midstream)
@@ -50,6 +63,24 @@ export const ProfileCard = ({ user }) => (
   - Define a `Props` interface and specify the structure of `user`.
   - Inject the button handler from outside and add an `aria-label`.
 
+```tsx
+// src/components/ProfileCard.tsx
+type ProfileCardProps = {
+  user: { name: string; age: number };
+  onContact?: () => void;
+};
+
+export const ProfileCard: React.FC<ProfileCardProps> = ({ user, onContact }) => (
+  <div>
+    <p>{user.name}</p>
+    <p>Age: {user.age}</p>
+    <button aria-label="contact user" onClick={onContact}>
+      Contact
+    </button>
+  </div>
+);
+```
+
 ## Downstream (Testing Phase)
 
 ### Target Code (Downstream)
@@ -73,3 +104,23 @@ describe('Order total', () => {
 - **Suggestions**:
   - Compare expected values with fixed constants to detect regressions in total calculation logic.
   - Add test cases for empty carts, discount application, and invalid inputs.
+
+```typescript
+// tests/order.spec.ts
+describe('Order total', () => {
+  it('calculates total with items', () => {
+    const order = new Order([{ price: 1000 }, { price: 2000 }]);
+    expect(order.total()).toBe(3000);
+  });
+
+  it('returns zero for empty cart', () => {
+    const order = new Order([]);
+    expect(order.total()).toBe(0);
+  });
+
+  it('applies discount', () => {
+    const order = new Order([{ price: 1000 }], { discountRate: 0.1 });
+    expect(order.total()).toBe(900);
+  });
+});
+```

@@ -27,7 +27,7 @@ Review Artifact スキーマは、レビュー実行の完全な記録を提供�
 | `usage`               | `object`             | No   | LLM 使用時の provider / model（token / cost は surface が報告する場合のみ）。heuristic / dry-run / plan-only では省略。                                                                                                                                 |
 | `trace`               | `object`             | No   | 実行トレース。`run_id` は artifact finalization 時に生成される一意 id（`--save` の result store id とは独立。一致は保証しない）。                                                                                                                       |
 | `plan`                | `object`             | No   | 実行計画。詳細は下記。                                                                                                                                                                                                                                  |
-| `findings`            | `array`              | No   | レビュー指摘事項の配列。各要素は `output.schema.json` の issue 定義と互換（`$defs/finding` として同一構造を定義）。                                                                                                                                     |
+| `findings`            | `array`              | No   | レビュー指摘事項の配列。各要素は `output.schema.json` の issue 定義と互換（`$defs/finding` として定義）。                                                                                                                                               |
 | `context`             | `object`             | No   | リポジトリと差分のコンテキスト情報。                                                                                                                                                                                                                    |
 | `debug`               | `object`             | No   | デバッグ情報。自由形式でバージョン間の構造保証なし。                                                                                                                                                                                                    |
 
@@ -43,24 +43,33 @@ Review Artifact スキーマは、レビュー実行の完全な記録を提供�
 
 ### `findings` 配列の各要素
 
-各要素は `output.schema.json` の `issue` 定義と同一構造です。`id`・`ruleId`・`title`・`message`・`severity`・`phase`・`file` は必須。
+各要素は `output.schema.json` の `issue` 定義と互換で、`review-artifact.schema.json` の `$defs/finding` が正です。`id`・`ruleId`・`title`・`message`・`severity`・`phase`・`file` は必須。
 
-| フィールド   | 型              | 必須 | 説明                                                                     |
-| ------------ | --------------- | ---- | ------------------------------------------------------------------------ |
-| `id`         | `string`        | Yes  | ランスコープ内のユニークな識別子。                                       |
-| `ruleId`     | `string`        | Yes  | 指摘を生成したルール / スキルの識別子。                                  |
-| `title`      | `string`        | Yes  | 指摘の短いタイトル。                                                     |
-| `message`    | `string`        | Yes  | 問題の詳細説明。                                                         |
-| `severity`   | `string`        | Yes  | 重要度。`critical` / `major` / `minor` / `info`。                        |
-| `phase`      | `string`        | Yes  | SDLC フェーズ。`upstream` / `midstream` / `downstream`。                 |
-| `file`       | `string`        | Yes  | 対象ファイルパス。                                                       |
-| `line`       | `integer`       | No   | 指摘に関連する開始行番号。                                               |
-| `lineEnd`    | `integer`       | No   | マルチライン指摘の終了行番号（省略可）。                                 |
-| `confidence` | `string`        | No   | 指摘の信頼度。`high` / `medium` / `low`（省略可）。                      |
-| `status`     | `string`        | No   | ライフサイクルステータス。`open` / `suppressed` / `verified`（省略可）。 |
-| `evidence`   | `array<string>` | No   | 指摘を支持する証拠スニペットの配列（省略可）。                           |
-| `reviewer`   | `string`        | No   | 指摘を生成したスキル / エージェントの識別子。                            |
-| `suggestion` | `string`        | No   | 修正や後続アクションのヒント。                                           |
+| フィールド           | 型              | 必須 | 説明                                                                                                                          |
+| -------------------- | --------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `id`                 | `string`        | Yes  | ランスコープ内のユニークな識別子。                                                                                            |
+| `ruleId`             | `string`        | Yes  | 指摘を生成したルール / スキルの識別子。                                                                                       |
+| `title`              | `string`        | Yes  | 指摘の短いタイトル。                                                                                                          |
+| `message`            | `string`        | Yes  | 問題の詳細説明。                                                                                                              |
+| `severity`           | `string`        | Yes  | 重要度。`critical` / `major` / `minor` / `info`。                                                                             |
+| `phase`              | `string`        | Yes  | SDLC フェーズ。`upstream` / `midstream` / `downstream`。                                                                      |
+| `file`               | `string`        | Yes  | 対象ファイルパス。                                                                                                            |
+| `line`               | `integer`       | No   | 指摘に関連する開始行番号。                                                                                                    |
+| `lineEnd`            | `integer`       | No   | マルチライン指摘の終了行番号（省略可）。                                                                                      |
+| `confidence`         | `string`        | No   | 指摘の信頼度。`high` / `medium` / `low`（省略可）。                                                                           |
+| `status`             | `string`        | No   | ライフサイクルステータス。`open` / `suppressed` / `verified`（省略可）。                                                      |
+| `evidence`           | `array<string>` | No   | 指摘を支持する証拠スニペットの配列（省略可）。                                                                                |
+| `reviewer`           | `string`        | No   | 指摘を生成したスキル / エージェントの識別子。                                                                                 |
+| `suggestion`         | `string`        | No   | 修正や後続アクションのヒント。                                                                                                |
+| `scope`              | `string`        | No   | `in-diff`（この差分の追加行）/ `pre-existing`（変更ファイル内だが追加行の外）。省略・不明は `in-diff` と読む。表示専用。      |
+| `criterionRefs`      | `array<string>` | No   | 紐づく受入条件・テストケースの ID（例: `AC-4`）。上流 artifact からそのまま転記する。表示専用。                               |
+| `artifactRefs`       | `array<string>` | No   | 紐づく artifact のアンカー（例: `plan.md#AC-4`）。上流 artifact からそのまま転記する。表示専用。                              |
+| `sourceKind`         | `string`        | No   | synthesis 層での出典種別。`ai-review` / `human-review` / `self-review`。core skill の指摘では省略。                           |
+| `agreement`          | `array<string>` | No   | dedup 後にこの指摘を独立に挙げた reviewer の識別子。補助情報で、多数決には使わない。                                          |
+| `consensusLevel`     | `string`        | No   | `agreement` の件数から導く表示用の値。`single` / `multi` / `consensus`。severity を上書きしない。                             |
+| `sourceExecutionIds` | `array<string>` | No   | 統合された指摘を出した reviewer 実行の ID。出典情報のみで、件数は票ではない。                                                 |
+| `validatedStatus`    | `string`        | No   | synthesis の判定。`confirmed` / `dismissed-hallucination` / `dismissed-duplicate` / `needs-human-judgment`。`status` とは別。 |
+| `validation`         | `object`        | No   | Finding Critic の判定。opt-in の Evidence-Grounded Adversarial Review を実行したときだけ付く。severity や処置を上書きしない。 |
 
 ### `context` オブジェクト
 
