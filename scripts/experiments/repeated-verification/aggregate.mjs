@@ -77,4 +77,25 @@ report.summary = {
   cleanFalsePositives: summarizeTrials(byLabel.clean, 'falsePositives'),
   cleanUnjudged: summarizeTrials(byLabel.clean, 'unjudged'),
 };
+// Blind verdicts over distinct findings, when judge.mjs has run.
+const judgeDir = path.join(outDir, 'judgments');
+if (existsSync(judgeDir)) {
+  report.verdicts = cases.map((c) => {
+    const file = path.join(judgeDir, `${c.caseId}.json`);
+    if (!existsSync(file)) return { caseId: c.caseId, judged: false };
+    const { items } = JSON.parse(readFileSync(file, 'utf8'));
+    const count = (v) => items.filter((i) => (i.verdict?.verdict ?? null) === v).length;
+    return {
+      caseId: c.caseId,
+      label: c.label,
+      distinctFindings: items.length,
+      occurrences: items.reduce((s, i) => s + i.occurrences.length, 0),
+      valid: count('valid'),
+      invalid: count('invalid'),
+      uncertain: count('uncertain'),
+      noVerdict: count(null),
+      matchedOracle: items.filter((i) => i.oracleId).length,
+    };
+  });
+}
 console.log(JSON.stringify(report, null, 2));

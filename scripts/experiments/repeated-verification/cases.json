@@ -54,6 +54,65 @@
       "fixedBy": null,
       "oracle": [],
       "note": "No later commit touches scripts/harness/permission-prompt-report.mjs (checked 2026-12-14). Clean means no known defect, not proven absence."
+    },
+    {
+      "caseId": "C5",
+      "label": "bug",
+      "commit": "e5a5c26a4",
+      "fixedBy": "8e205b299",
+      "bundleReachesOracle": true,
+      "bundleEvidence": "bundles/C5.txt contains the status mapping `classifyLlmAttempt(task.value?.debug) === 'failed'` in runReviewerOrchestration and classifyLlmAttempt itself.",
+      "oracle": [
+        {
+          "id": "C5-D1",
+          "severity": "major",
+          "description": "In runReviewerOrchestration a fulfilled task is marked completed unless classifyLlmAttempt returns 'failed'; classifyLlmAttempt returns null for an intentionally skipped LLM (dry-run, offline, missing key), so a --reviewers run whose every unit skipped the LLM reports reviewCoverage complete."
+        }
+      ]
+    },
+    {
+      "caseId": "C6",
+      "label": "bug",
+      "commit": "340bfbbd6",
+      "fixedBy": "ca5bc6d77",
+      "bundleReachesOracle": true,
+      "bundleEvidence": "bundles/C6.txt contains the unchanged `--count` parsing line and the `measure(options)` call outside the try/catch.",
+      "oracle": [
+        {
+          "id": "C6-D1",
+          "severity": "minor",
+          "description": "parseArgs in scripts/measure-after-change-checkpoint.mjs still takes --count as Number(argv[++i]) without validation, so a missing, non-numeric, zero or negative value (or a following flag) is accepted instead of exiting 2 like --base."
+        },
+        {
+          "id": "C6-D2",
+          "severity": "minor",
+          "description": "resolveCommit throws when --base names no commit, but the direct-run block calls measure() outside the try/catch that handles parseArgs, so a bad --base ends in an uncaught stack trace instead of a one-line usage error with exit 2."
+        }
+      ]
+    },
+    {
+      "caseId": "C7",
+      "label": "clean",
+      "commit": "d106a5582",
+      "fixedBy": null,
+      "oracle": [],
+      "note": "No later commit touches scripts/evaluate-convergence-efficiency.mjs (checked 2026-12-15)."
+    },
+    {
+      "caseId": "C8",
+      "label": "clean",
+      "commit": "1400bcc47",
+      "fixedBy": null,
+      "oracle": [],
+      "note": "No later commit touches src/lib/execution-strategy-shadow.mjs (checked 2026-12-15)."
+    },
+    {
+      "caseId": "C9",
+      "label": "clean",
+      "commit": "830d13277",
+      "fixedBy": null,
+      "oracle": [],
+      "note": "No later commit touches src/lib/reviewer-independence.mjs (checked 2026-12-15)."
     }
   ]
 }
