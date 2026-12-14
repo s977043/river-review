@@ -105,7 +105,7 @@
   "properties": {
     "id": {
       "type": "string",
-      "description": "Unique identifier for the skill (recommended: rr-xxxx)",
+      "description": "Unique identifier for the skill. Use kebab-case with no prefix such as rr-, matching the name of the directory that holds the skill (e.g. security-basic)",
       "minLength": 1
     },
     "name": {
