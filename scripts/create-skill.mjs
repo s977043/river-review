@@ -6,15 +6,20 @@
  */
 
 import { readFileSync, writeFileSync, mkdirSync, cpSync, existsSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
+import { isDirectRun } from './lib/is-direct-run.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(__dirname, '..');
-const templateDir = join(repoRoot, 'scripts/templates/skill');
-const skillsDir = join(repoRoot, 'skills');
+const defaultTemplateDir = join(repoRoot, 'scripts/templates/skill');
+const defaultSkillsDir = join(repoRoot, 'skills');
+const streamDirs = ['core', 'upstream', 'midstream', 'downstream'];
+// The loader reads skill.yaml instead of SKILL.md when both exist
+// (runners/core/skill-loader.mjs listSkillFiles), so the generated skill must not carry it.
+const excludedTemplateFiles = new Set(['skill.yaml']);
 
 /**
  * Prompt user for input with retry on validation failure
@@ -41,12 +46,19 @@ async function prompt(rl, question, defaultValue, validator = null) {
 /**
  * Validate skill ID format
  */
-function validateSkillId(id) {
+export function validateSkillId(id) {
   if (!id) return 'スキルIDは必須です';
-  if (!/^[a-z0-9-]+$/.test(id)) {
-    return 'スキルIDは小文字、数字、ハイフンのみ使用できます';
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) {
+    return 'スキルIDは kebab-case（小文字・数字をハイフンで区切る）で指定してください';
+  }
+  if (id.startsWith('rr-')) {
+    return 'スキルIDに rr- 接頭辞は付けません（例: code-quality）';
   }
   return true;
+}
+
+function findExistingSkillDir(skillsDir, id) {
+  return streamDirs.map((dir) => join(skillsDir, dir, id)).find((path) => existsSync(path));
 }
 
 /**
@@ -120,14 +132,66 @@ function processTemplateFile(sourcePath, targetPath, replacements) {
 }
 
 /**
+ * Generate skills/<phase>/<id>/ from the template.
+ * @returns {string} the generated skill directory
+ */
+export function createSkillFromTemplate(
+  { id, version, name, description, phase, applyTo, tags, severity },
+  { skillsDir = defaultSkillsDir, templateDir = defaultTemplateDir } = {}
+) {
+  const idError = validateSkillId(id);
+  if (idError !== true) throw new Error(idError);
+  const existing = findExistingSkillDir(skillsDir, id);
+  if (existing) throw new Error(`スキルは既に存在します: ${existing}`);
+
+  const skillPath = join(skillsDir, phase, id);
+  const replacements = {
+    '<skill-id>': id,
+    '<Skill Name>': name,
+    '<What this skill does>': description,
+    "'0.1.0'": `'${version}'`,
+    // Multi-line patterns
+    "  - 'src/**/*.ts'\n  - 'tests/**/*.test.ts'": applyTo.map((p) => `  - '${p}'`).join('\n'),
+    // Tag patterns
+    '  - example\n  - category':
+      tags.length > 0 ? tags.map((t) => `  - ${t}`).join('\n') : '  - example',
+    // YAML value patterns (more specific)
+    'category: midstream': `category: ${phase}`,
+    'phase: midstream': `phase: ${phase}`,
+    'severity: minor': `severity: ${severity}`,
+  };
+
+  cpSync(templateDir, skillPath, {
+    recursive: true,
+    filter: (src) => !excludedTemplateFiles.has(relative(templateDir, src)),
+  });
+
+  const filesToProcess = [
+    'SKILL.md',
+    'README.md',
+    'prompt/system.md',
+    'prompt/user.md',
+    'eval/promptfoo.yaml',
+  ];
+  for (const file of filesToProcess) {
+    const sourcePath = join(skillPath, file);
+    if (existsSync(sourcePath)) {
+      processTemplateFile(sourcePath, sourcePath, replacements);
+      console.log(`  ✅ ${file}`);
+    }
+  }
+  return skillPath;
+}
+
+/**
  * Main function
  */
 async function main() {
   console.log('🚀 新しいスキルを作成\n');
 
   // Check template directory existence
-  if (!existsSync(templateDir)) {
-    console.error(`❌ テンプレートディレクトリが見つかりません: ${templateDir}`);
+  if (!existsSync(defaultTemplateDir)) {
+    console.error(`❌ テンプレートディレクトリが見つかりません: ${defaultTemplateDir}`);
     process.exit(1);
   }
 
@@ -135,17 +199,12 @@ async function main() {
 
   try {
     // Collect user input with validation and retry
-    const id = await prompt(
-      rl,
-      'スキルID（例: rr-midstream-code-quality-001）',
-      null,
-      validateSkillId
-    );
+    const id = await prompt(rl, 'スキルID（例: code-quality）', null, validateSkillId);
 
     // Check if skill already exists
-    const skillPath = join(skillsDir, id);
-    if (existsSync(skillPath)) {
-      console.error(`❌ スキルは既に存在します: ${skillPath}`);
+    const existing = findExistingSkillDir(defaultSkillsDir, id);
+    if (existing) {
+      console.error(`❌ スキルは既に存在します: ${existing}`);
       rl.close();
       process.exit(1);
     }
@@ -194,47 +253,18 @@ async function main() {
 
     rl.close();
 
-    // Prepare replacements with more specific patterns first
-    const replacements = {
-      // Most specific patterns first to avoid unintended replacements
-      'rr-<phase>-<category>-<number>': id,
-      '<Skill Name>': name,
-      '<What this skill does>': description,
-      "'0.1.0'": `'${version}'`,
-      // Multi-line patterns
-      "  - 'src/**/*.ts'\n  - 'tests/**/*.test.ts'": applyToArray
-        .map((p) => `  - '${p}'`)
-        .join('\n'),
-      // Tag patterns
-      '  - example\n  - category':
-        tagsArray.length > 0 ? tagsArray.map((t) => `  - ${t}`).join('\n') : '  - example',
-      // YAML value patterns (more specific)
-      'category: midstream': `category: ${phase}`,
-      'phase: midstream': `phase: ${phase}`,
-      'severity: minor': `severity: ${severity}`,
-    };
-
     console.log('\n📝 スキルファイルを作成中...\n');
 
-    // Copy template structure
-    cpSync(templateDir, skillPath, { recursive: true });
-
-    // Process template files
-    const filesToProcess = [
-      'SKILL.md',
-      'README.md',
-      'prompt/system.md',
-      'prompt/user.md',
-      'eval/promptfoo.yaml',
-    ];
-
-    for (const file of filesToProcess) {
-      const sourcePath = join(skillPath, file);
-      if (existsSync(sourcePath)) {
-        processTemplateFile(sourcePath, sourcePath, replacements);
-        console.log(`  ✅ ${file}`);
-      }
-    }
+    const skillPath = createSkillFromTemplate({
+      id,
+      version,
+      name,
+      description,
+      phase,
+      applyTo: applyToArray,
+      tags: tagsArray,
+      severity,
+    });
 
     console.log(`\n✅ スキルを作成しました: ${skillPath}\n`);
     console.log('次のステップ:');
@@ -242,8 +272,9 @@ async function main() {
     console.log('  2. prompt/system.md と prompt/user.md を編集');
     console.log('  3. fixtures/ にテストフィクスチャを追加');
     console.log('  4. golden/ に期待される出力を追加');
-    console.log('  5. バリデーション実行: npm run validate:skill-yaml');
-    console.log('  6. テスト実行: npx promptfoo eval（設定済みの場合）\n');
+    console.log('  5. skills/registry.yaml にエントリを追加');
+    console.log('  6. バリデーション実行: npm run skills:validate');
+    console.log('  7. テスト実行: npx promptfoo eval（設定済みの場合）\n');
   } catch (error) {
     rl.close();
     console.error('❌ エラー:', error.message);
@@ -251,4 +282,6 @@ async function main() {
   }
 }
 
-main();
+if (isDirectRun(import.meta.url)) {
+  main();
+}

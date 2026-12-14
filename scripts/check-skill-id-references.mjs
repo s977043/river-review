@@ -50,7 +50,6 @@ const EXCLUDE = [
 const ALLOWED_LEGACY_IDS = new Set([
   'rr-midstream-example-001', // skills/README.md の doc 例示
   'rr-midstream-newcheck-001', // eval-driven-skill-design の「新規 check 追加」例示
-  'rr-midstream-code-quality-001', // create-skill.mjs のテンプレート例示
   'rr-midstream-performance-001', // setup script（要移行判定）
   'rr-midstream-performance-002', // setup script（要移行判定）
   'rr-midstream-plan-conformance-001', // plan-conformance-demo の期待値 fixture
