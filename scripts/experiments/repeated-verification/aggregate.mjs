@@ -32,9 +32,9 @@ for (const c of cases) {
       const r = JSON.parse(readFileSync(file, 'utf8'));
       condition ??= {
         instructionDigest: r.instructionDigest,
-        skillVersion: 'repeated-verification-prompt-v1',
+        skillVersion: 'repeated-verification-bundle-v2',
         model: (r.model ?? ['unknown']).join('+'),
-        harness: 'claude-p',
+        harness: 'claude-p-safe-mode-no-tools',
       };
       passes.push({
         executionId: id,
