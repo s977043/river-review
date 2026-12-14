@@ -58,7 +58,18 @@ module.exports = {
   projectName,
   trailingSlash: true,
   i18n: { defaultLocale: 'ja', locales: ['ja'] },
-  themes: ['@docusaurus/theme-mermaid'],
+  themes: [
+    '@docusaurus/theme-mermaid',
+    [
+      require.resolve('@easyops-cn/docusaurus-search-local'),
+      {
+        hashed: true,
+        language: ['ja'],
+        docsRouteBasePath,
+        indexBlog: false,
+      },
+    ],
+  ],
   presets: [
     [
       '@docusaurus/preset-classic',
