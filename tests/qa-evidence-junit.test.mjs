@@ -466,6 +466,107 @@ describe('convertJunitToQaEvidence', () => {
     assertAccepted(exitCodeOnly.evidence);
   });
 
+  test('a given command and exitCode dropped with left-out attempts stay in the first gap', () => {
+    const { evidence } = convert(
+      MIXED,
+      { 'AC-1': ['renders header'] },
+      { command: 'npm test', exitCode: 1 }
+    );
+    assert.equal(evidence.verification[0].attempts, undefined);
+    assert.equal(
+      evidence.gaps.items[0],
+      'Converted from JUnit XML. Expected values, basis, assertions, command, exit code, ' +
+        'execution.runner and environment.os are not in JUnit and are left unfilled. ' +
+        'The given command and exit code are not recorded for the 1 AC whose attempts are ' +
+        'left out.'
+    );
+    assertAccepted(evidence);
+  });
+
+  test('the count of ACs whose attempts are left out is in the first gap', () => {
+    const { evidence } = convert(
+      NODE_TEST,
+      { 'AC-1': ['accepts valid password'], 'AC-2': ['top level throws'] },
+      { command: 'npm test' }
+    );
+    assert.deepEqual(
+      evidence.verification.map(({ status, attempts }) => [status, attempts]),
+      [
+        ['PASS', undefined],
+        ['FAIL', undefined],
+      ]
+    );
+    assert.match(
+      evidence.gaps.items[0],
+      / The given command is not recorded for the 2 ACs whose attempts are left out\.$/
+    );
+  });
+
+  test('a given command and exitCode with no attempt in any AC stay in the first gap', () => {
+    for (const mapping of [
+      { 'AC-1': ['rejects expired token'] },
+      { 'AC-1': ['not in the report'] },
+    ]) {
+      const { evidence } = convert(MIXED, mapping, { command: 'npm test', exitCode: 0 });
+      assert.equal(evidence.verification[0].attempts, undefined);
+      assert.equal(
+        evidence.gaps.items[0],
+        'Converted from JUnit XML. Expected values, basis, assertions, command, exit code, ' +
+          'execution.runner and environment.os are not in JUnit and are left unfilled. ' +
+          'The given command and exit code are not recorded for any AC, because no AC has ' +
+          'an attempt.'
+      );
+      assertAccepted(evidence);
+    }
+  });
+
+  test('when only some ACs lose their attempts, the first gap says the others recorded them', () => {
+    const { evidence } = convert(
+      MIXED,
+      { 'AC-1': ['returns 200'], 'AC-2': ['renders header'] },
+      { command: 'npm test', exitCode: 0 }
+    );
+    assert.equal(byAc(evidence).get('AC-1').attempts[0].command, 'npm test');
+    assert.equal(byAc(evidence).get('AC-2').attempts, undefined);
+    assert.equal(
+      evidence.gaps.items[0],
+      'Converted from JUnit XML. Expected values, basis, assertions, command, exit code, ' +
+        'execution.runner and environment.os are not in JUnit and are left unfilled. ' +
+        'The given command and exit code are not recorded for the 1 AC whose attempts are ' +
+        'left out (recorded in the attempts of the other ACs).'
+    );
+    assertAccepted(evidence);
+  });
+
+  test('a SKIP AC without attempts beside an AC with attempts leaves the first gap as is', () => {
+    const { evidence } = convert(
+      MIXED,
+      { 'AC-1': ['returns 200'], 'AC-2': ['rejects expired token'] },
+      { command: 'npm test', exitCode: 0 }
+    );
+    assert.equal(byAc(evidence).get('AC-2').status, 'SKIP');
+    assert.equal(
+      evidence.gaps.items[0],
+      'Converted from JUnit XML. Expected values, basis, assertions, execution.runner and ' +
+        'environment.os are not in JUnit and are left unfilled.'
+    );
+  });
+
+  test('with startedAt, a given command and exitCode are recorded and not in the first gap', () => {
+    const { evidence } = convert(
+      MIXED,
+      { 'AC-1': ['renders header'] },
+      { command: 'npm test', exitCode: 1, startedAt: '2026-12-02T09:00:00+09:00' }
+    );
+    assert.equal(evidence.verification[0].attempts[0].command, 'npm test');
+    assert.equal(evidence.verification[0].attempts[0].exitCode, 1);
+    assert.equal(
+      evidence.gaps.items[0],
+      'Converted from JUnit XML. Expected values, basis, assertions, execution.runner and ' +
+        'environment.os are not in JUnit and are left unfilled.'
+    );
+  });
+
   test('an invalid command is an error, never ignored', () => {
     for (const command of [null, '', '   ', 42, 'x'.repeat(JUNIT_LIMITS.commandLength + 1)]) {
       const result = convert(MIXED, { 'AC-1': ['returns 200'] }, { command });
