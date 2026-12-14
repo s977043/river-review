@@ -538,6 +538,7 @@ export function convertJunitToQaEvidence({
   const matchedLines = [];
   const used = new Set();
   let attemptsLeftOut = 0;
+  let attemptsWritten = 0;
   const verification = normalized.criteria.map(({ acId, entries }) => {
     const matched = new Set();
     const missing = [];
@@ -589,6 +590,7 @@ export function convertJunitToQaEvidence({
             'offset. Give the run start time with --started-at to record them.'
         );
       } else {
+        attemptsWritten += 1;
         result.attempts = [
           {
             startedAt: times[0],
@@ -606,11 +608,18 @@ export function convertJunitToQaEvidence({
   });
 
   const unused = parsed.testcases.length - used.size;
-  // command and exitCode live only in attempts, so an AC without attempts drops the given ones.
+  // command and exitCode live only in attempts, so they are dropped when a PASS / FAIL AC has no
+  // attempts or when no AC has any.
+  const dropping = attemptsLeftOut > 0 || attemptsWritten === 0;
   const dropped = [
-    ...(command !== undefined && attemptsLeftOut > 0 ? ['command'] : []),
-    ...(exitCode !== undefined && attemptsLeftOut > 0 ? ['exit code'] : []),
+    ...(command !== undefined && dropping ? ['command'] : []),
+    ...(exitCode !== undefined && dropping ? ['exit code'] : []),
   ];
+  const droppedFor =
+    attemptsLeftOut > 0
+      ? `the ${attemptsLeftOut} ${attemptsLeftOut === 1 ? 'AC' : 'ACs'} whose attempts are left out` +
+        (attemptsWritten > 0 ? ' (recorded in the attempts of the other ACs)' : '')
+      : 'any AC, because no AC has an attempt';
   const unfilled = [
     'Expected values',
     'basis',
@@ -625,8 +634,7 @@ export function convertJunitToQaEvidence({
       (dropped.length === 0
         ? ''
         : ` The given ${dropped.join(' and ')} ${dropped.length === 1 ? 'is' : 'are'} not ` +
-          `recorded for the ${attemptsLeftOut} ` +
-          'ACs whose attempts are left out.')
+          `recorded for ${droppedFor}.`)
   );
   if (unused > 0) gaps.push(`${unused} testcases in the JUnit report are not mapped to any AC`);
   // Problems come first so that clipping to the gap limit drops the matched lists before them.
