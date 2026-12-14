@@ -16724,6 +16724,8 @@ function convertJunitToQaEvidence({
   const gaps = [];
   const matchedLines = [];
   const used = new Set();
+  let attemptsLeftOut = 0;
+  let attemptsWritten = 0;
   const verification = normalized.criteria.map(({ acId, entries }) => {
     const matched = new Set();
     const missing = [];
@@ -16768,12 +16770,14 @@ function convertJunitToQaEvidence({
         .filter((time) => time !== null)
         .sort((a, b) => Date.parse(a) - Date.parse(b));
       if (times.length < matched.size) {
+        attemptsLeftOut += 1;
         gaps.push(
           `${acId}: attempts are left out because ${matched.size - times.length} of ` +
             `${matched.size} matched testcases have no testsuite timestamp with a time-zone ` +
             'offset. Give the run start time with --started-at to record them.'
         );
       } else {
+        attemptsWritten += 1;
         result.attempts = [
           {
             startedAt: times[0],
@@ -16791,17 +16795,33 @@ function convertJunitToQaEvidence({
   });
 
   const unused = parsed.testcases.length - used.size;
+  // command and exitCode live only in attempts, so they are dropped when a PASS / FAIL AC has no
+  // attempts or when no AC has any.
+  const dropping = attemptsLeftOut > 0 || attemptsWritten === 0;
+  const dropped = [
+    ...(command !== undefined && dropping ? ['command'] : []),
+    ...(exitCode !== undefined && dropping ? ['exit code'] : []),
+  ];
+  const droppedFor =
+    attemptsLeftOut > 0
+      ? `the ${attemptsLeftOut} ${attemptsLeftOut === 1 ? 'AC' : 'ACs'} whose attempts are left out` +
+        (attemptsWritten > 0 ? ' (recorded in the attempts of the other ACs)' : '')
+      : 'any AC, because no AC has an attempt';
   const unfilled = [
     'Expected values',
     'basis',
     'assertions',
-    ...(command === undefined ? ['command'] : []),
-    ...(exitCode === undefined ? ['exit code'] : []),
+    ...(command === undefined || dropped.includes('command') ? ['command'] : []),
+    ...(exitCode === undefined || dropped.includes('exit code') ? ['exit code'] : []),
     'execution.runner',
   ];
   gaps.unshift(
     `Converted from JUnit XML. ${unfilled.join(', ')} and environment.os are not in JUnit ` +
-      'and are left unfilled.'
+      'and are left unfilled.' +
+      (dropped.length === 0
+        ? ''
+        : ` The given ${dropped.join(' and ')} ${dropped.length === 1 ? 'is' : 'are'} not ` +
+          `recorded for ${droppedFor}.`)
   );
   if (unused > 0) gaps.push(`${unused} testcases in the JUnit report are not mapped to any AC`);
   // Problems come first so that clipping to the gap limit drops the matched lists before them.
