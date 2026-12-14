@@ -11,7 +11,22 @@ Riverbed Memory v1 is already implemented (#474, `src/lib/riverbed-memory.mjs`).
 
 Riverbed Memory is the place where context settles—like how a riverbed holds the traces of past flows. It remembers architectural decisions, WontFix items, and prior review outcomes so River Review can stay consistent across PRs and releases. Think of it as a lightweight, auditable memory layer that keeps the stream grounded.
 
-For implementation and operations, see `pages/guides/use-riverbed-memory.md`. For storage details, see `pages/reference/riverbed-storage.md`.
+For implementation and operations, see [Use Riverbed Memory](../guides/use-riverbed-memory.en.md). For storage details, see [Riverbed Memory Storage Design](../reference/riverbed-storage.en.md).
+
+## The memory loop
+
+The diagram below shows the cycle: the judgment a person makes on review results is recorded in Riverbed Memory, and the next review loads it so the same judgment does not have to be made again.
+
+```mermaid
+flowchart LR
+  Review["Review run<br/>river run"] --> Findings["findings"]
+  Findings --> Judge["Human judgment<br/>false positive, accepted risk"]
+  Judge -->|river suppression add| Index[".river/memory/index.json"]
+  Index -->|loaded by next review| Review
+```
+
+- Write: `river suppression add` appends a suppression entry (`src/lib/suppression.mjs`). Eval results can be appended with `npm run eval:all -- --persist-memory`.
+- Read: a `river run` review loads `.river/memory/index.json` (`loadReviewMemory` in `src/lib/memory-context.mjs`) and applies suppression entries to the findings (`src/lib/suppression-apply.mjs`).
 
 ## Scope (v0 → v1 → v2)
 
