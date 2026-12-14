@@ -81,13 +81,19 @@ describe('plugin-task-checkpoint-hook.sh (#2054 PR-5)', () => {
     const pluginRoot = path.join(install, 'river-review');
     fs.cpSync(path.join(REPO_ROOT, 'plugin-dist', 'river-review'), pluginRoot, { recursive: true });
     assert.ok(!fs.existsSync(path.join(pluginRoot, 'node_modules')));
+    // The hook tries `npx --no-install river-review` first; an empty npm prefix keeps a
+    // river-review installed globally on the machine from answering instead of the bundle.
+    const emptyPrefix = fs.mkdtempSync(path.join(os.tmpdir(), 'river-hook-npm-prefix-'));
+    t.after(() => fs.rmSync(emptyPrefix, { recursive: true, force: true }));
     const env = {
       ...process.env,
       CLAUDE_PROJECT_DIR: dir,
       CLAUDE_PLUGIN_ROOT: pluginRoot,
       TMPDIR: tmp,
+      npm_config_prefix: emptyPrefix,
     };
     delete env.RIVER_REPO_ROOT;
+    delete env.NPM_CONFIG_PREFIX;
 
     const result = await runHook({
       cwd: dir,
