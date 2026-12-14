@@ -20,7 +20,7 @@ const answers = {
   id: 'demo-check',
   version: '0.2.0',
   name: 'Demo Check',
-  description: 'Checks demo things',
+  description: 'Review skill: checks "demo" things',
   phase: 'downstream',
   applyTo: ['src/**/*.js'],
   tags: ['demo'],
@@ -54,6 +54,7 @@ describe('createSkillFromTemplate', () => {
     assert.equal(skill.metadata.id, 'demo-check');
     assert.equal(skill.metadata.id, path.basename(path.dirname(files[0])));
     assert.equal(skill.metadata.name, 'Demo Check');
+    assert.equal(skill.metadata.description, 'Review skill: checks "demo" things');
     assert.equal(skill.metadata.version, '0.2.0');
     assert.equal(skill.metadata.category, 'downstream');
     assert.equal(skill.metadata.phase, 'downstream');

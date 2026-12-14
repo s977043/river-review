@@ -57,7 +57,7 @@ export function validateSkillId(id) {
   return true;
 }
 
-function findExistingSkillDir(skillsDir, id) {
+export function findExistingSkillDir(skillsDir, id) {
   return streamDirs.map((dir) => join(skillsDir, dir, id)).find((path) => existsSync(path));
 }
 
@@ -141,12 +141,17 @@ export function createSkillFromTemplate(
 ) {
   const idError = validateSkillId(id);
   if (idError !== true) throw new Error(idError);
+  const phaseError = validatePhase(phase);
+  if (phaseError !== true) throw new Error(phaseError);
   const existing = findExistingSkillDir(skillsDir, id);
   if (existing) throw new Error(`スキルは既に存在します: ${existing}`);
 
   const skillPath = join(skillsDir, phase, id);
   const replacements = {
     '<skill-id>': id,
+    // JSON strings are valid YAML scalars, so a ': ' in user input cannot break the front matter.
+    'name: <Skill Name>': `name: ${JSON.stringify(name)}`,
+    'description: <What this skill does>': `description: ${JSON.stringify(description)}`,
     '<Skill Name>': name,
     '<What this skill does>': description,
     "'0.1.0'": `'${version}'`,
@@ -177,7 +182,6 @@ export function createSkillFromTemplate(
     const sourcePath = join(skillPath, file);
     if (existsSync(sourcePath)) {
       processTemplateFile(sourcePath, sourcePath, replacements);
-      console.log(`  ✅ ${file}`);
     }
   }
   return skillPath;
