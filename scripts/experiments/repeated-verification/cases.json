@@ -1,0 +1,53 @@
+{
+  "kind": "repeated-verification-cases/v1",
+  "note": "The oracle is never shown to reviewers. Each case is the commit that introduced a defect later fixed on main (or, for the clean case, a commit with no later change to its file). Reviewers run in a detached checkout of the commit.",
+  "cases": [
+    {
+      "caseId": "C1",
+      "label": "bug",
+      "commit": "166990786",
+      "fixedBy": "cebc9f2b3",
+      "oracle": [
+        {
+          "id": "C1-D1",
+          "severity": "major",
+          "description": "diffReviews gains currentLlmNotExecuted and `river runs diff` passes it, but formatBaselineRegression in src/cli/commands/run.mjs still calls diffReviews without it, so `river run --baseline` on a no-LLM run labels absent findings resolved instead of not_executed."
+        }
+      ]
+    },
+    {
+      "caseId": "C2",
+      "label": "bug",
+      "commit": "2e6fbe3f9",
+      "fixedBy": "41f19c244",
+      "oracle": [
+        {
+          "id": "C2-D1",
+          "severity": "major",
+          "description": "The Finding Critic judges relevance against prBody, but runReviewPlan and runReviewExecReplay in src/lib/review-plan.mjs call generateReview without prBody, so with the Critic on every finding on those paths sees an empty ask and is escalated to human review."
+        }
+      ]
+    },
+    {
+      "caseId": "C3",
+      "label": "bug",
+      "commit": "2ecff31ba",
+      "fixedBy": "abc6baf1a",
+      "oracle": [
+        {
+          "id": "C3-D1",
+          "severity": "major",
+          "description": "applySuppressions skips a suppression only when context.active === false; an entry whose active is present but falsy (0, null, '') keeps suppressing although the schema requires active to be true."
+        }
+      ]
+    },
+    {
+      "caseId": "C4",
+      "label": "clean",
+      "commit": "0685d961e",
+      "fixedBy": null,
+      "oracle": [],
+      "note": "No later commit touches scripts/harness/permission-prompt-report.mjs (checked 2026-12-14). Clean means no known defect, not proven absence."
+    }
+  ]
+}
