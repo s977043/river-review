@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.144.0](https://github.com/s977043/river-review/compare/v1.143.0...v1.144.0) (2026-12-14)
+
+
+### Features
+
+* **loop:** add opt-in repeated review ledger with API-free fixtures ([#3013](https://github.com/s977043/river-review/issues/3013)) ([#3015](https://github.com/s977043/river-review/issues/3015)) ([138b86d](https://github.com/s977043/river-review/commit/138b86d18a1d61b6290500bbaf89cce151a09956))
+
 ## [1.143.0](https://github.com/s977043/river-review/compare/v1.142.0...v1.143.0) (2026-12-14)
 
 
