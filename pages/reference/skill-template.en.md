@@ -2,8 +2,8 @@
 
 The base template for creating new skills is located at `skills/_template.md`.
 
-- For step-by-step instructions, see: `guides/add-new-skill`
-- For specification and metadata details, see: `reference/skill-metadata`
+- For step-by-step instructions, see: [Adding a Skill](../guides/add-new-skill.en.md)
+- For required fields and the metadata specification, see: [Skill Schema](./skill-schema.en.md#required-fields)
 
 ## Template structure
 
@@ -48,5 +48,5 @@ Router skills (routing skills) basic form:
 
 ## Related documentation
 
-- Pattern design details: `.claude/skills/skill-creator/references/design-principles.md`
-- Claude Code skill template: `.claude/skills/skill-creator/assets/basic-skill-template.md`
+- How to choose a pattern: the "Pattern declaration" section of `skills/_template.md`
+- How to write the skill body: [Skill Authoring Guide](../guides/write-a-skill.en.md)
