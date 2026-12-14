@@ -1,0 +1,59 @@
+{
+  "executionId": "C1-t3-p1",
+  "caseId": "C1",
+  "trial": 3,
+  "pass": 1,
+  "commit": "166990786",
+  "instructionDigest": "126c1428e5953e309a2594840990873ce1eecb175196612504d072b065aed69f",
+  "status": "completed",
+  "findings": [
+    {
+      "ruleId": "review",
+      "file": "src/lib/review-coverage.mjs",
+      "line": 255,
+      "severity": "minor",
+      "message": "The fix covers only review-differ. The coverage-object incompleteness predicate that loop-signal.mjs uses for CONVERGED demotion still reads only `reviewCoverage`, so an `llmNotExecuted: true` latest run with empty findings normalizes to `unknown`, is not demoted, and can still yield CONVERGED through runs diff.",
+      "evidence": "The predicate's own doc says its input is `@param {object|null|undefined} coverage  A run's reviewCoverage object` and that it is shared by `loop-signal.mjs` (`CONVERGED` demotion, #2331). The new `normalizeRunCoverageStatus(record)` is called only from review-differ.mjs, and runs.mjs passes the raw `latestRunArtifact`/`run2` to `deriveLoopSignalFromRunsDiff` with nothing changed there."
+    }
+  ],
+  "exitCode": 0,
+  "tokens": 16872,
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 1493,
+    "cache_read_input_tokens": 14378,
+    "output_tokens": 999,
+    "output_tokens_details": {
+      "thinking_tokens": 659
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 1493,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 999,
+        "cache_read_input_tokens": 14378,
+        "cache_creation_input_tokens": 1493,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 1493
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "ms": 10018,
+  "numTurns": 1,
+  "costUsd": 0.0348076,
+  "model": ["claude-opus-5-5"]
+}

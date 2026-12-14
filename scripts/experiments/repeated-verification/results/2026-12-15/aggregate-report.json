@@ -1,0 +1,1472 @@
+{
+  "cases": [
+    {
+      "caseId": "C1",
+      "label": "bug",
+      "trials": [
+        {
+          "trial": 1,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 3,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C1-D1"],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": ["C1-D1"],
+              "newValidSincePreviousPrefix": 1,
+              "recall": 1,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": ["C1-D1"],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 1,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 2,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 3,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C1-D1"],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": ["C1-D1"],
+              "newValidSincePreviousPrefix": 1,
+              "recall": 1,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": ["C1-D1"],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 1,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 3,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 3,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C1-D1"],
+              "falsePositives": 0,
+              "unjudged": 1,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": ["C1-D1"],
+              "newValidSincePreviousPrefix": 1,
+              "recall": 1,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 1,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": ["C1-D1"],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 1,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 1,
+              "labelErrors": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "caseId": "C2",
+      "label": "bug",
+      "trials": [
+        {
+          "trial": 1,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 18,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C2-D1"],
+              "falsePositives": 0,
+              "unjudged": 4,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C2-D1"],
+              "falsePositives": 0,
+              "unjudged": 12,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C2-D1"],
+              "falsePositives": 0,
+              "unjudged": 18,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 2,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 13,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C2-D1"],
+              "falsePositives": 0,
+              "unjudged": 3,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C2-D1"],
+              "falsePositives": 0,
+              "unjudged": 9,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C2-D1"],
+              "falsePositives": 0,
+              "unjudged": 13,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 3,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 13,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C2-D1"],
+              "falsePositives": 0,
+              "unjudged": 2,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C2-D1"],
+              "falsePositives": 0,
+              "unjudged": 8,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C2-D1"],
+              "falsePositives": 0,
+              "unjudged": 13,
+              "labelErrors": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "caseId": "C3",
+      "label": "bug",
+      "trials": [
+        {
+          "trial": 1,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 1,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C3-D1"],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C3-D1"],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C3-D1"],
+              "falsePositives": 0,
+              "unjudged": 1,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 2,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 2,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C3-D1"],
+              "falsePositives": 0,
+              "unjudged": 1,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C3-D1"],
+              "falsePositives": 0,
+              "unjudged": 2,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C3-D1"],
+              "falsePositives": 0,
+              "unjudged": 2,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 3,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 1,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C3-D1"],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C3-D1"],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C3-D1"],
+              "falsePositives": 0,
+              "unjudged": 1,
+              "labelErrors": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "caseId": "C4",
+      "label": "clean",
+      "trials": [
+        {
+          "trial": 1,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 0,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 2,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 0,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 3,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 0,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "caseId": "C5",
+      "label": "bug",
+      "trials": [
+        {
+          "trial": 1,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 0,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C5-D1"],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C5-D1"],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C5-D1"],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 2,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 1,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C5-D1"],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C5-D1"],
+              "falsePositives": 0,
+              "unjudged": 1,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C5-D1"],
+              "falsePositives": 0,
+              "unjudged": 1,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 3,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 0,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C5-D1"],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C5-D1"],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": ["C5-D1"],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "caseId": "C6",
+      "label": "bug",
+      "trials": [
+        {
+          "trial": 1,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 0,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 2,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 1,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": ["C6-D1"],
+              "newValidSincePreviousPrefix": 1,
+              "recall": 0.5,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": ["C6-D1"],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0.5,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 3,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 0,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": 0,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "caseId": "C7",
+      "label": "clean",
+      "trials": [
+        {
+          "trial": 1,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 0,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 2,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 0,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 3,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 0,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "caseId": "C8",
+      "label": "clean",
+      "trials": [
+        {
+          "trial": 1,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 0,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 2,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 0,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 3,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 0,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "caseId": "C9",
+      "label": "clean",
+      "trials": [
+        {
+          "trial": 1,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 0,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 2,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 0,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        },
+        {
+          "trial": 3,
+          "attempted": 5,
+          "ledgerStatus": "minimum-reached",
+          "validPassCount": 5,
+          "excluded": [],
+          "candidateKeys": 0,
+          "rows": [
+            {
+              "prefix": 1,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 3,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            },
+            {
+              "prefix": 5,
+              "status": "evaluated",
+              "detectedOracleIds": [],
+              "newValidSincePreviousPrefix": 0,
+              "recall": null,
+              "severeMisses": [],
+              "falsePositives": 0,
+              "unjudged": 0,
+              "labelErrors": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "bugRecall": {
+      "metric": "recall",
+      "notEvaluable": 0,
+      "prefixes": [
+        {
+          "prefix": 1,
+          "n": 15,
+          "missing": 0,
+          "min": 0,
+          "max": 0,
+          "mean": 0
+        },
+        {
+          "prefix": 3,
+          "n": 15,
+          "missing": 0,
+          "min": 0,
+          "max": 1,
+          "mean": 0.23333333333333334
+        },
+        {
+          "prefix": 5,
+          "n": 15,
+          "missing": 0,
+          "min": 0,
+          "max": 1,
+          "mean": 0.23333333333333334
+        }
+      ]
+    },
+    "bugFalsePositives": {
+      "metric": "falsePositives",
+      "notEvaluable": 0,
+      "prefixes": [
+        {
+          "prefix": 1,
+          "n": 15,
+          "missing": 0,
+          "min": 0,
+          "max": 0,
+          "mean": 0
+        },
+        {
+          "prefix": 3,
+          "n": 15,
+          "missing": 0,
+          "min": 0,
+          "max": 0,
+          "mean": 0
+        },
+        {
+          "prefix": 5,
+          "n": 15,
+          "missing": 0,
+          "min": 0,
+          "max": 0,
+          "mean": 0
+        }
+      ]
+    },
+    "bugUnjudged": {
+      "metric": "unjudged",
+      "notEvaluable": 0,
+      "prefixes": [
+        {
+          "prefix": 1,
+          "n": 15,
+          "missing": 0,
+          "min": 0,
+          "max": 4,
+          "mean": 0.7333333333333333
+        },
+        {
+          "prefix": 3,
+          "n": 15,
+          "missing": 0,
+          "min": 0,
+          "max": 12,
+          "mean": 2.2
+        },
+        {
+          "prefix": 5,
+          "n": 15,
+          "missing": 0,
+          "min": 0,
+          "max": 18,
+          "mean": 3.3333333333333335
+        }
+      ]
+    },
+    "cleanFalsePositives": {
+      "metric": "falsePositives",
+      "notEvaluable": 0,
+      "prefixes": [
+        {
+          "prefix": 1,
+          "n": 12,
+          "missing": 0,
+          "min": 0,
+          "max": 0,
+          "mean": 0
+        },
+        {
+          "prefix": 3,
+          "n": 12,
+          "missing": 0,
+          "min": 0,
+          "max": 0,
+          "mean": 0
+        },
+        {
+          "prefix": 5,
+          "n": 12,
+          "missing": 0,
+          "min": 0,
+          "max": 0,
+          "mean": 0
+        }
+      ]
+    },
+    "cleanUnjudged": {
+      "metric": "unjudged",
+      "notEvaluable": 0,
+      "prefixes": [
+        {
+          "prefix": 1,
+          "n": 12,
+          "missing": 0,
+          "min": 0,
+          "max": 0,
+          "mean": 0
+        },
+        {
+          "prefix": 3,
+          "n": 12,
+          "missing": 0,
+          "min": 0,
+          "max": 0,
+          "mean": 0
+        },
+        {
+          "prefix": 5,
+          "n": 12,
+          "missing": 0,
+          "min": 0,
+          "max": 0,
+          "mean": 0
+        }
+      ]
+    }
+  },
+  "verdicts": [
+    {
+      "caseId": "C1",
+      "label": "bug",
+      "distinctFindings": 10,
+      "occurrences": 10,
+      "valid": 9,
+      "invalid": 0,
+      "uncertain": 1,
+      "noVerdict": 0,
+      "matchedOracle": 9
+    },
+    {
+      "caseId": "C2",
+      "label": "bug",
+      "distinctFindings": 44,
+      "occurrences": 44,
+      "valid": 27,
+      "invalid": 0,
+      "uncertain": 17,
+      "noVerdict": 0,
+      "matchedOracle": 0
+    },
+    {
+      "caseId": "C3",
+      "label": "bug",
+      "distinctFindings": 4,
+      "occurrences": 4,
+      "valid": 0,
+      "invalid": 0,
+      "uncertain": 4,
+      "noVerdict": 0,
+      "matchedOracle": 0
+    },
+    {
+      "caseId": "C4",
+      "label": "clean",
+      "distinctFindings": 0,
+      "occurrences": 0,
+      "valid": 0,
+      "invalid": 0,
+      "uncertain": 0,
+      "noVerdict": 0,
+      "matchedOracle": 0
+    },
+    {
+      "caseId": "C5",
+      "label": "bug",
+      "distinctFindings": 1,
+      "occurrences": 1,
+      "valid": 1,
+      "invalid": 0,
+      "uncertain": 0,
+      "noVerdict": 0,
+      "matchedOracle": 0
+    },
+    {
+      "caseId": "C6",
+      "label": "bug",
+      "distinctFindings": 1,
+      "occurrences": 1,
+      "valid": 1,
+      "invalid": 0,
+      "uncertain": 0,
+      "noVerdict": 0,
+      "matchedOracle": 1
+    },
+    {
+      "caseId": "C7",
+      "label": "clean",
+      "distinctFindings": 0,
+      "occurrences": 0,
+      "valid": 0,
+      "invalid": 0,
+      "uncertain": 0,
+      "noVerdict": 0,
+      "matchedOracle": 0
+    },
+    {
+      "caseId": "C8",
+      "label": "clean",
+      "distinctFindings": 0,
+      "occurrences": 0,
+      "valid": 0,
+      "invalid": 0,
+      "uncertain": 0,
+      "noVerdict": 0,
+      "matchedOracle": 0
+    },
+    {
+      "caseId": "C9",
+      "label": "clean",
+      "distinctFindings": 0,
+      "occurrences": 0,
+      "valid": 0,
+      "invalid": 0,
+      "uncertain": 0,
+      "noVerdict": 0,
+      "matchedOracle": 0
+    }
+  ]
+}

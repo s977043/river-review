@@ -1,0 +1,25 @@
+{
+  "caseId": "C5",
+  "verdictsParsed": true,
+  "matchesParsed": true,
+  "items": [
+    {
+      "id": "F1",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/cli/render.mjs",
+        "line": 601,
+        "severity": "minor",
+        "message": "For --reviewers runs where every unit's LLM call failed, isLlmFailedEmptyReview still returns false, so the 'LLM semantic review incomplete' header is not shown.",
+        "evidence": "render reads classifyLlmAttempt(result?.reviewDebug). On the orchestrator path, reviewDebug is runReviewerOrchestration's debug object ({succeededReviewers, failedReviewers, timeoutMs, ...}), which has no llmUsed field. classifyLlmAttempt therefore returns null, even when reviewCoverage marks every unit 'failed' (reviewer_error) and there are no findings. This contradicts the commit's claim that the Markdown header shares the same failure predicate as orchestrator coverage."
+      },
+      "occurrences": ["C5-t2-p2#0"],
+      "verdict": {
+        "id": "F1",
+        "verdict": "valid",
+        "reason": "runReviewerOrchestration's debug object, which the code comment says becomes `reviewDebug`, has no `llmUsed` field, so `classifyLlmAttempt` returns null and the incomplete header is never shown on the `--reviewers` path, even when every unit is recorded as failed."
+      },
+      "oracleId": null
+    }
+  ]
+}

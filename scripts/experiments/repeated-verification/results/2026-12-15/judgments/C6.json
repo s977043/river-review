@@ -1,0 +1,25 @@
+{
+  "caseId": "C6",
+  "verdictsParsed": true,
+  "matchesParsed": true,
+  "items": [
+    {
+      "id": "F1",
+      "finding": {
+        "ruleId": "review",
+        "file": "scripts/measure-after-change-checkpoint.mjs",
+        "line": 462,
+        "severity": "minor",
+        "message": "`--count` is still not validated in the same parseArgs that now rejects a bad `--base`, so a missing or non-numeric value becomes NaN and causes a git failure instead of a usage error (exit 2).",
+        "evidence": "`else if (argv[i] === '--count') options.count = Number(argv[++i]);` turns a missing value into `Number(undefined)` = NaN; `measure` then runs `rev-list -n NaN`, so execFileSync throws an uncaught error outside the new try/catch that exits 2 only for parseArgs errors."
+      },
+      "occurrences": ["C6-t2-p2#0"],
+      "verdict": {
+        "id": "F1",
+        "verdict": "valid",
+        "reason": "`Number(undefined)` や非数値は NaN になり、`rev-list -n NaN` として git に渡されます。git はこれを整数として受け付けずに失敗し、`execFileSync` の throw は parseArgs 用の try/catch の外で起きるため、exit 2 の usage エラーにはならず未捕捉例外で終了します。"
+      },
+      "oracleId": "C6-D1"
+    }
+  ]
+}
