@@ -69,6 +69,7 @@
   許可済みの `mv` を使う（`rm` は `.claude/settings.json` の `permissions.deny` に `Bash(rm:*)` があり実行できない）。
   2026-09-20、PR #2327 の変異復元で同じ事故が再発した（未コミットの修正 1 件が消え、`git status` から
   気づいて再適用した）。変異注入の復元は、注入前に退避したコピーからの `cp` に限ること。
+- `skills/` 配下では `.bak` を残置しないこと。`.gitignore` 済みでも、skill の manifest 再生成（`scripts/generate-skill-manifest.mjs`）がファイル数とチェックサムに数え、CI の Skill schema validation（manifest 鮮度検査）が落ちる（2026-11-25、PR #2952）。変異の退避先は worktree の外（scratchpad）にすること。
 - **変異テストの注入は、自分専用の worktree で行うこと。** 読み取り専用として渡された共有 worktree の
   `src/` を一時的にでも書き換えないこと。並行して別のレビュアーが同じ worktree でテストを実走している
   場合、その結果が汚染される（2026-09-15 のウェーブで、7 観点並列レビューのうち 1 名が共有 worktree で
@@ -248,6 +249,7 @@
   head SHA を完了報告に書くこと（脱出手順は `docs/runbook/bot-pushed-head-kick.md`。オーガナイザーが自分のアカウントで
   空コミットを push する）。2026-10-07 の PR #2558 で発生した。
 - `runners/github-action/dist` への影響は、`scripts/node22.sh npm run build:action` を実行し、`git status` と `git diff --stat runners/github-action/dist` で判断すること。関数名を dist に grep しても判断できない。ncc がチャンク（例 `980.index.mjs`）に分割し、名前が残らないことがある。2026-10-28 の PR #2815 では `formatHtmlOutput` の grep が 0 件で「再ビルド不要」と報告したが、bot が `dist/980.index.mjs` などを再ビルドして push し、CI が止まった。
+- `build:action` の後は `git status` を見て、`origin/main` に無い番号付き dist チャンク（`dist/<数字>.index.mjs(.map)`）が増えていたら commit しないこと。worktree に `node_modules` が無いと主 checkout の依存で解決されて孤児チャンクが生成され、`Action dist freshness` は検出しない（2026-11-13、PR #2885 / PR #2893）。
 - commit が失敗して lint-staged の自動 stash（"lint-staged automatic backup"）が残ったら、drop も apply もしないこと。
   `git stash list` の該当行を完了報告に転記する。2026-10-07 の PR #2556 で発生した。
 - commit message は header と本文の各行を 100 文字以内にすること（commitlint の `header-max-length` /
@@ -260,6 +262,11 @@
 - 検証コマンドをバックグラウンドで起動し、その完了通知を待ったままターンを終えないこと。待っている間にワーカーは停止し、オーガナイザーからは稼働中と区別できない。検証は同期で実行し、10 分を超えるなら打ち切ってその時点の出力と状態を報告する。委託プロンプトが `npm test` の全体実行を求めていても、上記「`npm test`（全体）を走らせないこと」を優先し、矛盾として完了報告に書く（2026-10-22 のウェーブで 2 本のワーカーが全体の `npm test` を待ったまま 13 時間止まった）。
 - 委託プロンプトが CI watch などの長時間の待機を明示的に求めている場合でも、待機が委託元の見積もり時間を超えそうなら、待機に入る前に状態を一度報告すること。途中報告が無いと、オーガナイザーからは停止と区別できない（2026-10-27 の PR #2797 のワーカーは完了まで約 13 時間かかり、途中報告が無かった）。
 - 読み取り専用の委託でも、CLI の出力先とリダイレクト先は `mktemp` などで得た絶対パスで指定すること。Bash の cwd がリセットされたあとに相対パスで書き込むと、対象リポジトリの直下にファイルができる（2026-11-05、#2812 の監査で river-review の直下に `s.json` ができた）。
+- 長時間のコマンド（`npm test` など）は約 180 秒でハーネスによりバックグラウンドへ移される。長時間のコマンドは対象を絞り（例: 関連するテストファイルだけ）、この上限内に終わる形で実行すること。それでもバックグラウンドへ移されたら、完了通知を待たずに「結果は未確定」と報告して終える。全体の結果はオーガナイザーが CI で確認する。バックグラウンドの `npm test` の実行中に編集や commit をすると lint-staged の auto-stash が作業ツリーを書き換えるため、そのテスト結果は無効として扱う（2026-11-09 のウェーブで、PR-0・PR-2・#2874・#2869 の実装ワーカーが通知待ちのまま計 4 回停止した）。
+- `generateReview` / `buildPrompt` を呼ぶテストファイルを新設したら、`docs/development/pipeline-params-checklist.md` の call site 一覧に同じ書式で 1 行足し、`scripts/node22.sh npm run meta:validate` が exit 0 になることを確かめること（2026-11-13 の PR #2914 で漏れ、Meta consistency と Unit tests の 2 件が落ちた）。
+- 変更した Markdown の `npx textlint --no-cache <files>` が exit 0 になったのを見てから `git commit` を実行し、同じターンで並行に投げないこと。pre-commit の textlint で止まると lint-staged は変更を stage したまま元に戻すので、指摘を直してから commit し直す（2026-11-20、QA 証拠 schema のウェーブで、並行に投げた commit が 2 回止まった）。
+- 新しいディレクトリやファイルを足したら、件数や一覧を数える検査（`npm run meta:validate` の Doc enumerations など）は `git add` してから流すこと。この検査は git が追跡しているものだけを数えるので、未追跡のまま流すと件数が合っているように見えて exit 0 になり、CI で初めて落ちる（2026-11-23、PR #2941 で skill を 1 つ足した後の件数の記述が古いまま通り、Meta consistency と Unit tests が落ちた）。
+- Bash の `cd` は次の呼び出しに引き継がれない。worktree を cwd にして（`EnterWorktree`）、`scripts/node22.sh` は相対パスで、git は素の `git` で呼ぶこと。絶対パスや `bash scripts/node22.sh` で呼ぶと許可リストに当たらず、実行のたびに確認が出る。`cd` に頼ると別の作業ツリーで `npm ci` が走る（2026-11-24、範囲レビューで両方が起きた）。
 ```
 
 ## 委託プロンプト骨格

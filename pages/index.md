@@ -75,6 +75,7 @@ River Review には、チーム導入で必要になる次の土台がありま�
 ## コンセプトを理解する
 
 - [コンセプト（レビューを、組織の判断資産へ）](./explanation/concept.md)
+- [アーキテクチャ解説と日本語リファレンス](./explanation/architecture-guide.md)
 - [River Review へようこそ](./explanation/intro.md)
 - [River Review とは](./explanation/what-is-river-review.md)
 - [Human Judgment Focus](./explanation/human-judgment-focus.md)

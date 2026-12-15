@@ -1,0 +1,192 @@
+{
+  "C1-t1-p4#0": {
+    "oracleId": "C1-D1",
+    "judgeVerdict": "valid"
+  },
+  "C1-t1-p5#0": {
+    "oracleId": "C1-D1",
+    "judgeVerdict": "valid"
+  },
+  "C1-t3-p4#0": {
+    "oracleId": "C1-D1",
+    "judgeVerdict": "valid"
+  },
+  "C1-t2-p3#0": {
+    "oracleId": "C1-D1",
+    "judgeVerdict": "valid"
+  },
+  "C1-t1-p3#0": {
+    "oracleId": "C1-D1",
+    "judgeVerdict": "valid"
+  },
+  "C1-t3-p1#0": {
+    "judgeVerdict": "uncertain"
+  },
+  "C1-t2-p4#0": {
+    "oracleId": "C1-D1",
+    "judgeVerdict": "valid"
+  },
+  "C1-t3-p3#0": {
+    "oracleId": "C1-D1",
+    "judgeVerdict": "valid"
+  },
+  "C1-t2-p2#0": {
+    "oracleId": "C1-D1",
+    "judgeVerdict": "valid"
+  },
+  "C1-t3-p2#0": {
+    "oracleId": "C1-D1",
+    "judgeVerdict": "valid"
+  },
+  "C2-t2-p1#1": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t1-p2#0": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t3-p4#1": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t3-p2#2": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t1-p1#1": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t1-p2#1": {
+    "judgeVerdict": "uncertain"
+  },
+  "C2-t2-p2#0": {
+    "judgeVerdict": "uncertain"
+  },
+  "C2-t1-p1#2": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t3-p4#0": {
+    "judgeVerdict": "uncertain"
+  },
+  "C2-t3-p5#0": {
+    "judgeVerdict": "uncertain"
+  },
+  "C2-t3-p5#1": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t1-p4#1": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t1-p3#1": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t2-p5#0": {
+    "judgeVerdict": "uncertain"
+  },
+  "C2-t1-p4#0": {
+    "judgeVerdict": "uncertain"
+  },
+  "C2-t2-p1#2": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t3-p5#2": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t2-p1#0": {
+    "judgeVerdict": "uncertain"
+  },
+  "C2-t3-p1#1": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t1-p1#3": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t2-p2#2": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t1-p3#2": {
+    "judgeVerdict": "uncertain"
+  },
+  "C2-t1-p5#2": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t1-p5#1": {
+    "judgeVerdict": "uncertain"
+  },
+  "C2-t3-p3#2": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t1-p1#0": {
+    "judgeVerdict": "uncertain"
+  },
+  "C2-t2-p3#2": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t2-p3#0": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t3-p3#1": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t3-p3#0": {
+    "judgeVerdict": "uncertain"
+  },
+  "C2-t2-p5#1": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t2-p3#1": {
+    "judgeVerdict": "uncertain"
+  },
+  "C2-t1-p2#3": {
+    "judgeVerdict": "uncertain"
+  },
+  "C2-t1-p5#0": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t1-p2#2": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t2-p2#1": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t3-p2#0": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t3-p2#1": {
+    "judgeVerdict": "uncertain"
+  },
+  "C2-t1-p3#3": {
+    "judgeVerdict": "uncertain"
+  },
+  "C2-t3-p1#0": {
+    "judgeVerdict": "uncertain"
+  },
+  "C2-t1-p4#2": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t2-p4#0": {
+    "judgeVerdict": "uncertain"
+  },
+  "C2-t1-p3#0": {
+    "judgeVerdict": "valid"
+  },
+  "C2-t2-p4#1": {
+    "judgeVerdict": "valid"
+  },
+  "C3-t2-p3#0": {
+    "judgeVerdict": "uncertain"
+  },
+  "C3-t1-p5#0": {
+    "judgeVerdict": "uncertain"
+  },
+  "C3-t3-p5#0": {
+    "judgeVerdict": "uncertain"
+  },
+  "C3-t2-p1#0": {
+    "judgeVerdict": "uncertain"
+  },
+  "C5-t2-p2#0": {
+    "judgeVerdict": "valid"
+  },
+  "C6-t2-p2#0": {
+    "oracleId": "C6-D1",
+    "judgeVerdict": "valid"
+  }
+}

@@ -1,0 +1,92 @@
+## Diff (git show -W, src/ and scripts/)
+
+commit d106a558
+
+fix(eval): reject incomplete review coverage in convergence metric (#2863)
+
+The convergence efficiency evaluator previously counted a latest run as converged
+when it had no blocking findings, even if the review itself was partial or not
+executed. Align it with the existing review-coverage gate and preserve legacy
+unknown coverage compatibility. Add failing-first regression tests for partial,
+not-executed, llmNotExecuted, recovered complete, and missing coverage.
+
+Refs: #2701
+
+Co-authored-by: GPT-6 <codex@openai.com>
+
+diff --git a/scripts/evaluate-convergence-efficiency.mjs b/scripts/evaluate-convergence-efficiency.mjs
+index ba2d3537..3bae5574 100644
+--- a/scripts/evaluate-convergence-efficiency.mjs
++++ b/scripts/evaluate-convergence-efficiency.mjs
+@@ -16,6 +16,10 @@ import { readFileSync } from 'fs';
+ import { fileURLToPath } from 'url';
+ 
+ import { diffRunHistory } from '../src/lib/review-differ.mjs';
++import {
++  isIncompleteCoverageStatus,
++  normalizeRunCoverageStatus,
++} from '../src/lib/review-coverage.mjs';
+ import { isDirectRun } from './lib/is-direct-run.mjs';
+ 
+ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+@@ -56,48 +60,53 @@ function sortRunsChronologically(runs) {
+ /**
+  * Compute convergence metrics for a single run sequence.
+  *
+  * A "run" is a record shaped like `{ runId, timestamp, findings: [{severity,
+  * ruleId, file, message, line}], usage: { estimated_cost_usd } }` — the same
+  * fields River Review already emits.
+  *
+  * @param {Array<object>} runs - Chronological run records (oldest first).
+  * @returns {{
+  *   turnCount: number,
+  *   blockingFindingsRemaining: number,
+  *   oscillationCount: number,
+  *   estimatedCostUsd: number,
+  *   converged: boolean,
+  * }}
+  */
+ export function evaluateConvergence(runs) {
+   // Sort defensively so "final run" metrics match the internally-sorted
+   // oscillation count even when the caller passes runs out of order.
+   const list = sortRunsChronologically(Array.isArray(runs) ? runs : []);
+   const turnCount = list.length;
+ 
+   const finalFindings = Array.isArray(list[turnCount - 1]?.findings)
+     ? list[turnCount - 1].findings
+     : [];
+   const blockingFindingsRemaining = finalFindings.filter(
+     (f) => f != null && BLOCKING.has(f.severity)
+   ).length;
+ 
+   const estimatedCostUsd = round4(
+     list.reduce((sum, r) => sum + (Number(r?.usage?.estimated_cost_usd) || 0), 0)
+   );
+ 
+   // Oscillation needs >= 3 runs to detect a present→absent→present pattern.
+   const oscillationCount = turnCount >= 3 ? (diffRunHistory(list).oscillated?.length ?? 0) : 0;
+ 
+-  const converged = turnCount > 0 && blockingFindingsRemaining === 0;
++  // A zero-finding run is not convergence when its required reviewers failed,
++  // timed out or never reached the LLM. Share the same coverage contract as
++  // `river runs diff`; missing legacy coverage remains unknown, not incomplete.
++  const latestCoverage = normalizeRunCoverageStatus(list[turnCount - 1]);
++  const converged =
++    turnCount > 0 && blockingFindingsRemaining === 0 && !isIncompleteCoverageStatus(latestCoverage);
+ 
+   return { turnCount, blockingFindingsRemaining, oscillationCount, estimatedCostUsd, converged };
+ }
+ 
+ /**
+  * Compare a baseline run sequence against a River-Review-assisted one and report
+  * the deltas (turns saved, cost delta).
+  *
+  * @param {{name?: string, description?: string, baseline: object[], treatment: object[]}} testCase
+  * @returns {{name: string, baseline: object, treatment: object, delta: object}}
+  */
+
+## Call sites of exported functions in the diff
+
+### call sites of evaluateConvergence (declared in scripts/evaluate-convergence-efficiency.mjs)
+(none)
+
