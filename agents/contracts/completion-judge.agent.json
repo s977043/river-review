@@ -3,7 +3,15 @@
   "version": "0.1.0",
   "description": "Independently evaluates the DONE proof of a task or of a final run. It reuses the existing gate vocabulary rather than minting a second one: GATE_DECISIONS / GATE_REASON_CODES in src/lib/gate-decision.mjs stay the single source of truth, and this Agent produces an assessment that feeds gate derivation instead of deciding a merge.",
   "responsibilities": ["evaluate-completion"],
-  "inputs": ["requirements", "tasks", "diff", "tests", "findings", "verified-findings"],
+  "inputs": [
+    "requirements",
+    "tasks",
+    "diff",
+    "tests",
+    "findings",
+    "verified-findings",
+    "qa-evidence"
+  ],
   "outputs": ["completion-assessment"],
   "skills": ["plangate-tdd-evidence", "plangate-verification-audit", "unknown-coverage-review"],
   "capabilities": ["read-artifact", "read-source"],
@@ -28,7 +36,7 @@
     {
       "path": "src/lib/qa-completion.mjs",
       "symbol": "createQaCompletionCapability",
-      "note": "evaluate-completion for QA evidence: assembles and validates a completion-assessment from the QA audit result and its projection, never COMPLETE from QA evidence alone, and adds no gate input."
+      "note": "evaluate-completion for QA evidence: assembles and validates a completion-assessment from the QA audit result and its projection, never COMPLETE from QA evidence alone, and adds no gate input. Injected only by `river run --qa-evidence … --entry <QA entry>` (ADR-017 D6, Experimental) into the QA Flows, with the task-scope parts derived from the task record (src/lib/qa-task-judge.mjs); `review exec` (src/cli/commands/review.mjs) still passes `capabilities: {}`."
     }
   ]
 }

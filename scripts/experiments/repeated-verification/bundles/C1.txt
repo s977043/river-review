@@ -1,0 +1,693 @@
+## Diff (git show -W, src/ and scripts/)
+
+commit 16699078
+
+fix(review-differ): treat llmNotExecuted runs as not_executed in runs diff (#2467) (#2518)
+
+A saved run with `llmNotExecuted: true` has no reviewCoverage, so the
+differ normalized it to `unknown` and counted its empty findings as a
+real absence: a false STOP_OSCILLATED on the multi-run path and an
+unqualified `resolved` on the two-run path.
+
+Add normalizeRunCoverageStatus(record) next to normalizeCoverageStatus.
+It reads the recorded fact (no re-derivation) and is used by
+diffRunHistory's per-run timeline and by diffReviews via the new
+`currentLlmNotExecuted` option, which both runs diff paths pass.
+
+Refs #2467
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/src/cli/commands/runs.mjs b/src/cli/commands/runs.mjs
+index cf7711b6..8332ba80 100644
+--- a/src/cli/commands/runs.mjs
++++ b/src/cli/commands/runs.mjs
+@@ -9,150 +9,151 @@ import { deriveLoopSignalFromRunsDiff } from '../../lib/loop-signal.mjs';
+ /**
+  * Handle the `runs` command (list | diff | summary | digest).
+  *
+  * @param {Record<string, unknown>} parsed - parseArgs() result.
+  * @param {string} targetPath - resolved repo target path.
+  * @returns {Promise<number>} process exit code.
+  */
+ export async function runRunsCommand(parsed, targetPath) {
+   const { resolveStoreDir, listRunRecords, loadRunRecord, computeDashboard, formatDashboard } =
+     await import('../../lib/result-store.mjs');
+   const storeDir = resolveStoreDir(targetPath);
+ 
+   if (!parsed.runsSubcommand || parsed.runsSubcommand === 'list') {
+     const runs = await listRunRecords(storeDir);
+     if (!runs.length) {
+       console.log('No stored runs found in ' + storeDir);
+       return 0;
+     }
+     console.log(`Stored runs (${storeDir}):\n`);
+     for (const r of runs) {
+       console.log(
+         // #1857 / ADR-007: `overflow=` is printed next to `suppressed=` so the
+         // two events the pre-split records summed into one number stay
+         // distinguishable on screen.
+         `  ${r.runId}  phase=${r.phase}  findings=${r.findingsCount}  suppressed=${r.suppressedCount}  overflow=${r.overflowCount}  files=${r.changedFilesCount}  ${r.timestamp}`
+       );
+     }
+     return 0;
+   }
+ 
+   if (parsed.runsSubcommand === 'diff') {
+     if (!parsed.runsId1 || !parsed.runsId2) {
+       console.error('Error: river runs diff <id1> <id2> [<id3>...]');
+       return 1;
+     }
+     const { diffReviews, diffRunHistory, formatRegressionSummary } =
+       await import('../../lib/review-differ.mjs');
+ 
+     if (parsed.runsIds.length >= 3) {
+       // Multi-run path: load all runs and detect oscillation
+       const runRecords = await Promise.all(parsed.runsIds.map((id) => loadRunRecord(storeDir, id)));
+       const diff = diffRunHistory(runRecords);
+       // Sort by timestamp to find the latest run (same order as diffRunHistory).
+       const sortedRecords = [...runRecords].sort((a, b) => {
+         const ta = a.timestamp != null ? new Date(a.timestamp).getTime() : NaN;
+         const tb = b.timestamp != null ? new Date(b.timestamp).getTime() : NaN;
+         if (Number.isNaN(ta) && Number.isNaN(tb))
+           return (a.runId ?? '').localeCompare(b.runId ?? '');
+         if (Number.isNaN(ta)) return 1;
+         if (Number.isNaN(tb)) return -1;
+         return ta !== tb ? ta - tb : (a.runId ?? '').localeCompare(b.runId ?? '');
+       });
+       const latestRunArtifact = sortedRecords[sortedRecords.length - 1];
+       const runsSignal = deriveLoopSignalFromRunsDiff(diff, latestRunArtifact);
+       if (parsed.output === 'json') {
+         const diffWithSignal = { ...diff, suggestedLoopSignal: runsSignal };
+         console.log(JSON.stringify(diffWithSignal, null, 2));
+       } else if (parsed.output === 'html') {
+         const { formatLoopDashboardHtml } = await import('../../lib/output-formatters/html.mjs');
+         console.log(
+           formatLoopDashboardHtml(diff, {
+             runIds: sortedRecords.map((r) => r.runId),
+             suggestedLoopSignal: runsSignal,
+           })
+         );
+       } else {
+         console.log(formatRegressionSummary(diff));
+         if (diff.oscillated.length) {
+           console.log('\n### Oscillating findings (' + diff.oscillated.length + ')');
+           for (const o of diff.oscillated) {
+             const f = o.finding ?? {};
+             const file = f.file ?? '?';
+             const title = (f.title || f.message || '').slice(0, 80);
+             const timelineStr = o.timeline
+               .map((t) => `${t.runId.slice(0, 8)}:${t.present ? 'present' : 'absent'}`)
+               .join(' → ');
+             console.log(`- \`${o.fingerprint}\` \`${file}\`: ${title}`);
+             console.log(`  timeline: ${timelineStr}`);
+           }
+         } else {
+           console.log('\nNo oscillating findings detected.');
+         }
+       }
+     } else {
+       // 2-run path: existing behaviour, byte-compatible
+       const [run1, run2] = await Promise.all([
+         loadRunRecord(storeDir, parsed.runsId1),
+         loadRunRecord(storeDir, parsed.runsId2),
+       ]);
+       const diff = diffReviews(run1.findings ?? [], run2.findings ?? [], {
+         // run2 is the current side: its coverage qualifies the absences (#2325).
+         currentCoverage: run2.reviewCoverage ?? null,
++        currentLlmNotExecuted: run2.llmNotExecuted,
+       });
+       const runsSignal = deriveLoopSignalFromRunsDiff(diff, run2);
+       if (parsed.output === 'json') {
+         const diffWithSignal = { ...diff, suggestedLoopSignal: runsSignal };
+         console.log(JSON.stringify(diffWithSignal, null, 2));
+       } else if (parsed.output === 'html') {
+         const { formatLoopDashboardHtml } = await import('../../lib/output-formatters/html.mjs');
+         console.log(
+           formatLoopDashboardHtml(diff, {
+             runIds: [run1.runId, run2.runId].filter(Boolean),
+             suggestedLoopSignal: runsSignal,
+           })
+         );
+       } else {
+         console.log(formatRegressionSummary(diff));
+       }
+     }
+     return 0;
+   }
+ 
+   if (parsed.runsSubcommand === 'summary') {
+     const runs = await listRunRecords(storeDir);
+     if (!runs.length) {
+       console.log('No stored runs found in ' + storeDir);
+       return 0;
+     }
+     // Load full records for dashboard computation
+     const fullRuns = await Promise.all(
+       runs.map((r) => loadRunRecord(storeDir, r.runId).catch(() => null))
+     );
+     const valid = fullRuns.filter(Boolean);
+     const db = computeDashboard(valid);
+     console.log(formatDashboard(db));
+     return 0;
+   }
+ 
+   if (parsed.runsSubcommand === 'digest') {
+     const { loadAllRunRecords } = await import('../../lib/result-store.mjs');
+     const fullRuns = await loadAllRunRecords(storeDir);
+     if (!fullRuns.length) {
+       console.log('No stored runs found in ' + storeDir);
+       return 0;
+     }
+     const { buildRunsDigest, formatDigestMarkdown } = await import('../../lib/runs-digest.mjs');
+     const digest = buildRunsDigest(fullRuns, { now: () => new Date() });
+     if (parsed.output === 'json') {
+       console.log(JSON.stringify(digest, null, 2));
+     } else {
+       console.log(formatDigestMarkdown(digest));
+     }
+     return 0;
+   }
+ 
+   console.error(
+     `Unknown runs subcommand: ${parsed.runsSubcommand}. Use: list | diff | summary | digest`
+   );
+   return 1;
+ }
+diff --git a/src/lib/review-coverage.mjs b/src/lib/review-coverage.mjs
+index 616807b5..ba71a208 100644
+--- a/src/lib/review-coverage.mjs
++++ b/src/lib/review-coverage.mjs
+@@ -185,55 +185,73 @@ export function deriveSingleReviewerLlmCoverage({ debug, subjects = [], findings
+ /**
+  * Map a `reviewCoverage` object onto the four-state coverage vocabulary
+  * (`complete` | `partial` | `not_executed` | `unknown`).
+  *
+  * Anything that is not one of the three `REVIEW_COVERAGE_STATUSES` values —
+  * including a missing object — is `unknown`, so a caller that supplies nothing
+  * is never reported as having complete coverage.
+  *
+  * Single derivation for every consumer that has to qualify a claim by how much
+  * of the review actually ran (`review-differ.mjs` resolution basis,
+  * `loop-signal.mjs` signal qualification).
+  *
+  * @param {object|null|undefined} coverage
+  * @returns {'complete'|'partial'|'not_executed'|'unknown'}
+  */
+ export function normalizeCoverageStatus(coverage) {
+   const status = coverage?.status;
+   if (!REVIEW_COVERAGE_STATUSES.includes(status)) return 'unknown';
+   // Cross-check the label against the counts it summarizes.
+   // `deriveReviewCoverage` keeps the two consistent, but a run record written
+   // by an older build (or hand-edited) can carry `complete` next to counts
+   // that say otherwise. Believing the label alone would re-open exactly the
+   // over-claim this module is closing, so an inconsistent record is demoted
+   // rather than trusted.
+   if (status === 'complete') {
+     const { requiredUnits, completedRequiredUnits } = coverage;
+     if (
+       Number.isFinite(requiredUnits) &&
+       Number.isFinite(completedRequiredUnits) &&
+       completedRequiredUnits < requiredUnits
+     ) {
+       return completedRequiredUnits > 0 ? 'partial' : 'not_executed';
+     }
+   }
+   return status;
+ }
+ 
++/**
++ * `normalizeCoverageStatus` for a saved run record, which carries a second
++ * fact about execution besides `reviewCoverage`: `llmNotExecuted: true` when
++ * no unit reached the LLM (#2441, written by `buildRunRecord` in
++ * result-store.mjs). Such a run has no `reviewCoverage`, so its coverage alone
++ * normalizes to `unknown` and its empty finding list would be read as an
++ * observed absence. It is `not_executed` instead (#2467).
++ *
++ * Reads the recorded fact; the predicate itself is `allLlmAttemptsSkipped`.
++ *
++ * @param {{ reviewCoverage?: object|null, llmNotExecuted?: unknown }|null|undefined} record
++ * @returns {'complete'|'partial'|'not_executed'|'unknown'}
++ */
++export function normalizeRunCoverageStatus(record) {
++  if (record?.llmNotExecuted === true) return 'not_executed';
++  return normalizeCoverageStatus(record?.reviewCoverage);
++}
++
+ /**
+  * True when a run's coverage says review work that was expected to run did not
+  * finish (`partial` or `not_executed`).
+  *
+  * Single derivation of the "this observation is not safe to act on" set, shared
+  * by every consumer that has to discount a claim a partial run produced:
+  * `loop-signal.mjs` (`CONVERGED` demotion, #2331) and `review-differ.mjs`
+  * (absence-based oscillation detection, #2336).
+  *
+  * `unknown` is deliberately NOT incomplete. A record with no `reviewCoverage`
+  * — the shape of every run written before Review Coverage was wired — would
+  * otherwise make both `CONVERGED` and oscillation detection unreachable for
+  * those callers. Absence of the observation is not an observation of
+  * incompleteness.
+  *
+  * @param {object|null|undefined} coverage  A run's `reviewCoverage` object.
+  * @returns {boolean}
+  */
+diff --git a/src/lib/review-differ.mjs b/src/lib/review-differ.mjs
+index 3feb9417..74f3d590 100644
+--- a/src/lib/review-differ.mjs
++++ b/src/lib/review-differ.mjs
+@@ -1,264 +1,274 @@
+ import { computeFindingBreakdown } from './scoring/breakdown.mjs';
+ import { annotateFingerprints } from './finding-factory.mjs';
+-import { isIncompleteCoverageStatus, normalizeCoverageStatus } from './review-coverage.mjs';
++import { isIncompleteCoverageStatus, normalizeRunCoverageStatus } from './review-coverage.mjs';
+ 
+ /**
+  * @typedef {'new'|'resolved'|'persisting'|'score_changed'|'oscillated'} FindingStatus
+  *
+  * @typedef {object} ComparedFinding
+  * @property {string} fingerprint
+  * @property {FindingStatus} changeStatus
+  * @property {object} current  — null when resolved
+  * @property {object} previous — null when new
+  * @property {number|null} scoreDelta — composite score change (current - previous), null when new/resolved
+  * @property {'absent_from_current_run'} [basis] — present on `resolved` entries only
+  * @property {CoverageStatus} [coverageStatus] — current run's execution coverage, `unknown` when not supplied
+  *
+  * @typedef {'complete'|'partial'|'not_executed'|'unknown'} CoverageStatus
+  */
+ 
+ /**
+  * What `changeStatus: 'resolved'` actually measures (#2325, ADR-011 系統 4).
+  *
+  * `diffReviews` compares fingerprint sets. A finding lands in `resolved` when
+  * its fingerprint was in the previous run and is not in the current one — that
+  * and nothing more. Absence has causes other than a fix: a reviewer that never
+  * ran, timed out or failed; routing or diff-scope changes; a suppressed or
+  * overflowed finding (those carry no fingerprint at all,
+  * `finding-factory.mjs:591-600`); or the same problem worded differently, since
+  * `computeFingerprint` keys on the first 60 characters of the message
+  * (`finding-factory.mjs:673-700`).
+  *
+  * The status value is kept for compatibility — it reaches users through
+  * `river runs diff --output json` (`src/cli/commands/runs.mjs`), which has no
+  * versioned schema. Instead of renaming it, every resolved entry now carries
+  * the basis of the judgement and the current run's coverage status, so a
+  * consumer can discount absences produced by a partial run.
+  */
+ export const RESOLVED_BASIS = 'absent_from_current_run';
+ 
+ /**
+  * Compare two ordered lists of findings (previous run vs current run).
+  *
+  * @param {object[]} previousFindings
+  * @param {object[]} currentFindings
+  * @param {object} [options]
+  * @param {object|null} [options.currentCoverage] — `reviewCoverage` of the current
+  *   run (see `review-coverage.mjs`). Supplying it lets the caller tell
+  *   "absent because it was fixed" apart from "absent because the reviewer that
+  *   would have reported it never completed". Omitted → `unknown`.
++ * @param {unknown} [options.currentLlmNotExecuted] — the current run record's
++ *   `llmNotExecuted`. `true` makes the coverage `not_executed`: no unit reached
++ *   the LLM, so the run observed no absence (#2467).
+  * @returns {{ new: ComparedFinding[], resolved: ComparedFinding[], persisting: ComparedFinding[], scoreChanged: ComparedFinding[], summary: object }}
+  */
+ export function diffReviews(previousFindings, currentFindings, options = {}) {
+-  const coverageStatus = normalizeCoverageStatus(options?.currentCoverage);
++  const coverageStatus = normalizeRunCoverageStatus({
++    reviewCoverage: options?.currentCoverage,
++    llmNotExecuted: options?.currentLlmNotExecuted,
++  });
+   const prev = annotateFingerprints(previousFindings ?? []);
+   const curr = annotateFingerprints(currentFindings ?? []);
+ 
+   const prevByFp = new Map(prev.map((f) => [f.fingerprint, f]));
+   const currByFp = new Map(curr.map((f) => [f.fingerprint, f]));
+ 
+   const newFindings = [];
+   const resolvedFindings = [];
+   const persistingFindings = [];
+   const scoreChangedFindings = [];
+ 
+   // New: in current but not in previous
+   for (const [fp, f] of currByFp) {
+     if (!prevByFp.has(fp)) {
+       newFindings.push({
+         fingerprint: fp,
+         changeStatus: 'new',
+         current: f,
+         previous: null,
+         scoreDelta: null,
+       });
+     }
+   }
+ 
+   // Resolved: in previous but not in current
+   for (const [fp, f] of prevByFp) {
+     if (!currByFp.has(fp)) {
+       resolvedFindings.push({
+         fingerprint: fp,
+         // The name is historical; `basis` states what was measured (#2325).
+         changeStatus: 'resolved',
+         basis: RESOLVED_BASIS,
+         coverageStatus,
+         current: null,
+         previous: f,
+         scoreDelta: null,
+       });
+     }
+   }
+ 
+   // Persisting (and possibly score_changed): in both
+   for (const [fp, currF] of currByFp) {
+     const prevF = prevByFp.get(fp);
+     if (!prevF) continue;
+ 
+     const prevScore = computeFindingBreakdown(prevF).composite;
+     const currScore = computeFindingBreakdown(currF).composite;
+     const delta = currScore - prevScore;
+     const changed = Math.abs(delta) >= 0.05;
+ 
+     if (changed) {
+       scoreChangedFindings.push({
+         fingerprint: fp,
+         changeStatus: 'score_changed',
+         current: currF,
+         previous: prevF,
+         scoreDelta: delta,
+       });
+     } else {
+       persistingFindings.push({
+         fingerprint: fp,
+         changeStatus: 'persisting',
+         current: currF,
+         previous: prevF,
+         scoreDelta: delta,
+       });
+     }
+   }
+ 
+   const summary = {
+     totalPrevious: prev.length,
+     totalCurrent: curr.length,
+     newCount: newFindings.length,
+     resolvedCount: resolvedFindings.length,
+     persistingCount: persistingFindings.length,
+     scoreChangedCount: scoreChangedFindings.length,
+     regressionScore: newFindings.length - resolvedFindings.length,
+     resolvedBasis: RESOLVED_BASIS,
+     currentCoverageStatus: coverageStatus,
+     // True when the current run did not complete every required review unit:
+     // some of `resolvedCount` may be unexecuted reviewers rather than fixes.
+     absenceMayBeUnexecuted: coverageStatus !== 'complete',
+   };
+ 
+   return {
+     new: newFindings,
+     resolved: resolvedFindings,
+     persisting: persistingFindings,
+     scoreChanged: scoreChangedFindings,
+     summary,
+   };
+ }
+ 
+ /**
+  * Compare 3+ runs for oscillating findings (resolved then re-appeared).
+  *
+  * @param {{ runId: string, timestamp: string, findings: object[] }[]} runRecords
+  *   Array of run records in any order; sorted internally by timestamp ascending.
+  * @returns {{
+  *   new: ComparedFinding[],
+  *   resolved: ComparedFinding[],
+  *   persisting: ComparedFinding[],
+  *   scoreChanged: ComparedFinding[],
+  *   oscillated: Array<{ fingerprint: string, finding: object, timeline: { runId: string, present: boolean, coverageStatus: CoverageStatus }[] }>,
+  *   summary: object
+  * }}
+  */
+ export function diffRunHistory(runRecords) {
+   // Defensive: sort by timestamp ascending, NaN-safe with runId tie-break
+   const sorted = [...runRecords].sort((a, b) => {
+     const ta = a.timestamp != null ? new Date(a.timestamp).getTime() : NaN;
+     const tb = b.timestamp != null ? new Date(b.timestamp).getTime() : NaN;
+     const aNaN = Number.isNaN(ta);
+     const bNaN = Number.isNaN(tb);
+     if (aNaN && bNaN) return (a.runId ?? '').localeCompare(b.runId ?? '');
+     if (aNaN) return 1; // NaN goes to the end
+     if (bNaN) return -1;
+     if (ta !== tb) return ta - tb;
+     return (a.runId ?? '').localeCompare(b.runId ?? ''); // stable tie-break
+   });
+ 
+   // Last adjacent diff for the main diff fields
+   // The latest run is the "current" side of the adjacent diff, so its coverage
+   // is what qualifies the absences that diff reports (#2325).
+   const latestRecord = sorted.length ? sorted[sorted.length - 1] : null;
+-  const diffOptions = { currentCoverage: latestRecord?.reviewCoverage ?? null };
++  const diffOptions = {
++    currentCoverage: latestRecord?.reviewCoverage ?? null,
++    currentLlmNotExecuted: latestRecord?.llmNotExecuted,
++  };
+   let lastDiff =
+     sorted.length >= 2
+       ? diffReviews(
+           sorted[sorted.length - 2].findings ?? [],
+           sorted[sorted.length - 1].findings ?? [],
+           diffOptions
+         )
+       : diffReviews([], sorted.length === 1 ? (sorted[0].findings ?? []) : [], diffOptions);
+ 
+   // Annotate each run exactly once: collect fingerprint set AND fingerprint→finding map
+   // in a single pass — O(N+M) instead of two O(N×M) annotation loops.
+   const fingerprintToFinding = new Map(); // fingerprint -> latest finding object
+   const allFingerprints = new Set();
+ 
+   const annotatedRuns = sorted.map((record) => {
+     const annotated = annotateFingerprints(record.findings ?? []);
+     const fingerprints = new Set();
+     for (const f of annotated) {
+       fingerprints.add(f.fingerprint);
+       allFingerprints.add(f.fingerprint);
+       fingerprintToFinding.set(f.fingerprint, f); // last run wins (chronological)
+     }
+     return {
+       runId: record.runId,
+       fingerprints,
+       // Carried so `_hasOscillation` can tell a real absence apart from a run
+-      // that never produced the finding because its reviewer did not finish.
+-      coverageStatus: normalizeCoverageStatus(record?.reviewCoverage),
++      // that never produced the finding because its reviewer did not finish
++      // or, with `llmNotExecuted`, never reached the LLM at all (#2467).
++      coverageStatus: normalizeRunCoverageStatus(record),
+     };
+   });
+ 
+   // Build timeline per fingerprint
+   const oscillated = [];
+ 
+   for (const fp of allFingerprints) {
+     const timeline = annotatedRuns.map((run) => ({
+       runId: run.runId,
+       present: run.fingerprints.has(fp),
+       coverageStatus: run.coverageStatus,
+     }));
+ 
+     // Detect oscillation: present -> absent -> present pattern
+     if (sorted.length >= 3 && _hasOscillation(timeline)) {
+       oscillated.push({
+         fingerprint: fp,
+         finding: fingerprintToFinding.get(fp),
+         timeline,
+         changeStatus: 'oscillated',
+       });
+     }
+   }
+ 
+   return {
+     ...lastDiff,
+     oscillated,
+     summary: {
+       ...lastDiff.summary,
+       oscillatedCount: oscillated.length,
+     },
+   };
+ }
+ 
+ /**
+  * Returns true if the presence timeline contains a resolved→re-appeared pattern.
+  *
+  * The middle step of that pattern is an absence, and absence is measured the
+  * same way `changeStatus: 'resolved'` measures it: the fingerprint is simply
+  * not in that run (see `RESOLVED_BASIS`). A run whose reviewers timed out
+  * therefore looks identical to a run where the finding was fixed, so a single
+  * partial run between two complete ones manufactured present→absent→present out
+  * of nothing and `deriveLoopSignalFromRunsDiff` turned it into
+  * `STOP_OSCILLATED` — a terminal signal for the reference loop (#2336).
+  *
+  * So an absence only counts as one when the run that produced it actually
+  * finished its planned review work. `isIncompleteCoverageStatus` is the shared
+  * derivation of that test (`review-coverage.mjs`), the same one #2331 used to
+  * demote `CONVERGED`; `unknown` coverage keeps counting, otherwise oscillation
+  * would be undetectable for run records written before coverage was wired.
+  *
+  * An absence discounted this way is not evidence against oscillation either —
+  * it is simply not evidence for it, so the timeline continues to be scanned
+  * and a later real absence still trips the detector.
+  *
+  * @param {{ runId: string, present: boolean, coverageStatus?: CoverageStatus }[]} timeline
+  */
+
+## Call sites of exported functions in the diff
+
+### call sites of runRunsCommand (declared in src/cli/commands/runs.mjs)
+src/cli.mjs-43-import { runReviewCommand } from './cli/commands/review.mjs';
+src/cli.mjs-44-import { runSkillsCommand } from './cli/commands/skills.mjs';
+src/cli.mjs:45:import { runRunsCommand } from './cli/commands/runs.mjs';
+src/cli.mjs-46-import { runEvalCommand } from './cli/commands/eval.mjs';
+src/cli.mjs-47-import { runFeedbackCommand } from './cli/commands/feedback.mjs';
+--
+src/cli.mjs-1757-
+src/cli.mjs-1758-    if (parsed.command === 'runs') {
+src/cli.mjs:1759:      return await runRunsCommand(parsed, targetPath);
+src/cli.mjs-1760-    }
+src/cli.mjs-1761-
+--
+src/cli/parse/vocabulary.mjs-57-
+src/cli/parse/vocabulary.mjs-58-/**
+src/cli/parse/vocabulary.mjs:59: * `runs` subcommands, as dispatched by `runRunsCommand`
+src/cli/parse/vocabulary.mjs-60- * (`src/cli/commands/runs.mjs`): `list` / `diff` / `summary` / `digest`, with a
+src/cli/parse/vocabulary.mjs-61- * MISSING subcommand behaving as `list` (`:21` — `!parsed.runsSubcommand ||
+
+### call sites of normalizeCoverageStatus (declared in src/lib/review-coverage.mjs)
+(none)
+
+### call sites of normalizeRunCoverageStatus (declared in src/lib/review-coverage.mjs)
+src/lib/review-differ.mjs-1-import { computeFindingBreakdown } from './scoring/breakdown.mjs';
+src/lib/review-differ.mjs-2-import { annotateFingerprints } from './finding-factory.mjs';
+src/lib/review-differ.mjs:3:import { isIncompleteCoverageStatus, normalizeRunCoverageStatus } from './review-coverage.mjs';
+src/lib/review-differ.mjs-4-
+src/lib/review-differ.mjs-5-/**
+--
+src/lib/review-differ.mjs-54- */
+src/lib/review-differ.mjs-55-export function diffReviews(previousFindings, currentFindings, options = {}) {
+src/lib/review-differ.mjs:56:  const coverageStatus = normalizeRunCoverageStatus({
+src/lib/review-differ.mjs-57-    reviewCoverage: options?.currentCoverage,
+src/lib/review-differ.mjs-58-    llmNotExecuted: options?.currentLlmNotExecuted,
+--
+src/lib/review-differ.mjs-215-      // that never produced the finding because its reviewer did not finish
+src/lib/review-differ.mjs-216-      // or, with `llmNotExecuted`, never reached the LLM at all (#2467).
+src/lib/review-differ.mjs:217:      coverageStatus: normalizeRunCoverageStatus(record),
+src/lib/review-differ.mjs-218-    };
+src/lib/review-differ.mjs-219-  });
+
+### call sites of diffReviews (declared in src/lib/review-differ.mjs)
+src/cli/commands/run.mjs-376-  if (parsed.baseline && result.status === 'ok') {
+src/cli/commands/run.mjs-377-    try {
+src/cli/commands/run.mjs:378:      const { diffReviews, formatRegressionSummary } = await import('../../lib/review-differ.mjs');
+src/cli/commands/run.mjs-379-      const baselineRaw = await import('node:fs/promises').then((fs) =>
+src/cli/commands/run.mjs-380-        fs.readFile(parsed.baseline, 'utf8')
+--
+src/cli/commands/run.mjs-384-        result,
+src/cli/commands/run.mjs-385-        baselineFindings,
+src/cli/commands/run.mjs:386:        diffReviews,
+src/cli/commands/run.mjs-387-        formatRegressionSummary
+src/cli/commands/run.mjs-388-      );
+--
+src/cli/commands/run.mjs-429- * Split out of the inline block so the wiring this function performs is
+src/cli/commands/run.mjs-430- * testable without executing a review: passing the current run's
+src/cli/commands/run.mjs:431: * `reviewCoverage` into `diffReviews` is the whole point of #2325, and a
+src/cli/commands/run.mjs-432- * mutation that drops it has to fail a test. The differ functions are injected
+src/cli/commands/run.mjs-433- * because `run.mjs` imports them lazily.
+--
+src/cli/commands/run.mjs-435- * @param {object} result — completed run result (`findings`, `reviewCoverage`).
+src/cli/commands/run.mjs-436- * @param {object|object[]} baselineFindings — parsed baseline artifact.
+src/cli/commands/run.mjs:437: * @param {Function} diffReviews
+src/cli/commands/run.mjs-438- * @param {Function} formatRegressionSummary
+src/cli/commands/run.mjs-439- * @returns {string} Markdown summary block.
+--
+src/cli/commands/run.mjs-442-  result,
+src/cli/commands/run.mjs-443-  baselineFindings,
+src/cli/commands/run.mjs:444:  diffReviews,
+src/cli/commands/run.mjs-445-  formatRegressionSummary
+src/cli/commands/run.mjs-446-) {
+--
+src/cli/commands/run.mjs-448-    ? baselineFindings
+src/cli/commands/run.mjs-449-    : (baselineFindings?.findings ?? baselineFindings?.issues ?? []);
+src/cli/commands/run.mjs:450:  const diff = diffReviews(prevFindings, result?.findings ?? [], {
+src/cli/commands/run.mjs-451-    // The current run's coverage qualifies its absences (#2325).
+src/cli/commands/run.mjs-452-    currentCoverage: result?.reviewCoverage ?? null,
+--
+src/cli/commands/runs.mjs-42-      return 1;
+src/cli/commands/runs.mjs-43-    }
+src/cli/commands/runs.mjs:44:    const { diffReviews, diffRunHistory, formatRegressionSummary } =
+src/cli/commands/runs.mjs-45-      await import('../../lib/review-differ.mjs');
+src/cli/commands/runs.mjs-46-
+--
+src/cli/commands/runs.mjs-96-        loadRunRecord(storeDir, parsed.runsId2),
+src/cli/commands/runs.mjs-97-      ]);
+src/cli/commands/runs.mjs:98:      const diff = diffReviews(run1.findings ?? [], run2.findings ?? [], {
+src/cli/commands/runs.mjs-99-        // run2 is the current side: its coverage qualifies the absences (#2325).
+src/cli/commands/runs.mjs-100-        currentCoverage: run2.reviewCoverage ?? null,
+--
+src/lib/loop-signal.mjs-82- * Falls back to NO_SIGNAL when neither is available.
+src/lib/loop-signal.mjs-83- *
+src/lib/loop-signal.mjs:84: * @param {object} diff  Output of diffRunHistory / diffReviews
+src/lib/loop-signal.mjs-85- * @param {object|null} [latestArtifact]  Latest run's artifact (findings + decision).
+src/lib/loop-signal.mjs-86- *   Pass the latest run record directly when the diff object does not embed it.
+--
+src/lib/output-formatters/html.mjs-269- * an oscillation timeline. All user-derived strings are HTML-escaped.
+src/lib/output-formatters/html.mjs-270- *
+src/lib/output-formatters/html.mjs:271: * @param {object} diff - Output of diffRunHistory / diffReviews
+src/lib/output-formatters/html.mjs-272- *   ({ new, resolved, persisting, scoreChanged?, oscillated?, summary? }).
+src/lib/output-formatters/html.mjs-273- * @param {object} [meta]
+
+### call sites of diffRunHistory (declared in src/lib/review-differ.mjs)
+scripts/evaluate-convergence-efficiency.mjs-16-import { fileURLToPath } from 'url';
+scripts/evaluate-convergence-efficiency.mjs-17-
+scripts/evaluate-convergence-efficiency.mjs:18:import { diffRunHistory } from '../src/lib/review-differ.mjs';
+scripts/evaluate-convergence-efficiency.mjs-19-import { isDirectRun } from './lib/is-direct-run.mjs';
+scripts/evaluate-convergence-efficiency.mjs-20-
+--
+scripts/evaluate-convergence-efficiency.mjs-37-/**
+scripts/evaluate-convergence-efficiency.mjs-38- * Sort run records chronologically (oldest first), NaN-safe with a runId
+scripts/evaluate-convergence-efficiency.mjs:39: * tie-break — mirrors diffRunHistory so the "final run" metrics stay consistent
+scripts/evaluate-convergence-efficiency.mjs-40- * with the internally-sorted oscillation count regardless of input order.
+scripts/evaluate-convergence-efficiency.mjs-41- */
+--
+scripts/evaluate-convergence-efficiency.mjs-88-
+scripts/evaluate-convergence-efficiency.mjs-89-  // Oscillation needs >= 3 runs to detect a present→absent→present pattern.
+scripts/evaluate-convergence-efficiency.mjs:90:  const oscillationCount = turnCount >= 3 ? (diffRunHistory(list).oscillated?.length ?? 0) : 0;
+scripts/evaluate-convergence-efficiency.mjs-91-
+scripts/evaluate-convergence-efficiency.mjs-92-  const converged = turnCount > 0 && blockingFindingsRemaining === 0;
+--
+src/cli/commands/runs.mjs-42-      return 1;
+src/cli/commands/runs.mjs-43-    }
+src/cli/commands/runs.mjs:44:    const { diffReviews, diffRunHistory, formatRegressionSummary } =
+src/cli/commands/runs.mjs-45-      await import('../../lib/review-differ.mjs');
+src/cli/commands/runs.mjs-46-
+--
+src/cli/commands/runs.mjs-48-      // Multi-run path: load all runs and detect oscillation
+src/cli/commands/runs.mjs-49-      const runRecords = await Promise.all(parsed.runsIds.map((id) => loadRunRecord(storeDir, id)));
+src/cli/commands/runs.mjs:50:      const diff = diffRunHistory(runRecords);
+src/cli/commands/runs.mjs:51:      // Sort by timestamp to find the latest run (same order as diffRunHistory).
+src/cli/commands/runs.mjs-52-      const sortedRecords = [...runRecords].sort((a, b) => {
+src/cli/commands/runs.mjs-53-        const ta = a.timestamp != null ? new Date(a.timestamp).getTime() : NaN;
+--
+src/lib/loop-signal.mjs-82- * Falls back to NO_SIGNAL when neither is available.
+src/lib/loop-signal.mjs-83- *
+src/lib/loop-signal.mjs:84: * @param {object} diff  Output of diffRunHistory / diffReviews
+src/lib/loop-signal.mjs-85- * @param {object|null} [latestArtifact]  Latest run's artifact (findings + decision).
+src/lib/loop-signal.mjs-86- *   Pass the latest run record directly when the diff object does not embed it.
+--
+src/lib/output-formatters/html.mjs-269- * an oscillation timeline. All user-derived strings are HTML-escaped.
+src/lib/output-formatters/html.mjs-270- *
+src/lib/output-formatters/html.mjs:271: * @param {object} diff - Output of diffRunHistory / diffReviews
+src/lib/output-formatters/html.mjs-272- *   ({ new, resolved, persisting, scoreChanged?, oscillated?, summary? }).
+src/lib/output-formatters/html.mjs-273- * @param {object} [meta]
+--
+src/lib/shadow-aggregate.mjs-222- * Index findings of all runs by fingerprint so stage-2 clustering can attach
+src/lib/shadow-aggregate.mjs-223- * category / filePath to a feedback entry. Later runs win for the same
+src/lib/shadow-aggregate.mjs:224: * fingerprint (same convention as diffRunHistory).
+src/lib/shadow-aggregate.mjs-225- *
+src/lib/shadow-aggregate.mjs-226- * NOTE: `finding.scope` (the in-diff / pre-existing classification added in
+

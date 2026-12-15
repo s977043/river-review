@@ -261,6 +261,18 @@ export const OPTION_SAMPLES = {
     pre: ['--qa-evidence', 'evidence.json', '--qa-audit-output', 'audit.json'],
   },
   '--qa-audit-output': { value: ['audit.json'], pre: ['--qa-evidence', 'evidence.json'] },
+  // ADR-017 T12 B2: accepted only with `run --entry <QA entry>` and the QA evidence flags.
+  '--qa-completion-output': {
+    value: ['completion.json'],
+    pre: [
+      '--qa-evidence',
+      'evidence.json',
+      '--qa-audit-output',
+      'audit.json',
+      '--entry',
+      'review-qa',
+    ],
+  },
 };
 
 /**

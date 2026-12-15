@@ -260,7 +260,18 @@ const CONTRACTS = {
 // 同じ PR のレビュー対応で `--qa-audit-output` の値欠落・`--estimate` との併用・
 // 読めない証拠ファイル（ハンドラがレビュー前に exit 1。exit 2 は --warn-on 専用）の
 // 3 形を足し、C3 が 185 -> 188 になった。
-const EXPECTED_CONTRACT_COUNTS = { C1: 0, C2: 0, C3: 188, C4: 1 };
+// ADR-017 T12 B2 で `run --entry <QA entry>`（Experimental）と `--qa-completion-output` を
+// 新設し、QA 以外の entry・`--qa-evidence` なし・`--entry` なしの出力先・出力先の値欠落・
+// `doctor` の 5 形を追加して C3 が 188 -> 193 になった。BEFORE（origin/main ed0c547c）でも
+// 5 形すべて exit 1（`--entry` は allowlist、`--qa-completion-output` は未知オプション）で、
+// exit code は動いていない（実測）。受理形は VALID_CASES 側へ `run` の両語順 2 行と
+// `review exec --entry review-qa-only` 1 行を pin した（105 -> 108）。`run` の受理形は
+// BEFORE では exit 1 だった。
+// 同じ PR のレビュー対応で、QA Only とレビュー専用フラグ（--fail-on / --max-cost / --skill-set /
+// --output json）の併用 4 形を足した。BEFORE（PR head 33f7d032）では exit 0 で受理されていた
+// （QA Only がレビューを走らせていた）ので、この 4 形は exit code が 0 -> 1 に動く。加えて未知の
+// entry（`--entry nope`）1 形を pin した（BEFORE でも parse 層の exit 1）。C3 が 193 -> 198。
+const EXPECTED_CONTRACT_COUNTS = { C1: 0, C2: 0, C3: 198, C4: 1 };
 
 /** 一時 repo 配下の「存在しないパス」に実行時に差し替えるプレースホルダ。 */
 const NONEXISTENT_PATH = '<nonexistent-path>';
@@ -424,6 +435,96 @@ const CASES = [
     surface: 'doctor',
     kind: 'unknown-option',
     argv: ['doctor', '.', '--qa-evidence', 'e.json', '--qa-audit-output', 'a.json'],
+    contract: 'C3',
+  },
+  // ADR-017 T12 B2: `run --entry` は QA の entry に限り、QA 証拠フラグと揃えて渡す。
+  // `--qa-completion-output` は `run --entry` と一緒に限る。
+  {
+    surface: 'run',
+    kind: 'invalid-value',
+    argv: [
+      'run',
+      '.',
+      '--entry',
+      'review-plan',
+      '--qa-evidence',
+      'e.json',
+      '--qa-audit-output',
+      'a.json',
+    ],
+    contract: 'C3',
+  },
+  {
+    surface: 'run',
+    kind: 'invalid-value',
+    argv: ['run', '.', '--entry', 'review-qa'],
+    contract: 'C3',
+  },
+  {
+    surface: 'run',
+    kind: 'invalid-value',
+    argv: [
+      'run',
+      '.',
+      '--qa-evidence',
+      'e.json',
+      '--qa-audit-output',
+      'a.json',
+      '--qa-completion-output',
+      'c.json',
+    ],
+    contract: 'C3',
+  },
+  {
+    surface: 'run',
+    kind: 'value-missing',
+    argv: [
+      'run',
+      '.',
+      '--qa-evidence',
+      'e.json',
+      '--qa-audit-output',
+      'a.json',
+      '--entry',
+      'review-qa',
+      '--qa-completion-output',
+    ],
+    contract: 'C3',
+  },
+  {
+    surface: 'doctor',
+    kind: 'unknown-option',
+    argv: ['doctor', '.', '--qa-completion-output', 'c.json'],
+    contract: 'C3',
+  },
+  // ADR-017 D6（ユーザー決定 2026-12-01）: QA Only（review-qa-only）はレビューを走らせないので、
+  // レビューだけが読むフラグとの併用を parse 層で拒否する。`--estimate` は `--qa-evidence` との
+  // 併用で既に拒否されているので行を足さない。未知の entry は C4 の指摘で pin を足した。
+  ...[
+    ['--fail-on', 'minor'],
+    ['--max-cost', '1'],
+    ['--skill-set', 'basic'],
+    ['--output', 'json'],
+  ].map((flag) => ({
+    surface: 'run',
+    kind: 'invalid-value',
+    argv: [
+      'run',
+      '.',
+      '--qa-evidence',
+      'e.json',
+      '--qa-audit-output',
+      'a.json',
+      '--entry',
+      'review-qa-only',
+      ...flag,
+    ],
+    contract: 'C3',
+  })),
+  {
+    surface: 'run',
+    kind: 'invalid-value',
+    argv: ['run', '.', '--qa-evidence', 'e.json', '--qa-audit-output', 'a.json', '--entry', 'nope'],
     contract: 'C3',
   },
 
@@ -1874,11 +1975,11 @@ describe('#1709 canary: CLI usage-error exit codes (pinned to CURRENT behavior)'
   // テーブルそのものの健全性（転記ミス・重複の検出）
   // ---------------------------------------------------------------------------
 
-  test('the matrix pins 189 usage-error cases and every row is unique', () => {
+  test('the matrix pins 199 usage-error cases and every row is unique', () => {
     assert.equal(
       CASES.length,
-      189,
-      '#1709 の実測マトリクス 78 ケース + Slice 3 で pin した suppression の穴 2 件 + #1746 W2 の値検証 3 件 + #1753 M2 の --expires 2 件 + #1755 の review サブコマンド 2 件 + #1797 の --fingerprint-algo 2 件 + #1860 の evolve prompt-compare 2 件 + #1759 C4 の --month 不正な月 2 件 + #1880 の evolve prompt-ab 2 件 + #2046 の review plan --base 不正値 2 件 + #2051 の skills --base 不正値 2 件 + #2057 の run --base 不正値 2 件 + #2065 の --base を読まない面での拒否 44 件（228 形の掃引で exit code が動いたのは 53 件。重複指定は単発形と等価なので代表 1 件のみ収録し、runs diff の 3 件は逆に変化形ではないが契約として収録している）+ #2081 の skills 後置サブコマンド 4 件 + 同 round 3 のパス併記形 1 件 + 範囲レビュー v1.100.0 minor の後置 resolve 固有オプション 1 件 + #2054 PR-3 の --entry 3 件（値欠落 / 未知 entry / doctor で拒否）+ 2026-09-09 の --artifact 不正形 5 件（review exec の 4 種と review plan の代表 1 形。変異注入で穴が実測されたための追加で exit code は動いていない）+ #2401 の suppression add --skill 値欠落 1 件（exit code は動いていない）+ PR #2621 の plan-feedback 不正形 4 件（exit code は動いていない）+ #2626 の plan-feedback と --estimate の併用 1 件（exit 2 -> 1）+ ADR-017 T10 の QA 証拠フラグ 9 件（うち読めない証拠ファイルの 1 件はハンドラ層の exit 1）'
+      199,
+      '#1709 の実測マトリクス 78 ケース + Slice 3 で pin した suppression の穴 2 件 + #1746 W2 の値検証 3 件 + #1753 M2 の --expires 2 件 + #1755 の review サブコマンド 2 件 + #1797 の --fingerprint-algo 2 件 + #1860 の evolve prompt-compare 2 件 + #1759 C4 の --month 不正な月 2 件 + #1880 の evolve prompt-ab 2 件 + #2046 の review plan --base 不正値 2 件 + #2051 の skills --base 不正値 2 件 + #2057 の run --base 不正値 2 件 + #2065 の --base を読まない面での拒否 44 件（228 形の掃引で exit code が動いたのは 53 件。重複指定は単発形と等価なので代表 1 件のみ収録し、runs diff の 3 件は逆に変化形ではないが契約として収録している）+ #2081 の skills 後置サブコマンド 4 件 + 同 round 3 のパス併記形 1 件 + 範囲レビュー v1.100.0 minor の後置 resolve 固有オプション 1 件 + #2054 PR-3 の --entry 3 件（値欠落 / 未知 entry / doctor で拒否）+ 2026-09-09 の --artifact 不正形 5 件（review exec の 4 種と review plan の代表 1 形。変異注入で穴が実測されたための追加で exit code は動いていない）+ #2401 の suppression add --skill 値欠落 1 件（exit code は動いていない）+ PR #2621 の plan-feedback 不正形 4 件（exit code は動いていない）+ #2626 の plan-feedback と --estimate の併用 1 件（exit 2 -> 1）+ ADR-017 T10 の QA 証拠フラグ 9 件（うち読めない証拠ファイルの 1 件はハンドラ層の exit 1）+ ADR-017 T12 B2 の run --entry と --qa-completion-output 5 件（exit code は動いていない）+ 同 PR の QA Only とレビュー専用フラグの併用 4 件（exit 0 -> 1）と未知の entry 1 件'
     );
     const keys = new Set(CASES.map(caseKey));
     assert.equal(keys.size, CASES.length, '同一 (surface, kind, argv) の行が重複している');
@@ -1905,15 +2006,15 @@ describe('#1709 canary: CLI usage-error exit codes (pinned to CURRENT behavior)'
   // 「フラグ先行形を拒否」も v1.72.1 の「`--phase Upstream` を誤拒否」も
   // 壊したのは**成功側**であり、守りが薄いのは逆だった。行を消すだけで
   // 黙って保護が減るのを防ぐ。
-  test('the success-side table pins 105 legitimate argv forms', () => {
+  test('the success-side table pins 108 legitimate argv forms', () => {
     assert.equal(
       VALID_CASES.length,
-      105,
-      'コマンド面ごとの正常形: run 18 (#1759 C3 で --context 未知語彙 1行追加、#2065 で run --base main を1行追加、PR #2621 で plan-feedback の両語順 2行追加、ADR-017 T10 で QA 証拠フラグの両語順 2行追加) / doctor 5 / skills 16 (#2051 で skills --base main を1行追加、#2081 で後置サブコマンド 1行と ./import 明示パス 1行追加) / runs 7 (#1759 B2 で1行追加) / review 23 (#2046 で review plan --base を1行追加、#2065 で review exec --base を1行追加、#2054 PR-3 で review plan --entry を1行追加、#2011 AC7 P2 で review exec --entry を1行追加) / eval 2 / feedback 2 / suppression 8 (#2401 で --skill の両語順 2行追加) / promote 6 / evolve 15 (#1759 C4 で --month 2026-01 / 2026-12 の境界値 2行追加、#1759 B1 で aggregate/--min 2 の両語順 2行追加、#1880 で prompt-ab の両語順 2行追加) / help 2 / コマンド無し 1'
+      108,
+      'コマンド面ごとの正常形: run 20 (#1759 C3 で --context 未知語彙 1行追加、#2065 で run --base main を1行追加、PR #2621 で plan-feedback の両語順 2行追加、ADR-017 T10 で QA 証拠フラグの両語順 2行追加、ADR-017 T12 B2 で run --entry の両語順 2行追加) / doctor 5 / skills 16 (#2051 で skills --base main を1行追加、#2081 で後置サブコマンド 1行と ./import 明示パス 1行追加) / runs 7 (#1759 B2 で1行追加) / review 24 (#2046 で review plan --base を1行追加、#2065 で review exec --base を1行追加、#2054 PR-3 で review plan --entry を1行追加、#2011 AC7 P2 で review exec --entry を1行追加、ADR-017 T12 B2 で review exec --entry review-qa-only を1行追加) / eval 2 / feedback 2 / suppression 8 (#2401 で --skill の両語順 2行追加) / promote 6 / evolve 15 (#1759 C4 で --month 2026-01 / 2026-12 の境界値 2行追加、#1759 B1 で aggregate/--min 2 の両語順 2行追加、#1880 で prompt-ab の両語順 2行追加) / help 2 / コマンド無し 1'
     );
   });
 
-  test('the contract distribution is C1:0 / C2:0 / C3:188 / C4:1 (0 of 189 exit 0)', () => {
+  test('the contract distribution is C1:0 / C2:0 / C3:198 / C4:1 (0 of 199 exit 0)', () => {
     const counts = { C1: 0, C2: 0, C3: 0, C4: 0 };
     for (const testCase of CASES) counts[testCase.contract] += 1;
     assert.deepEqual(
@@ -1930,7 +2031,7 @@ describe('#1709 canary: CLI usage-error exit codes (pinned to CURRENT behavior)'
   });
 
   // ---------------------------------------------------------------------------
-  // 189 ケースの本体
+  // 199 ケースの本体
   // ---------------------------------------------------------------------------
 
   for (const testCase of CASES) {
@@ -1976,7 +2077,7 @@ describe('#1709 canary: CLI usage-error exit codes (pinned to CURRENT behavior)'
   //   書き込みも起きなかった形が、AFTER では書き込みまで完了する。この領域は
   //   本テストでは検出できない（前文の該当節を参照）。
   test('no usage-error case leaves a write side effect (.river must not exist)', () => {
-    // 表の 189 ケースはすべて usage error であり、Slice 3 の原則は「データ
+    // 表の 199 ケースはすべて usage error であり、Slice 3 の原則は「データ
     // 書き込みは全入力検証後に行う」。suppression の穴 2 件は Slice 3 まで、
     // #1746 W2 の `--severity BOGUS` / `--expires notadate` は v1.72.0 まで、
     // exit 0 のまま .river/memory/index.json へエントリを書き込んでいた。
@@ -2122,6 +2223,38 @@ const VALID_CASES = [
     command: 'run',
     target: '.',
   },
+  // ADR-017 T12 B2: `run --entry <QA entry>`（Experimental）と `--qa-completion-output`（両語順）。
+  {
+    argv: [
+      'run',
+      '.',
+      '--qa-evidence',
+      'e.json',
+      '--qa-audit-output',
+      'a.json',
+      '--entry',
+      'review-qa',
+      '--qa-completion-output',
+      'c.json',
+    ],
+    command: 'run',
+    expect: { entry: 'review-qa', qaCompletionOutput: 'c.json' },
+  },
+  {
+    argv: [
+      '--entry',
+      'review-qa-only',
+      '--qa-evidence',
+      'e.json',
+      '--qa-audit-output',
+      'a.json',
+      'run',
+      '.',
+    ],
+    command: 'run',
+    target: '.',
+    expect: { entry: 'review-qa-only' },
+  },
   { argv: ['doctor', '.', '--output', 'json'], command: 'doctor' },
   { argv: ['skills', '.', '--phase', 'upstream'], command: 'skills' },
   // #2051: `skills` が `--base` を読むようになった後も、有効な ref を渡す形が
@@ -2217,6 +2350,12 @@ const VALID_CASES = [
     argv: ['review', 'exec', '--entry', 'review-plan'],
     command: 'review',
     expect: { entry: 'review-plan' },
+  },
+  {
+    // ADR-017 T12 B1: QA の entry も `review exec --entry` で受理する（記録だけ。RA-1）。
+    argv: ['review', 'exec', '--entry', 'review-qa-only'],
+    command: 'review',
+    expect: { entry: 'review-qa-only' },
   },
   { argv: ['eval', '--cases', './cases.json', '--verbose'], command: 'eval' },
   {

@@ -41,12 +41,30 @@ const FAILURE_REASON_CODES = new Set([
 const UNCHECKED_EVIDENCE_STATES = new Set(['missing', 'unreadable']);
 const UNSATISFIED_STATES = new Set(['UNVERIFIED', 'INCOMPLETE']);
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
-const SCOPE_BY_INTENT = Object.freeze({ 'task-completion': 'task', 'final-convergence': 'final' });
+// QA Only and Review + QA judge one task, so they share the task scope (ADR-017 D6).
+const SCOPE_BY_INTENT = Object.freeze({
+  'task-completion': 'task',
+  'final-convergence': 'final',
+  'qa-only': 'task',
+  'review-qa': 'task',
+});
+export const COMPLETION_PURPOSES = Object.freeze(Object.keys(SCOPE_BY_INTENT));
 
-const SCHEMA = JSON.parse(
-  readFileSync(new URL('../../schemas/completion-assessment.schema.json', import.meta.url), 'utf8')
-);
-const REASON_CODE_ORDER = SCHEMA.$defs.completionReasonCode.enum;
+// Read on first use, as schemaValidator in qa-evidence.mjs does, so importing this module reads
+// no file.
+let schema = null;
+function completionSchema() {
+  if (!schema) {
+    schema = JSON.parse(
+      readFileSync(
+        new URL('../../schemas/completion-assessment.schema.json', import.meta.url),
+        'utf8'
+      )
+    );
+  }
+  return schema;
+}
+const reasonCodeOrder = () => completionSchema().$defs.completionReasonCode.enum;
 
 let compiledSchema = null;
 function schemaValidator() {
@@ -54,7 +72,7 @@ function schemaValidator() {
     // Ajv's default strictness, as compileCompletionAssessmentValidator (tests/helpers) uses:
     // the schema's if/then branches omit `type` and do not compile with `strict: true`.
     const ajv = new Ajv2020({ allErrors: true, logger: false });
-    compiledSchema = ajv.compile(SCHEMA);
+    compiledSchema = ajv.compile(completionSchema());
   }
   return compiledSchema;
 }
@@ -212,7 +230,8 @@ export function buildQaCompletionAssessment({ scope, audit, qaArtifact, judge = 
   ];
 
   const judgeReasonCodes = Array.isArray(judge.reasonCodes) ? judge.reasonCodes : [];
-  const unknownCode = judgeReasonCodes.find((code) => !REASON_CODE_ORDER.includes(code));
+  const order = reasonCodeOrder();
+  const unknownCode = judgeReasonCodes.find((code) => !order.includes(code));
   if (unknownCode !== undefined) {
     throw new Error(
       `judge.reasonCodes has a value outside the completion vocabulary: ${unknownCode}`
@@ -234,7 +253,7 @@ export function buildQaCompletionAssessment({ scope, audit, qaArtifact, judge = 
       blockedBy: judge.blockedBy,
       evidence,
     }),
-    reasonCodes: REASON_CODE_ORDER.filter((code) => reasonCodes.has(code)),
+    reasonCodes: order.filter((code) => reasonCodes.has(code)),
   };
   if (UNSATISFIED_STATES.has(assessment.state) && reasonCodes.has('ALL_REQUIREMENTS_SATISFIED')) {
     throw new Error(`ALL_REQUIREMENTS_SATISFIED contradicts state ${assessment.state}`);
@@ -264,19 +283,30 @@ export function buildQaCompletionAssessment({ scope, audit, qaArtifact, judge = 
 }
 
 /**
+ * The completion scope a Flow intent resolves to, as `$defs/completionScope` in the schema pairs
+ * them (`qa-only` and `review-qa` are task scope). `undefined` for any other purpose, inherited
+ * property names included.
+ *
+ * @param {unknown} purpose - a Flow's `intent.purpose`
+ * @returns {'task' | 'final' | undefined}
+ */
+export function completionScopeForPurpose(purpose) {
+  return Object.hasOwn(SCOPE_BY_INTENT, purpose) ? SCOPE_BY_INTENT[purpose] : undefined;
+}
+
+/**
  * The `evaluate-completion` capability for `executeFlow` (src/lib/flow-runner.mjs), injected as
- * `capabilities['evaluate-completion']`. The scope follows the Flow's intent, as
- * `$defs/completionScope` in the schema pairs them.
+ * `capabilities['evaluate-completion']`. The scope follows the Flow's intent
+ * (`completionScopeForPurpose`).
  *
  * @param {Omit<Parameters<typeof buildQaCompletionAssessment>[0], 'scope'>} input
  */
 export function createQaCompletionCapability({ audit, qaArtifact, judge = {} }) {
   return (context) => {
-    const purpose = context?.document?.intent?.purpose;
-    const scope = Object.hasOwn(SCOPE_BY_INTENT, purpose) ? SCOPE_BY_INTENT[purpose] : undefined;
+    const scope = completionScopeForPurpose(context?.document?.intent?.purpose);
     if (scope === undefined) {
       throw new Error(
-        'evaluate-completion runs only in a task-completion or final-convergence Flow'
+        `evaluate-completion runs only in a Flow whose purpose is one of ${COMPLETION_PURPOSES.join(', ')}`
       );
     }
     return buildQaCompletionAssessment({ scope, audit, qaArtifact, judge });

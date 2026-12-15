@@ -552,7 +552,7 @@
     {
       "id": "qa-evidence-consistency",
       "path": "skills/downstream/qa-evidence-consistency",
-      "checksum": "sha256:7e91fc08a756ee7383c6ecf8ae579a40d9af137be9ceb8396d1bb23998bdb5f0",
+      "checksum": "sha256:d92007e87cec434693e7b182d4e2106917c3512afa4be675c75598a5401b9db2",
       "files": 1
     },
     {
@@ -624,7 +624,7 @@
     {
       "id": "river-review",
       "path": "skills/agent-skills/river-review",
-      "checksum": "sha256:f40e0e1595ddb4d019fc3055e376d6f486341db75271554fd561de8bdfa7555a",
+      "checksum": "sha256:f547d079f00750fc7711f46dfbca6e678a5fbeaea4417134bc7d3806052197cb",
       "files": 11
     },
     {

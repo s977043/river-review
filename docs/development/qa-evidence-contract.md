@@ -2,7 +2,7 @@
 
 ## Status
 
-**Stability: Experimental.** 本メモが正本で、`schemas/qa-evidence.schema.json` はその構造の検査にあたる。schema は `pages/reference/stable-interfaces.md`（ja / en）に Experimental として登録済み。決定論の検証モジュールと writer はまだ無い。
+**Stability: Experimental.** 本メモが正本で、`schemas/qa-evidence.schema.json` はその構造の検査にあたる。schema は `pages/reference/stable-interfaces.md`（ja / en）に Experimental として登録済み。決定論の検証モジュールは `src/lib/qa-evidence.mjs`、証拠の雛形と JUnit XML からの変換は `src/lib/qa-evidence-junit.mjs`（§13）にある。
 本文の行番号（`:NN`）は main `e78b5234` 時点の値を示す。
 
 ADR-017（`docs/adr/017-qa-evidence-intake.md`）の D3・D5 を具体化する。用語は ADR-017 の「用語」節に従う。
@@ -355,6 +355,8 @@ AC を verified に数えるのは、次をすべて満たす場合だけとす�
 
 ### 8.3 completion capability
 
+本モジュールは completion-judge の実装（`agents/contracts/completion-judge.agent.json` の `implementedBy`）であり、QA 証拠を扱う側のモジュールではない。完了の state を QA 証拠のコードが決めないという ADR-017（`:119`）の規則は、この区分で守る。
+
 `src/lib/qa-completion.mjs` が、§8.1 の投影に state を補った completion-assessment を組み立てる。
 組み立てた文書は `schemas/completion-assessment.schema.json` で検証し、適合しなければ例外を投げる。
 Flow には `executeFlow` の `capabilities['evaluate-completion']` として注入する。gate の入力は増やさない。
@@ -398,6 +400,20 @@ Flow には `executeFlow` の `capabilities['evaluate-completion']` として注
 
 #### 8.3.1 後続の配線（T12）が守る条件
 
+行番号の基準:
+
+- 本節の行番号も main `e78b5234` 時点の値を示す
+- 次の引用先は、`e78b5234` から main `cf26e08a` まで変わっていない
+  - `src/lib/flow-runner.mjs`、`src/lib/review-plan-summary.mjs`
+  - `flows/*.flow.json`、`schemas/completion-assessment.schema.json`
+- `src/cli/commands/review.mjs` は PR #2949 で変わった。main `cf26e08a` では `:295` が `:435`、`:302` が `:442` にあたる
+- ADR-017 は `e78b5234` の後に追加したので、その行番号だけは追加後（PR #2934）の版を指す
+
+現状の配線:
+
+- capability を注入する呼び出し元は `river run --qa-evidence … --entry <QA entry>`（ADR-017 D6、Experimental）だけである。QA Flow（`qa-only-review` / `qa-review`）に限って注入し、completion-judge の task の部分は §8.3.2 のタスク記録から作る（`src/cli/commands/run-qa-completion.mjs`）
+- `review exec` は引き続き `capabilities: {}` を渡す（`src/cli/commands/review.mjs:295`）
+
 QA artifact の hash の確定順序:
 
 - hash の対象は、後で足す欄（`skillFindings` など）も含めた監査結果の全体とする。保存形式は `JSON.stringify(audit, null, 2)` の末尾に改行 1 つ
@@ -411,6 +427,8 @@ QA artifact の hash の確定順序:
 degraded の表示:
 
 - capability が例外を投げると、`executeFlow` は step を degraded にして続ける（`src/lib/flow-runner.mjs:453`）
+  - degraded になるのは、既存 2 Flow の completion step が `onUnsatisfied: "degrade"` を持つため（`flows/task-completion-review.flow.json:39`、`flows/final-review.flow.json:52`）
+  - 例外時の outcome は `onUnsatisfied` で決まり、省くと stopped になる（`src/lib/flow-runner.mjs:220-227`）
 - `review exec` の JSON では `steps` に出る（`src/cli/commands/review.mjs:302`）。Markdown と `--summary-file`（`src/lib/review-plan-summary.mjs:24`）には出ず、終了コードも変わらない
 - T12 では人向けの出力に、completion の成否、degraded の理由、assessment が作られなかったことを表示する。gate と Review Only の終了コードは変えない
 
@@ -420,7 +438,48 @@ scope と利用モード:
 - T12 で `qa-only` など別の purpose を使うなら、scope の解決を拡張する
 - 既存の task / final の Flow は `diff` を必須の入力にしている（`flows/task-completion-review.flow.json:8`、`flows/final-review.flow.json:12`）。差分の無い QA Only には inputs の定義が要る
 - Review Only の Flow には、この capability を注入しない
-- completion-judge の必須部分は、capability を作る前に揃える経路が要る。task では `tasks`、final では `validation` と `requirements`、投影が無いときは AC の件数が必須になる。既存の Flow の inputs はパスを渡すだけで、これらの値へ自動では変換されない
+- completion-judge の必須部分は、capability を作る前に揃える経路が要る。task では `tasks`、final では `validation` と `requirements`、投影が無いときは AC の件数が必須になる。Flow の inputs はパスを渡すだけである。QA Flow の task の部分は、`river run` が `--artifact tasks=<file>` を読んで §8.3.2 の規則で作る。final の部分を作る経路はまだ無い
+- 配線で completion-judge の入力を足すときは、同じ変更で次の 2 つを更新する（ADR-017 `:270`）
+  - `agents/contracts/completion-judge.agent.json` の `inputs`
+  - `schemas/agent-contract.schema.json` の `inputKind`（閉じた enum）
+  - §8.3.2 のタスク記録は既存の入力 `tasks` を読むだけなので、この 2 つは変えない
+
+#### 8.3.2 タスク記録の書式と、task の部分の導き方
+
+`river run --qa-evidence … --entry <QA entry>` は、`--artifact tasks=<file>` のタスク記録を 1 回だけ読む。completion-judge の task の部分は、純関数 `deriveTaskJudge`（`src/lib/qa-task-judge.mjs`）で作る。新しいフラグ・schema の変更・LLM の呼び出しは無い。
+
+- パスは `river run` の対象パスを基準に解決する（`review exec` の `--artifact` と同じ）。通常のファイルでなければ読まない
+- タスク記録は Markdown とし、GFM のタスク行をタスクとして数える
+  - タスク行は `- [ ] <本文>` / `- [x] <本文>` の形とする。`*`・`+`・`1.`・`1)` の箇条と、字下げした行も含める。`[X]` もチェック済みとする
+  - 本文の無い行と、フェンス（` ``` ` / `~~~`）の中の行は数えない
+- ref は、NFC に正規化した本文の先頭の ID（`TASK-3` のような `^[A-Z][A-Z0-9]*-\d+`）とする。ID が無ければ本文の先頭 200 字（コードポイント）とする
+- 作る値は次のとおり
+
+| 欄                  | 値                                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------------------- |
+| `tasks`             | `total` はタスク行の数、`complete` はチェック済みの数、`unsupportedClaims` は `complete` と同じ値 |
+| `unsupportedClaims` | チェック済みのタスクごとに `{ ref, claimSource: ["todo-checkbox"], missingEvidence: ["tests"] }`  |
+| `reasonCodes`       | チェック済みが 1 件以上なら `UNSUPPORTED_COMPLETION_CLAIM`                                        |
+| `evidence`          | `{ kind: "tasks", state: "present" }`                                                             |
+
+- チェックはタスクの主張であって証明ではない。チェック済みのタスクはすべて裏付けの無い主張になるので、タスク記録だけで `COMPLETE` にはならない（schema の `unsupportedClaims`）
+- 次の場合は task の部分を作らない。assessment を作らなかったことと理由を表示する（§8.3.1 の degraded の表示）
+  - タスク行が 0 件
+  - チェック済みのタスクの ref が重複する（schema の `uniqueItems` に反する）
+- `requirements` は作らない。`river run` の経路は母集団を確定せず投影が無いので、task scope では要らない
+
+### 8.4 QA 証拠を読む skill の所見
+
+ADR-017 D2 のとおり、QA 証拠を読む skill の所見はレビューの指摘（issues）にしない。
+
+- 対象が `QA-EVIDENCE` で始まる所見（`QA-EVIDENCE:<AC id>:0` / `QA-EVIDENCE:0`）は、レビューの所見から取り除く。Finding Critic・score・gate の入力にもしない
+- 取り除いた所見は、監査結果のファイル（`river run --qa-audit-output`）の `skillFindings` 欄に書く。要素は `target`（AC の id。証拠全体は `null`）・`severity`・`confidence`・`title`・`message`・`evidence`・`suggestion` を持ち、文字列は §7 と同じ redaction を通した値だけを書く
+- `skillFindings` を書くのは、QA 証拠を読む skill に証拠を渡し、レビューのすべての LLM 呼び出しが完了した場合だけとする（Review Coverage の全 unit が `completed`）。通信・応答・解析の失敗やタイムアウトが 1 件でもあれば、`--reviewers` の一部のロールだけでも書かない。欄が無いことは、証拠を読み終えた skill が無かったことを表し、`skillFindings: []` は読み終えて所見が 0 件だったことを表す
+- §7 段階 2 の redaction は、設定 `security.redact.enabled: false` でも掛ける。設定はレビュー対象の作業ツリーから読むので、変更自身が証拠の redaction を切れないようにする。`allowlist` などの調整は反映する
+- stale な証拠（`QA_TARGET_REVISION_STALE`）も、全体としては受理されるので本文は skill に渡る。stale は AC を数えない理由で、証拠の拒否ではない（§5 条件 5、§12。ADR-017 Failure modes 1）。skill の所見は gate に入らないので、stale な証拠の読み取りが判定を変えることは無い
+- QA Only（差分なし）では、QA 証拠を読む skill は読まない。`river run` はレビューするファイルが 0 件だと skill を選ぶ前にレビューを終え（監査結果は書く。`src/lib/local-runner.mjs` の `no-changes`）、0 件では `applyTo` を満たす skill も無い（ADR-017 D2）。skill の選択条件はこの PR で変えず、QA Only での読み取りは後続で決める
+- 所見の `severity` は skill の報告をそのまま写したもので、QA の判定（verified・state）には使わない
+- verifier は、これらの所見の根拠として、差分に加えて、skill に渡した証拠の public な artifact のパスを認める。restricted の artifact はパスを渡していないので、根拠にできない
 
 ## 9. host 経路（既存経路の調査結果）
 
@@ -503,9 +562,77 @@ qa-plan
 | `acId`、`findingId`                     | 160   | §2.1 の id の生の値と同じ。AC の id は正規化後 128 文字の規則（§4.2）も満たす |
 | `id`、`duplicateOf`                     | 168   | `finding:` の 8 文字 + 160                                                    |
 
+### 11.1 異常系の候補（advisory、未配線）
+
+Issue #2994 の PoC で足した節。異常系の検証を選ぶときの候補と、既存の契約での表し方を書く。`buildQaPlan` はこの節を読まず、QA 計画の出力も変えない。schema・判定・Gate・終了コードも変えない。本節が示す `src/cli/commands/run.mjs` と既存テスト・fixture の行番号は、main `72f095d6` 時点の値を示す。本節で足したテストは、行番号ではなく describe 名と test 名で参照する。
+
+分類は 4 つとする。異常が来る場所で分け、書きやすさと見つけにくさはおおむね逆になる（入力が最も書きやすく、競合が最も見つけにくい）。
+
+| 分類          | Host が検証する異常系の例                                                  | River Review 自身の異常系の例                                     |
+| ------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `input`       | 空値・境界値・形式不正な入力を安全に拒否する                               | 不正な証拠 JSON を全体で拒否する（§7 段階 1・3）                  |
+| `state`       | 削除済み・処理済みの資源への操作（処理済みの要求の再送を含む）を安全に扱う | 古い HEAD を指す証拠を数えない（§5 条件 5）                       |
+| `environment` | 外部 API の timeout で retry が上限内に収まる                              | artifact を読めない環境で安全側に倒れる（§3.5）                   |
+| `concurrency` | 同時の更新で一方の更新が失われない（lost update）                          | 事前検査と公開の間に出力パスが作られても上書きしない（下記の R1） |
+
+選び方:
+
+- 候補を全件実行しない。必須にもしない
+- 影響、発生可能性、既存の検証の検出力、セキュリティ・データ整合性への関わり、実行コストで選ぶ。根拠が無い項目は `unknown` と書き、推測で埋めない
+- 期待値は、確定した AC・仕様・承認済みの計画から取る。出所が無い期待値は確定させず、`notRunReason: criteria-ambiguous` として扱う
+
+証拠での表し方（schema は変えない）:
+
+- 異常系 1 件を AC 1 件にする。守る性質（invariant）はその AC の `expected`（`value`・`source`・`sourceRef`）に書く
+- `subcases` は、同じ invariant を共有する変種にだけ使う。サブケースは期待値を持たない（§3.4.1）
+- 注入した条件と seed は、試行ごとの `command` に書く。`artifacts.reproduction` と `gaps.items[]` は証拠全体の補足で、どの異常系に当たるかの対応は保証しない
+- id の `<分類>.<slug>`（例: `environment.timeout-retry-cap`）は命名の慣習で、規範ではない。River Review はこの prefix を読まず、検証せず、判定に使わない。将来 schema に分類の欄を足したら、その欄を正とする。slug は短い英単語にする
+- River Review は invariant の中身を検査しない。判定は Host が報告した `status`・試行・`assertions`・artifact だけで決まる（証拠は判定ではない）
+
+判定語は §3.4 の `status`・`notRunReason` と §8.2 の state を使う。
+記事などで使う INCONCLUSIVE・SKIPPED にあたる値（`SKIP`・`NOT_RUN`、結果の欠落、artifact の欠落）は、どれも verified に数えない。
+根拠は `tests/fixtures/qa-evidence/cases/` の次の fixture で、`tests/qa-evidence.test.mjs:222-226` が実行する。
+
+- `c1-not-pass.json:24`
+- `record-reason-missing.json:19`
+- `c1-verification-missing.json:43`
+- `c4-artifact-unresolved.json:14`
+
+本番の経路で verified が常に 0 で、completion が `UNVERIFIED` になるのは、母集団を確定しない現状の経路に限った話である（§8.3 の `population-undetermined`）。
+
+代表シナリオ（fixture による模擬で、実測ではない）:
+
+| id                                   | 種類              | invariant の出所                                                 | 違反例                                            | 検査                                                     |
+| ------------------------------------ | ----------------- | ---------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------- |
+| H1 `environment.timeout-retry-cap`   | Host の証拠       | `tests/fixtures/qa-anomaly/repo/spec/timeout-retry-cap.txt`      | 最後の PASS の前に FAIL の試行を 1 件挿入         | `QA_VERIFICATION_FLAKY`                                  |
+| H2 `state.duplicate-submit`          | Host の証拠       | `tests/fixtures/qa-anomaly/repo/spec/duplicate-submit.txt`       | PASS の試行の `assertions` を 2 件中 1 件に変える | `QA_VERIFICATION_ASSERTIONS_MISSING`                     |
+| R1 `concurrency.audit-output-toctou` | River Review 自身 | `src/cli/commands/run.mjs:328-330`（create-only と原子的な公開） | 事前検査の後・link の前に出力パスを作る           | 終了コード 1、既存ファイルが残る、一時ファイルが残らない |
+
+- H1・H2 は `tests/qa-anomaly-scenarios.test.mjs` の describe「host anomaly scenarios written as one AC each (§11.1)」で検査する。独立性を注入した経路で、正例だけが verified になり、違反例の reasonCode が完全一致することを確かめる。本番の経路（`auditQaEvidence`）では、正例も verified にならず completion が `UNVERIFIED` のままであることを確かめる。redaction の後も AC の id が保たれることも確かめる
+- R1 は同じファイルの describe「R1 concurrency.audit-output-toctou: the output appears after the check」で検査する。test 名は「the run fails, keeps the file it found and leaves no temporary file」。一時ファイルへの書き込み（`run.mjs:407-422`）を差し替え、事前検査（`run.mjs:609`）の後、`linkSync`（`run.mjs:362`）の前に出力パスを作る。並列には起動しない
+- SKIP・NOT_RUN・artifact の欠落の違反例は新しく作らず、上記の既存の case を参照する
+
+安全条件:
+
+- 本番の環境に障害を注入しない。注入は Host のローカル、またはモック・スタブで行う
+- 有料の API や外部の資源を使わない
+- `command` などにはダミー値・プレースホルダだけを書く。redaction（§7）は保険であって、秘密を書いてよい理由にはならない
+- 攻撃的な入力の例は、無害な固定文字列にする
+
+この節で扱わないこと（後続で判断する）:
+
+- schema への分類・invariant の欄の追加
+- `buildQaPlan` への接続（追加するなら `origin` に `anomaly-catalog` のような値を足し、項目の id は §11 の名前空間の規則に従う）
+- 失敗した試行を省いた証拠の検出（自己申告なので証拠からは見分けられない。§10）
+- 性質ベースのテスト・Fuzz・本物の障害注入の実行
+- Linux で artifact が `QA_ARTIFACT_UNRESOLVED` になる制限（§3.5、§10）
+- PlanGate・AAT との接続（River Review の QA 側にその契約が無い）
+
 ## 12. reasonCode 一覧
 
 テストでは、本表の reasonCode の集合と、負例 fixture が実際に出した reasonCode の集合が一致することを、両方向で確かめる。表の行数も定数で固定する。
+
+`river run --qa-audit-output` は、監査結果を書いた行の後に、検出した reasonCode の要約（件数と AC の id。上位 5 件）と、reasonCode ごとの次の行動を 1 行ずつ stderr に出す。次の行動の文言は `src/lib/qa-audit-summary.mjs` の `QA_AUDIT_NEXT_STEPS` にまとめる。全体を拒否する reasonCode と、表に無い reasonCode には、本表を参照させる汎用の 1 行を出す。本表に reasonCode を足すときは、全体を拒否するもの以外は `QA_AUDIT_NEXT_STEPS` にも行を足す（`tests/qa-audit-summary.test.mjs` が両者を突き合わせる）。要約は stderr に出すだけで、監査結果・終了コード・stdout は変えない。要約を作れなかったときは、要約の代わりに警告を 1 行出す。現行の本番経路（`auditQaEvidence`）は母集団を渡さず、独立性を `unknown` にする。そのため、受理された証拠の要約には、host の側でしか解消できない `QA_AC_POPULATION_UNKNOWN` と `QA_INDEPENDENCE_UNKNOWN` が常に出る。
 
 | reasonCode                                | 扱い                  | 節       |
 | ----------------------------------------- | --------------------- | -------- |
@@ -561,3 +688,24 @@ qa-plan
 | `QA_EVIDENCE_MALFORMED`                   | 全体を拒否            | 3.2、7   |
 | `QA_EVIDENCE_TOO_LARGE`                   | 全体を拒否            | 2、7     |
 | `QA_EVIDENCE_REDACTION_FAILED`            | 全体を拒否            | 7        |
+
+## 13. 証拠の雛形と JUnit XML からの変換
+
+証拠は `src/lib/qa-evidence-junit.mjs` が組み立て、CLI は `scripts/qa-evidence-from-junit.mjs` とする。出力は返す前に `checkQaEvidence` で検証する。
+
+- 雛形（`--skeleton`）: 各 AC の `status` を `NOT_RUN` とし、`notRunReason` を書かない。5 つの理由はどれも「実行していない原因」を主張するため、生成側は選べない。欠落は `QA_VERIFICATION_REASON_MISSING`（記録のみ）であり、AC はもともと数えない（§3.4）
+- JUnit からの変換（`--map`）: AC とテストケースの対応は、利用者が渡す対応表だけで決める。テスト名から AC を推測しない
+  - テストケースの名前は `name` か、親の `testsuite` の名前を前後に空白を付けた `>` でつないだもの（例: `api > auth > rejects expired token`）。`{ "glob": "..." }` の `*` は任意の文字列に一致する
+  - `failure` と `error` は `FAIL`、`skipped` は `SKIP`、対応表が挙げたテストのうちレポートから欠けたものは `NOT_RUN` とする。AC の `status` は、対応するテストの最も悪い結果とする（§3.4.1 の順）
+  - testcase の `status` / `result` 属性が実行済みを表す値（`run`・`passed`・`completed` など）でなければ、子要素が無くても `SKIP` とする（GoogleTest の `status="notrun"` など）
+  - suite の直下の `failure` / `error`（setup の失敗など）は、その suite 配下のすべての testcase を `FAIL` にする
+  - 問題のある AC の記録を先に、各 AC が一致した testcase の一覧を後に、gaps へ残す
+  - JUnit のファイルを artifact `junit` とし、そのバイト列の sha256 を書く
+  - 試行の `startedAt` には `testsuite` の `timestamp` を使う。タイムゾーン付きの RFC 3339 でない suite（node:test の reporter は `timestamp` を書かない）の testcase には、利用者が `--started-at`（API では `startedAt`）で渡した実行の開始時刻を使う。`timestamp` を持つ suite では `timestamp` が優先する。AC の試行は、一致した testcase の時刻のうち最も早いものとする
+  - `--started-at` は現在時刻などで補わない。渡さなければ、時刻を持たない testcase に一致した AC は試行を書かず、その理由と `--started-at` を gaps に残す。値は `timestamp` と同じ規則（タイムゾーン付きの RFC 3339 で、`Date.parse` が読める）で検査し、満たさなければ無視せずに失敗させる（CLI は使用法の誤りとして終了コード 2、API は `JUNIT_STARTED_AT_INVALID`）
+  - 試行の `assertions` は 0 / 0 とする（JUnit に無いため）
+  - 試行の `command` と `exitCode` は JUnit に無いので、利用者が `--command` と `--exit-code`（API では `command` と `exitCode`）で渡したときだけ、すべての試行に同じ値を書く。片方だけ渡されたら、その片方だけを書く。渡されなければ `command` を書かず、`exitCode` は `null` とする。どちらも既定値で補わない。値は §2.1 の上限で検査する。`command` は空白だけでない 8,192 字以内の文字列、`exitCode` は -2147483648〜4294967295 の整数とし、CLI は 10 進の整数だけを受け付ける。CLI は値を 10 進の整数として読むので、`-0` や `007` のような符号付きゼロ・先頭ゼロは数値（`0`、`7`）に正規化して書く。満たさなければ無視せずに失敗させる（CLI は使用法の誤りとして終了コード 2、API は `JUNIT_COMMAND_INVALID` と `JUNIT_EXIT_CODE_INVALID`）。先頭の gaps には、埋まらなかった項目だけを挙げる。試行を書けなかった `PASS` / `FAIL` の AC があるとき、または試行を持つ AC が 1 件も無いときは、渡された `command` / `exitCode` も未記入として挙げ、記録しなかった AC の数（一部の AC には記録したときはその旨）を添える
+  - `command` はすべての試行に複製される。そのため 1 件が 8,192 字以内でも、AC の数 × `command` の長さで証拠全体が §2.1 の 1 MiB を超えると、変換は `QA_EVIDENCE_TOO_LARGE` で失敗する（CLI は変換の失敗として終了コード 1、使用法の誤りの 2 ではない）。たとえば AC 200 件に 5,000 字の `command` を渡すと超える。長いコマンドはファイルにして artifact として参照する
+  - 渡された `exitCode` はテスト実行全体の値で、AC ごとの値ではない。失敗したテストがあれば 0 以外になり、`PASS` の AC の試行と食い違う。変換器は `status` と `exitCode` のどちらも書き換えず、食い違いは §3.4 の `QA_EXECUTION_EXIT_CODE_MISMATCH`（数えない）として監査に委ねる。`exitCodeSource` には、呼び出し側が実行全体の終了コードとして渡した値であることを書く
+- どちらも、利用者が申告する欄（`expected`、`basis`、`execution.runner`、`environment.os`、`sensitivity`）を書かない。`command` は、利用者が渡したときだけ書く。そのため、§5 の条件 8 を満たす経路があっても verified にならない
+- XML の読み取りは JUnit の要素に限る。DOCTYPE と実体の宣言は展開せずに拒否する。入力は 16 MiB、要素の深さは 64、テストケースは 100,000 件までとする。suite と testcase の名前は 1,024 字、full name の合計は 16,777,216 字までとする。対応表の entry 数とテストケース数の積は 10,000,000 まで、CLI が読む対応表は 2 MiB までとする
