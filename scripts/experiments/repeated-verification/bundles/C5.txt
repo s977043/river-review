@@ -1,0 +1,618 @@
+## Diff (git show -W, src/ and scripts/)
+
+commit e5a5c26a
+
+fix(review): record --reviewers LLM failure as failed coverage (#2435)
+
+generateReview catches LLM transport/parse failures and still resolves,
+so --reviewers units whose LLM call failed were recorded as `completed`
+and coverage as `complete`. Classify each fulfilled task with
+classifyLlmAttempt: failed LLM attempts become `failed` (reviewer_error,
+findingsCount 0), matching the single-reviewer path (#2422).
+
+Failure is now decided by llmUsed=false without an llmSkipped reason
+instead of by the llmError text, so empty-message and string throws are
+also caught. The single-reviewer coverage, the orchestrator coverage,
+and the Markdown "LLM semantic review incomplete" header import the one
+predicate in src/lib/review-coverage.mjs.
+
+Effect (Experimental surface): reviewCoverage for failed --reviewers runs
+becomes not_executed/partial, and `river runs diff` reports NO_SIGNAL
+instead of CONVERGED. Default exit code and decision are unchanged.
+Skipped units and reviewerResults[].status are tracked in #2436.
+
+Closes #2423
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/src/cli/render.mjs b/src/cli/render.mjs
+index f227fb89..f7887860 100644
+--- a/src/cli/render.mjs
++++ b/src/cli/render.mjs
+@@ -17,6 +17,7 @@ import {
+ import { resolveVerdict, scoreReview } from '../lib/scoring/engine.mjs';
+ import { AXES, AXIS_LABELS_JA } from '../lib/scoring/rubric.mjs';
+ import { deriveRunGate } from '../lib/run-gate.mjs';
++import { classifyLlmAttempt } from '../lib/review-coverage.mjs';
+ import Ajv2020 from 'ajv/dist/2020.js';
+ import addFormats from 'ajv-formats';
+ 
+@@ -597,12 +598,8 @@ export function isLlmlessEmptyReview(result) {
+ }
+ 
+ function isLlmFailedEmptyReview(result) {
+-  const debug = result?.reviewDebug ?? {};
+-  const llmFailed =
+-    debug.llmUsed === false &&
+-    typeof debug.llmError === 'string' &&
+-    debug.llmError.trim().length > 0;
++  const llmFailed = classifyLlmAttempt(result?.reviewDebug) === 'failed';
+   const noComments = !Array.isArray(result?.comments) || result.comments.length === 0;
+   const noFindings = !Array.isArray(result?.findings) || result.findings.length === 0;
+   return llmFailed && noComments && noFindings;
+ }
+diff --git a/src/lib/review-coverage.mjs b/src/lib/review-coverage.mjs
+index 5cab2844..833f9118 100644
+--- a/src/lib/review-coverage.mjs
++++ b/src/lib/review-coverage.mjs
+@@ -29,132 +29,153 @@ function isRequired(unit) {
+ /**
+  * Derive machine-readable review execution coverage from already-planned units.
+  *
+  * This function is intentionally pure and has no gate side effects. Runtime
+  * wiring in reviewer-orchestrator is a separate step so observe-only telemetry
+  * can land before any policy change.
+  *
+  * @param {Array<object>} units planned/executed review units
+  * @returns {{
+  *   schemaVersion: '1',
+  *   status: 'complete'|'partial'|'not_executed',
+  *   expectedUnits: number,
+  *   completedUnits: number,
+  *   requiredUnits: number,
+  *   completedRequiredUnits: number,
+  *   incompleteRequiredUnitIds: string[],
+  *   units: Array<object>
+  * }}
+  */
+ export function deriveReviewCoverage(units = []) {
+   const normalizedUnits = Array.isArray(units)
+     ? units.filter(Boolean).map((unit) => normalizeRequired(unit))
+     : [];
+   const expectedUnits = normalizedUnits.length;
+   const completedUnits = normalizedUnits.filter(isCompleted).length;
+   const required = normalizedUnits.filter(isRequired);
+   const requiredUnits = required.length;
+   const completedRequiredUnits = required.filter(isCompleted).length;
+   const incompleteRequiredUnitIds = required
+     .filter((unit) => !isCompleted(unit))
+     .map((unit) => unit.id)
+     .filter((id) => typeof id === 'string' && id.length > 0);
+ 
+   let status;
+   if (expectedUnits === 0) {
+     status = 'not_executed';
+   } else if (requiredUnits === 0) {
+     // Defensive path for future policies that may make every unit optional.
+     status =
+       completedUnits === expectedUnits
+         ? 'complete'
+         : completedUnits > 0
+           ? 'partial'
+           : 'not_executed';
+   } else if (completedRequiredUnits === requiredUnits) {
+     status = 'complete';
+   } else if (completedRequiredUnits === 0) {
+     status = 'not_executed';
+   } else {
+     status = 'partial';
+   }
+ 
+   return {
+     schemaVersion: '1',
+     status,
+     expectedUnits,
+     completedUnits,
+     requiredUnits,
+     completedRequiredUnits,
+     incompleteRequiredUnitIds,
+     units: normalizedUnits,
+   };
+ }
+ 
++/**
++ * Classify how one generateReview call used the LLM (#2423).
++ *
++ * The single source for "was the LLM attempted, and did it fail". Both the
++ * Review Coverage derivations (single-reviewer and reviewer orchestration) and
++ * the Markdown "LLM semantic review incomplete" header import this.
++ *
++ * - `llmUsed === true` => 'completed' (a partial-batch warning in llmError does
++ *   not demote it: usable semantic output was produced)
++ * - `llmUsed === false` with a skip reason in `llmSkipped` => null (intentional
++ *   skip: dry-run, offline, missing key, unsupported provider)
++ * - `llmUsed === false` without a skip reason => 'failed' (transport /
++ *   response / parse failure). generateReview sets `llmSkipped` only on the
++ *   branch that does not call the LLM, so this does not depend on how
++ *   llmError is worded — an empty or missing message is still a failure
++ * - `llmUsed` not a boolean => null (not a generateReview debug)
++ *
++ * @param {object|null|undefined} debug generateReview debug
++ * @returns {'completed'|'failed'|null}
++ */
++export function classifyLlmAttempt(debug) {
++  if (debug?.llmUsed === true) return 'completed';
++  if (debug?.llmUsed !== false) return null;
++  const skipped = typeof debug.llmSkipped === 'string' && debug.llmSkipped.trim().length > 0;
++  return skipped ? null : 'failed';
++}
++
+ /**
+  * Build Review Coverage for the legacy single-reviewer LLM path.
+  *
+  * The observation exists only when an LLM call was actually attempted:
+  * - successful response (including valid NO_ISSUES) => completed
+  * - transport / response / parse failure => failed
+  * - intentional skip (dry-run, offline, missing key) => no coverage observation
+  *
+  * llmError can also accompany a successful partial finding batch. llmUsed
+  * wins in that case because execution completed and usable semantic output was
+  * produced; Review Coverage measures execution completeness, not finding quality.
+  *
+  * @param {object} params
+  * @param {object|null|undefined} params.debug generateReview debug
+  * @param {string[]} [params.subjects] paths in the LLM-facing file scope
+  * @param {number} [params.findingsCount] final finding count
+  * @returns {ReturnType<typeof deriveReviewCoverage>|null}
+  */
+ export function deriveSingleReviewerLlmCoverage({ debug, subjects = [], findingsCount = 0 } = {}) {
+-  const llmCompleted = debug?.llmUsed === true;
+-  const llmFailed =
+-    debug?.llmUsed === false &&
+-    typeof debug?.llmError === 'string' &&
+-    debug.llmError.trim().length > 0;
+-
+-  if (!llmCompleted && !llmFailed) return null;
++  const status = classifyLlmAttempt(debug);
++  if (status === null) return null;
+ 
+   const normalizedSubjects = [
+     ...new Set(
+       (Array.isArray(subjects) ? subjects : []).filter(
+         (subject) => typeof subject === 'string' && subject.length > 0
+       )
+     ),
+   ];
+ 
+-  const status = llmCompleted ? 'completed' : 'failed';
+   return deriveReviewCoverage([
+     {
+       id: 'reviewer:single/chunk:1',
+       kind: 'diff-chunk',
+       subjects: normalizedSubjects.length > 0 ? normalizedSubjects : ['<unknown-diff>'],
+       reviewerRole: 'single-reviewer',
+       required: true,
+       status,
+       reasonCode: status === 'completed' ? null : 'reviewer_error',
+       findingsCount:
+         status === 'completed' && Number.isInteger(findingsCount) && findingsCount >= 0
+           ? findingsCount
+           : 0,
+     },
+   ]);
+ }
+ 
+ /**
+  * Map a `reviewCoverage` object onto the four-state coverage vocabulary
+  * (`complete` | `partial` | `not_executed` | `unknown`).
+  *
+  * Anything that is not one of the three `REVIEW_COVERAGE_STATUSES` values —
+  * including a missing object — is `unknown`, so a caller that supplies nothing
+  * is never reported as having complete coverage.
+  *
+  * Single derivation for every consumer that has to qualify a claim by how much
+  * of the review actually ran (`review-differ.mjs` resolution basis,
+  * `loop-signal.mjs` signal qualification).
+  *
+  * @param {object|null|undefined} coverage
+  * @returns {'complete'|'partial'|'not_executed'|'unknown'}
+  */
+diff --git a/src/lib/reviewer-orchestrator.mjs b/src/lib/reviewer-orchestrator.mjs
+index 73197949..740af6ca 100644
+--- a/src/lib/reviewer-orchestrator.mjs
++++ b/src/lib/reviewer-orchestrator.mjs
+@@ -9,7 +9,7 @@ import {
+ } from './finding-factory.mjs';
+ import { buildLlmDiffView, renderDiffText } from './diff-processor.mjs';
+ import { synthesizeTeamLeadReport } from './team-lead-synthesizer.mjs';
+-import { deriveReviewCoverage } from './review-coverage.mjs';
++import { classifyLlmAttempt, deriveReviewCoverage } from './review-coverage.mjs';
+ // #2334 / #1978 Phase 3: Finding Critic の配線段。ADR-011 が前提として挙げた
+ // 「findings のマージ後」がここであり、per-reviewer の generateReview 側は
+ // deferFindingCritic で抑止して二重実行を避ける。既定 off。
+@@ -717,307 +717,316 @@ function reviewUnitSubjects(chunkDiff) {
+ export async function runReviewerOrchestration({
+   diff,
+   plan,
+   phase,
+   dryRun = false,
+   model,
+   apiKey,
+   projectRules,
+   riskAssessment,
+   memoryContext,
+   repoContext,
+   fileTypes,
+   relatedADRs,
+   reviewMode,
+   config,
+   reviewers,
+   prBody,
+   signals,
+   // #1689: observability knobs. `quiet` comes from the CLI `--quiet` flag;
+   // `timeoutMs` / `progress` are explicit overrides above env and config.
+   // `env` is injectable so a stray RIVER_REVIEWER_TIMEOUT in the developer's
+   // shell cannot change test outcomes. `progressSink` and `generateReviewImpl`
+   // are injection points for tests (same `*Impl` convention as
+   // llm-pipeline.mjs / deterministic-command-orchestrator.mjs).
+   quiet = false,
+   timeoutMs,
+   progress,
+   progressSink,
+   env = process.env,
+   generateReviewImpl = generateReview,
+ } = {}) {
+   const {
+     valid: roles,
+     invalid,
+     autoSelection = null,
+   } = resolveReviewerRoles(reviewers, { fileTypes, riskAssessment, signals });
+ 
+   // #2363: an explicit reviewer list is an execution contract. Silently
+   // dropping an unknown role lets the remaining valid subset produce
+   // reviewCoverage.status=complete even though requested work never ran.
+   // Reject before creating tasks so coverage cannot over-claim completion.
+   if (Array.isArray(reviewers) && invalid.length > 0) {
+     throw new Error(
+       `Unknown reviewer roles: [${invalid.join(', ')}]. Valid: [${Object.keys(REVIEWER_ROLES).join(', ')}]`
+     );
+   }
+ 
+   if (!roles.length) {
+     throw new Error(
+       `No valid reviewer roles. Got: [${(reviewers ?? []).join(', ')}]. Valid: [${Object.keys(REVIEWER_ROLES).join(', ')}]`
+     );
+   }
+ 
+   // Attempt diff splitting for large PRs
+   const diffChunks = splitDiffIntoChunks(diff);
+   const chunked = diffChunks !== null;
+   const diffsToProcess = chunked ? diffChunks : [diff];
+ 
+   const generateArgs = {
+     plan,
+     phase,
+     dryRun,
+     model,
+     apiKey,
+     riskAssessment,
+     memoryContext,
+     repoContext,
+     fileTypes,
+     relatedADRs,
+     reviewMode,
+     config,
+     prBody,
+     // #2334: Critic はマージ後に 1 回だけ走らせる。per-reviewer × chunk で
+     // 走らせるとマージ前の finding を判定してしまい、ADR-011 が指定した
+     // 挿入点（merge 後 → verifier → runFindingCritic）とずれる。
+     deferFindingCritic: true,
+   };
+ 
+   // #1689: resolve observability settings once per run.
+   // stderr ONLY — never process.stdout, which carries the review artifact.
+   const emit =
+     typeof progressSink === 'function'
+       ? (line) => progressSink(line)
+       : (line) => console.error(line);
+   // An invalid-timeout warning must surface even under --quiet: silently
+   // ignoring a misconfigured limit is exactly the failure #1689's review found.
+   const effectiveTimeoutMs = resolveReviewerTimeoutMs({ timeoutMs, config, env, warn: emit });
+   const progressEnabled = resolveReviewerProgressEnabled({ quiet, progress, config });
+   const logProgress = progressEnabled ? emit : () => {};
+ 
+   // One descriptor per unit of work (role × chunk). Keeping the descriptors
+   // alongside the promises lets the per-role summary index into `settled`
+   // directly instead of recomputing the role-per-task mapping.
+   const taskDescriptors = roles.flatMap((roleName) =>
+     diffsToProcess.map((chunkDiff, chunkIdx) => ({ roleName, chunkDiff, chunkIdx }))
+   );
+   /** Per-task outcome, filled in by the progress handlers before allSettled resolves. */
+   const taskOutcomes = taskDescriptors.map(() => ({ durationMs: null, timedOut: false }));
+ 
+   const chunkSuffix = (chunkIdx) =>
+     chunked ? ` [chunk ${chunkIdx + 1}/${diffsToProcess.length}]` : '';
+ 
+   const orchestrationStartedAt = nowMs();
+ 
+   // Fan out: each role × each diff chunk runs in parallel
+   const tasks = taskDescriptors.map(({ roleName, chunkDiff, chunkIdx }, taskIdx) => {
+     const role = REVIEWER_ROLES[roleName];
+     const roleRules = [role.focusInstructions, projectRules].filter(Boolean).join('\n\n');
+     const taskStartedAt = nowMs();
+     logProgress(`Reviewer ${roleName}: start${chunkSuffix(chunkIdx)}`);
+     const run = generateReviewImpl({
+       ...generateArgs,
+       diff: chunkDiff,
+       projectRules: roleRules,
+     }).then((result) => ({
+       ...result,
+       reviewerRole: roleName,
+       chunkIdx: chunked ? chunkIdx : null,
+       chunkLabel: chunked ? (chunkDiff._chunkLabel ?? `chunk-${chunkIdx}`) : null,
+     }));
+     return withReviewerTimeout(
+       run,
+       effectiveTimeoutMs,
+       () => new ReviewerTimeoutError(roleName, effectiveTimeoutMs)
+     ).then(
+       (value) => {
+         const durationMs = Math.round(nowMs() - taskStartedAt);
+         taskOutcomes[taskIdx].durationMs = durationMs;
+         logProgress(
+           `Reviewer ${roleName}: done in ${formatElapsed(durationMs)} (${value.findings?.length ?? 0} findings)${chunkSuffix(chunkIdx)}`
+         );
+         return value;
+       },
+       (err) => {
+         const durationMs = Math.round(nowMs() - taskStartedAt);
+         taskOutcomes[taskIdx].durationMs = durationMs;
+         taskOutcomes[taskIdx].timedOut = err?.timedOut === true;
+         logProgress(
+           err?.timedOut === true
+             ? `Reviewer ${roleName}: timeout after ${formatElapsed(durationMs)} (other chunks/roles continue)${chunkSuffix(chunkIdx)}`
+             : `Reviewer ${roleName}: failed after ${formatElapsed(durationMs)} (${err?.message ?? 'unknown error'})${chunkSuffix(chunkIdx)}`
+         );
+         throw err;
+       }
+     );
+   });
+ 
+   // Run each role in parallel; partial failure is tolerated
+   const settled = await Promise.allSettled(tasks);
+   const orchestrationDurationMs = Math.round(nowMs() - orchestrationStartedAt);
+ 
+   const succeeded = settled.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+   const failed = settled.filter((r) => r.status === 'rejected');
+ 
+   const requiredRoles = new Set(autoSelection ? (autoSelection.required ?? []) : roles);
+   const reviewUnits = taskDescriptors.map(({ roleName, chunkDiff, chunkIdx }, taskIdx) => {
+     const task = settled[taskIdx];
+     const timedOut = taskOutcomes[taskIdx]?.timedOut === true;
+-    const status = task?.status === 'fulfilled' ? 'completed' : timedOut ? 'timed_out' : 'failed';
++    // #2423: generateReview catches LLM transport / parse failures and still
++    // resolves, so a fulfilled task is completed only if the LLM did not fail.
++    const status =
++      task?.status === 'fulfilled'
++        ? classifyLlmAttempt(task.value?.debug) === 'failed'
++          ? 'failed'
++          : 'completed'
++        : timedOut
++          ? 'timed_out'
++          : 'failed';
+     return {
+       id: `reviewer:${roleName}/chunk:${chunkIdx + 1}`,
+       kind: 'diff-chunk',
+       subjects: reviewUnitSubjects(chunkDiff),
+       reviewerRole: roleName,
+       required: requiredRoles.has(roleName),
+       status,
+       reasonCode:
+         status === 'completed'
+           ? null
+           : status === 'timed_out'
+             ? 'reviewer_timeout'
+             : 'reviewer_error',
+-      findingsCount: task?.status === 'fulfilled' ? (task.value?.findings?.length ?? 0) : 0,
++      findingsCount: status === 'completed' ? (task.value?.findings?.length ?? 0) : 0,
+     };
+   });
+   const reviewCoverage = deriveReviewCoverage(reviewUnits);
+ 
+   // Merge findings, deduplicate across chunks/roles, then assign stable IDs
+   let nextId = 1;
+   const rawFindings = succeeded.flatMap((r) =>
+     (r.findings ?? []).map((f) => ({
+       ...f,
+       reviewerRole: r.reviewerRole,
+       chunkLabel: r.chunkLabel ?? null,
+     }))
+   );
+   const deduped = mergeFindings(rawFindings);
+   const allFindings = deduped.map((f) => ({ ...f, id: `rr-${nextId++}` }));
+ 
+   const allComments = succeeded.flatMap((r) => r.comments ?? []);
+ 
+   // --- #2334 / #1978: Finding Critic（マージ後の 1 箇所だけ）---
+   //
+   // 既定 off。off のとき runFindingCriticStage は null を返し、finalFindings は
+   // allFindings と同一参照のまま classifyFindings へ渡る（導入前と同一）。
+   // LLM 可否は generateReview 側の skipReason と同じ条件で判定できないため、
+   // dryRun のみをここで見て、残りは段の内側の fail-safe に委ねる。
+   // off のときは diff の再構築も config のマージも起こさないよう、先にモードを
+   // 見る。mergedConfig は review-engine が generateReview の冒頭でやっているのと
+   // 同じ解決で、language / security.redact の既定を埋めるために active 時だけ要る。
+   const criticEnabled = resolveFindingCriticMode({ reviewConfig: config?.review, env }) !== 'off';
+   const mergedConfig = criticEnabled ? mergeConfig(defaultConfig, config ?? {}) : null;
+   const criticStage = !criticEnabled
+     ? null
+     : await runFindingCriticStage({
+         findings: allFindings,
+         diff: renderDiffText(diff),
+         plan,
+         fileTypes,
+         diffFiles: buildLlmDiffView(diff).files,
+         originalAsk: prBody ?? '',
+         reviewConfig: mergedConfig.review,
+         llm: { apiKey, model },
+         llmAvailable: !dryRun,
+         env,
+         // #2339 review (Minor 4): review-engine 側の呼び出しと同じ language /
+         // redactOptions を渡す。片方だけ既定に落ちると、active 時に 2 経路で
+         // Critic の出力言語と trace の redaction 設定が食い違う。
+         language: mergedConfig.review.language,
+         redactOptions: resolveRedactOptions(mergedConfig),
+       });
+   const finalFindings = criticStage ? criticStage.findings : allFindings;
+   const classified = classifyFindings(finalFindings, { reviewMode: reviewMode ?? 'medium' });
+ 
+   // Summarise per-role results (aggregate across chunks)
+   const reviewerResults = roles.map((name) => {
+     const roleIndices = taskDescriptors
+       .map((d, i) => (d.roleName === name ? i : -1))
+       .filter((i) => i >= 0);
+     const roleSettled = roleIndices.map((i) => settled[i]);
+     const roleSucceeded = roleSettled.filter((r) => r.status === 'fulfilled');
+     const roleOutcomes = roleIndices.map((i) => taskOutcomes[i]);
+     const roleDurations = roleOutcomes
+       .map((o) => o.durationMs)
+       .filter((d) => typeof d === 'number');
+     return {
+       role: name,
+       label: REVIEWER_ROLES[name].label,
+       status: roleSucceeded.length > 0 ? 'fulfilled' : 'rejected',
+       findingsCount: roleSucceeded.reduce((sum, r) => sum + (r.value?.findings?.length ?? 0), 0),
+       chunksRun: chunked ? diffsToProcess.length : null,
+       // #1545 P1: why this role was auto-selected (only present in auto mode).
+       selectionReasons: autoSelection ? (autoSelection.reasons[name] ?? []) : null,
+       // #1689: true when at least one unit of work for this role hit the
+       // per-role timeout. With chunking the role can still be 'fulfilled' —
+       // the surviving chunks' findings are kept (fail-soft).
+       timedOut: roleOutcomes.some((o) => o.timedOut),
+       durationMs: roleDurations.length ? Math.max(...roleDurations) : null,
+       error:
+         roleSucceeded.length === 0 ? String(roleSettled[0]?.reason?.message ?? 'unknown') : null,
+     };
+   });
+ 
+   // #1689 W4: counted in ROLES (not role×chunk tasks) so this agrees with the
+   // "N/M roles succeeded" figure. A role whose surviving chunks produced
+   // findings stays `fulfilled` yet still appears here, so the timed-out roles
+   // are listed by name rather than folded into the failure count — "0 failed
+   // (1 timed out)" read as a contradiction.
+   const timedOutRoles = reviewerResults.filter((r) => r.timedOut).map((r) => r.role);
+   const failedRoleCount = reviewerResults.filter((r) => r.status === 'rejected').length;
+   const succeededRoleCount = reviewerResults.length - failedRoleCount;
+   logProgress(
+     `Reviewers: ${succeededRoleCount}/${reviewerResults.length} roles succeeded, ${failedRoleCount} failed, ` +
+       `${formatElapsed(orchestrationDurationMs)} total` +
+       (timedOutRoles.length > 0 ? ` (timed out: ${timedOutRoles.join(', ')})` : '')
+   );
+ 
+   const teamLeadReport = synthesizeTeamLeadReport({
+     findings: finalFindings,
+     reviewerResults,
+   });
+ 
+   return {
+     comments: allComments,
+     findings: finalFindings,
+     classified,
+     reviewerResults,
+     reviewCoverage,
+     invalidRoles: invalid,
+     autoSelectedRoles: reviewers?.length === 1 && reviewers[0] === 'auto' ? roles : null,
+     // #1545 P1: explainable auto-selection — reasons per role, the always-on
+     // required set, and the roles skipped this run. null when not in auto mode.
+     autoSelection,
+     teamLeadReport,
+     chunked,
+     chunkCount: chunked ? diffsToProcess.length : null,
+     prompt: succeeded[0]?.prompt ?? null,
+     promptTruncated: succeeded.some((r) => r.promptTruncated),
+     llmModel: succeeded[0]?.llmModel ?? null,
+     debug: {
+       succeededReviewers: succeeded.length,
+       failedReviewers: failed.length,
+       deduplicatedCount: rawFindings.length - allFindings.length,
+       // #2334: 既定 off では criticStage が null なので、この key 自体が
+       // debug に現れない（既存の key 集合と同一）。
+       ...(criticStage ? { findingCritic: criticStage.observation } : {}),
+       // #1689: the timeout is also recorded in the machine-readable result, not
+       // only on stderr, so a CI consumer can tell "no findings" apart from
+       // "the role never returned". `timeoutMs` is null when disabled (default).
+       // Reachable from the CLI as `reviewDebug` in the run record and as the
+       // top-level `timedOutRoles` field of the JSON output (src/cli/render.mjs).
+       timeoutMs: effectiveTimeoutMs,
+       timedOutRoles,
+       durationMs: orchestrationDurationMs,
+     },
+   };
+ }
+
+## Call sites of exported functions in the diff
+
+### call sites of deriveReviewCoverage (declared in src/lib/review-coverage.mjs)
+src/lib/reviewer-orchestrator.mjs-10-import { buildLlmDiffView, renderDiffText } from './diff-processor.mjs';
+src/lib/reviewer-orchestrator.mjs-11-import { synthesizeTeamLeadReport } from './team-lead-synthesizer.mjs';
+src/lib/reviewer-orchestrator.mjs:12:import { classifyLlmAttempt, deriveReviewCoverage } from './review-coverage.mjs';
+src/lib/reviewer-orchestrator.mjs-13-// #2334 / #1978 Phase 3: Finding Critic の配線段。ADR-011 が前提として挙げた
+src/lib/reviewer-orchestrator.mjs-14-// 「findings のマージ後」がここであり、per-reviewer の generateReview 側は
+--
+src/lib/reviewer-orchestrator.mjs-899-    };
+src/lib/reviewer-orchestrator.mjs-900-  });
+src/lib/reviewer-orchestrator.mjs:901:  const reviewCoverage = deriveReviewCoverage(reviewUnits);
+src/lib/reviewer-orchestrator.mjs-902-
+src/lib/reviewer-orchestrator.mjs-903-  // Merge findings, deduplicate across chunks/roles, then assign stable IDs
+
+### call sites of classifyLlmAttempt (declared in src/lib/review-coverage.mjs)
+src/cli/render.mjs-18-import { AXES, AXIS_LABELS_JA } from '../lib/scoring/rubric.mjs';
+src/cli/render.mjs-19-import { deriveRunGate } from '../lib/run-gate.mjs';
+src/cli/render.mjs:20:import { classifyLlmAttempt } from '../lib/review-coverage.mjs';
+src/cli/render.mjs-21-import Ajv2020 from 'ajv/dist/2020.js';
+src/cli/render.mjs-22-import addFormats from 'ajv-formats';
+--
+src/cli/render.mjs-599-
+src/cli/render.mjs-600-function isLlmFailedEmptyReview(result) {
+src/cli/render.mjs:601:  const llmFailed = classifyLlmAttempt(result?.reviewDebug) === 'failed';
+src/cli/render.mjs-602-  const noComments = !Array.isArray(result?.comments) || result.comments.length === 0;
+src/cli/render.mjs-603-  const noFindings = !Array.isArray(result?.findings) || result.findings.length === 0;
+--
+src/lib/reviewer-orchestrator.mjs-10-import { buildLlmDiffView, renderDiffText } from './diff-processor.mjs';
+src/lib/reviewer-orchestrator.mjs-11-import { synthesizeTeamLeadReport } from './team-lead-synthesizer.mjs';
+src/lib/reviewer-orchestrator.mjs:12:import { classifyLlmAttempt, deriveReviewCoverage } from './review-coverage.mjs';
+src/lib/reviewer-orchestrator.mjs-13-// #2334 / #1978 Phase 3: Finding Critic の配線段。ADR-011 が前提として挙げた
+src/lib/reviewer-orchestrator.mjs-14-// 「findings のマージ後」がここであり、per-reviewer の generateReview 側は
+--
+src/lib/reviewer-orchestrator.mjs-877-    const status =
+src/lib/reviewer-orchestrator.mjs-878-      task?.status === 'fulfilled'
+src/lib/reviewer-orchestrator.mjs:879:        ? classifyLlmAttempt(task.value?.debug) === 'failed'
+src/lib/reviewer-orchestrator.mjs-880-          ? 'failed'
+src/lib/reviewer-orchestrator.mjs-881-          : 'completed'
+
+### call sites of deriveSingleReviewerLlmCoverage (declared in src/lib/review-coverage.mjs)
+src/lib/local-runner.mjs-9-  attachReviewFileScope,
+src/lib/local-runner.mjs-10-  deriveReviewFileScope,
+src/lib/local-runner.mjs:11:  deriveSingleReviewerLlmCoverage,
+src/lib/local-runner.mjs-12-} from './review-coverage.mjs';
+src/lib/local-runner.mjs-13-import {
+--
+src/lib/local-runner.mjs-641-    review.reviewCoverage ??
+src/lib/local-runner.mjs-642-    (!reviewers?.length
+src/lib/local-runner.mjs:643:      ? deriveSingleReviewerLlmCoverage({
+src/lib/local-runner.mjs-644-          debug: review.debug,
+src/lib/local-runner.mjs-645-          subjects: context.reviewFileScope?.selected ?? [],
+
+### call sites of runReviewerOrchestration (declared in src/lib/reviewer-orchestrator.mjs)
+src/lib/local-runner.mjs-5-import { collectRepoDiff, renderDiffText } from './diff-processor.mjs';
+src/lib/local-runner.mjs-6-import { generateReview } from './review-engine.mjs';
+src/lib/local-runner.mjs:7:import { runReviewerOrchestration } from './reviewer-orchestrator.mjs';
+src/lib/local-runner.mjs-8-import {
+src/lib/local-runner.mjs-9-  attachReviewFileScope,
+--
+src/lib/local-runner.mjs-631-
+src/lib/local-runner.mjs-632-  const review = reviewers?.length
+src/lib/local-runner.mjs:633:    ? await runReviewerOrchestration({ ...reviewArgs, reviewers, quiet })
+src/lib/local-runner.mjs-634-    : await generateReview(reviewArgs);
+src/lib/local-runner.mjs-635-
+
