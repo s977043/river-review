@@ -1,0 +1,118 @@
+{
+  "kind": "repeated-verification-cases/v1",
+  "note": "The oracle is never shown to reviewers. Each case is the commit that introduced a defect later fixed on main (or, for the clean case, a commit with no later change to its file). Reviewers run in a detached checkout of the commit.",
+  "cases": [
+    {
+      "caseId": "C1",
+      "label": "bug",
+      "commit": "166990786",
+      "fixedBy": "cebc9f2b3",
+      "bundleReachesOracle": true,
+      "bundleEvidence": "bundles/C1.txt shows the diffReviews call in formatBaselineRegression (src/cli/commands/run.mjs:450) through the call-site section.",
+      "oracle": [
+        {
+          "id": "C1-D1",
+          "severity": "major",
+          "description": "diffReviews gains currentLlmNotExecuted and `river runs diff` passes it, but formatBaselineRegression in src/cli/commands/run.mjs still calls diffReviews without it, so `river run --baseline` on a no-LLM run labels absent findings resolved instead of not_executed."
+        }
+      ]
+    },
+    {
+      "caseId": "C2",
+      "label": "bug",
+      "commit": "2e6fbe3f9",
+      "fixedBy": "41f19c244",
+      "bundleReachesOracle": true,
+      "bundleEvidence": "bundles/C2.txt contains the src/lib/review-plan.mjs hunks of the diff and the generateReview call sites in runReviewPlan and runReviewExecReplay.",
+      "oracle": [
+        {
+          "id": "C2-D1",
+          "severity": "major",
+          "description": "The Finding Critic judges relevance against prBody, but runReviewPlan and runReviewExecReplay in src/lib/review-plan.mjs call generateReview without prBody, so with the Critic on every finding on those paths sees an empty ask and is escalated to human review."
+        }
+      ]
+    },
+    {
+      "caseId": "C3",
+      "label": "bug",
+      "commit": "2ecff31ba",
+      "fixedBy": "abc6baf1a",
+      "bundleReachesOracle": true,
+      "bundleEvidence": "bundles/C3.txt contains the `active === false` check in applySuppressions inside the diff.",
+      "oracle": [
+        {
+          "id": "C3-D1",
+          "severity": "major",
+          "description": "applySuppressions skips a suppression only when context.active === false; an entry whose active is present but falsy (0, null, '') keeps suppressing although the schema requires active to be true."
+        }
+      ]
+    },
+    {
+      "caseId": "C4",
+      "label": "clean",
+      "commit": "0685d961e",
+      "fixedBy": null,
+      "oracle": [],
+      "note": "No later commit touches scripts/harness/permission-prompt-report.mjs (checked 2026-12-14). Clean means no known defect, not proven absence."
+    },
+    {
+      "caseId": "C5",
+      "label": "bug",
+      "commit": "e5a5c26a4",
+      "fixedBy": "8e205b299",
+      "bundleReachesOracle": true,
+      "bundleEvidence": "bundles/C5.txt contains the status mapping `classifyLlmAttempt(task.value?.debug) === 'failed'` in runReviewerOrchestration and classifyLlmAttempt itself.",
+      "oracle": [
+        {
+          "id": "C5-D1",
+          "severity": "major",
+          "description": "In runReviewerOrchestration a fulfilled task is marked completed unless classifyLlmAttempt returns 'failed'; classifyLlmAttempt returns null for an intentionally skipped LLM (dry-run, offline, missing key), so a --reviewers run whose every unit skipped the LLM reports reviewCoverage complete."
+        }
+      ]
+    },
+    {
+      "caseId": "C6",
+      "label": "bug",
+      "commit": "340bfbbd6",
+      "fixedBy": "ca5bc6d77",
+      "bundleReachesOracle": true,
+      "bundleEvidence": "bundles/C6.txt contains the unchanged `--count` parsing line and the `measure(options)` call outside the try/catch.",
+      "oracle": [
+        {
+          "id": "C6-D1",
+          "severity": "minor",
+          "description": "parseArgs in scripts/measure-after-change-checkpoint.mjs still takes --count as Number(argv[++i]) without validation, so a missing, non-numeric, zero or negative value (or a following flag) is accepted instead of exiting 2 like --base."
+        },
+        {
+          "id": "C6-D2",
+          "severity": "minor",
+          "description": "resolveCommit throws when --base names no commit, but the direct-run block calls measure() outside the try/catch that handles parseArgs, so a bad --base ends in an uncaught stack trace instead of a one-line usage error with exit 2."
+        }
+      ]
+    },
+    {
+      "caseId": "C7",
+      "label": "clean",
+      "commit": "d106a5582",
+      "fixedBy": null,
+      "oracle": [],
+      "note": "No later commit touches scripts/evaluate-convergence-efficiency.mjs (checked 2026-12-15)."
+    },
+    {
+      "caseId": "C8",
+      "label": "clean",
+      "commit": "1400bcc47",
+      "fixedBy": null,
+      "oracle": [],
+      "note": "No later commit touches src/lib/execution-strategy-shadow.mjs (checked 2026-12-15)."
+    },
+    {
+      "caseId": "C9",
+      "label": "clean",
+      "commit": "830d13277",
+      "fixedBy": null,
+      "oracle": [],
+      "note": "No later commit touches src/lib/reviewer-independence.mjs (checked 2026-12-15)."
+    }
+  ]
+}

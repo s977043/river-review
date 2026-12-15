@@ -1,0 +1,75 @@
+{
+  "executionId": "C2-t3-p2",
+  "caseId": "C2",
+  "trial": 3,
+  "pass": 2,
+  "commit": "2e6fbe3f9",
+  "instructionDigest": "126c1428e5953e309a2594840990873ce1eecb175196612504d072b065aed69f",
+  "status": "completed",
+  "findings": [
+    {
+      "ruleId": "review",
+      "file": "src/lib/review-engine.mjs",
+      "line": 800,
+      "severity": "major",
+      "message": "Critic が落とした finding は `findings` からだけ除かれ、同じ return 値の `comments` には残るため、Critic が棄却した指摘も PR コメントとして出力されてしまいます。",
+      "evidence": "criticStage が存在するときは `findings = criticStage.findings` だけを差し替え、`return { comments, findings, classified, ... }` の `comments` は verifier 後の集合のままです。直前のコメントでも、comments を「emitted PR comments AND the source of findings」の choke point と説明しています。orchestrator 側も同様に `allComments` は未フィルタのまま `finalFindings` と並べて返しています。"
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/review-engine.mjs",
+      "line": 802,
+      "severity": "major",
+      "message": "Critic に `diff.diffText` を渡していますが、generateReview の `diff` は parse 済みのオブジェクトなので、diff 本文が空文字のまま Critic へ渡る可能性が高いです。",
+      "evidence": "同じ関数ではテキストを `buildLlmDiffView(diff).diffText` で作っています。orchestrator も同じ diff オブジェクトから `renderDiffText(diff)` で本文を再構築しており、`diff` 自体には diffText がないことを示唆しています。undefined の場合は stage の既定値 `diff = ''` が使われ、Critic は diff なしで判定することになります。"
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/reviewer-orchestrator.mjs",
+      "line": 917,
+      "severity": "minor",
+      "message": "orchestrator 側では Critic の llm 設定に未解決の生引数 `{ apiKey, model }` を渡しており、review-engine 側の `resolveOpenAIConfig` で解決した apiKey / model / endpoint と食い違います。",
+      "evidence": "review-engine は `llm: { apiKey: openAIConfig.apiKey, model: openAIConfig.model, endpoint: openAIConfig.endpoint }` を渡します。一方 orchestrator は `llm: { apiKey, model }` で、env 由来の API キーや既定モデル、endpoint が欠けます。このため `--reviewers` 経路で active にすると Critic が全件 critic-timeout に倒れるか、異なるモデルで判定されます。"
+    }
+  ],
+  "exitCode": 0,
+  "tokens": 38642,
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 1493,
+    "cache_read_input_tokens": 35692,
+    "output_tokens": 1455,
+    "output_tokens_details": {
+      "thinking_tokens": 631
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 1493,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 1455,
+        "cache_read_input_tokens": 35692,
+        "cache_creation_input_tokens": 1493,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 1493
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "ms": 14403,
+  "numTurns": 1,
+  "costUsd": 0.048190399999999994,
+  "model": ["claude-opus-5-5"]
+}

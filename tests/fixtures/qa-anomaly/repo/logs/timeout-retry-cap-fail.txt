@@ -1,0 +1,2 @@
+fixture log (simulated, not a real run)
+not ok 1 - stops after 3 attempts

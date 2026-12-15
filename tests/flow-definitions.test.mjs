@@ -85,7 +85,10 @@ const UPSTREAM_FLOW_IDS = [
   'technical-review',
 ];
 
-const EXPECTED_FLOW_IDS = [...CORE_FLOW_IDS, ...UPSTREAM_FLOW_IDS].sort();
+/** The QA Only and Review + QA Flows of ADR-017 D6 (T12 B1). */
+const QA_FLOW_IDS = ['qa-only-review', 'qa-review'];
+
+const EXPECTED_FLOW_IDS = [...CORE_FLOW_IDS, ...UPSTREAM_FLOW_IDS, ...QA_FLOW_IDS].sort();
 
 /** Flows that must be joined to a Review Intent document: every shipped Flow. */
 const intentBackedFlows = flows;
@@ -141,6 +144,8 @@ describe('core review Flow definitions (#2016)', () => {
       'design',
       'final',
       'plan',
+      'qa',
+      'qa-only',
       'replan',
       'requirements',
       'research',
@@ -345,11 +350,13 @@ describe('flow entry map (#2016)', () => {
     assert.equal(validateEntryMap(entryMap), true, errorsOf(validateEntryMap));
   });
 
-  test('the user-facing entry names from #2016 and #2017 are present', () => {
+  test('the user-facing entry names from #2016, #2017 and ADR-017 are present', () => {
     assert.deepEqual(Object.keys(entryMap.entries).sort(), [
       'review-design',
       'review-final',
       'review-plan',
+      'review-qa',
+      'review-qa-only',
       'review-replan',
       'review-requirements',
       'review-research',
@@ -554,6 +561,76 @@ describe('upstream review Flow definitions (#2017)', () => {
           step.use === 'parallel-review'
       );
       assert.ok(judgmentSteps.length >= 2, `${name}: only ${judgmentSteps.length} judgment steps`);
+    }
+  });
+});
+
+describe('QA review Flow definitions (ADR-017 D6)', () => {
+  const qaFlows = flows.filter(({ doc }) => QA_FLOW_IDS.includes(doc.id));
+  const REVIEW_PRIMITIVES = [
+    'select-skills',
+    'select-agents',
+    'parallel-review',
+    'cross-artifact-review',
+    'verify-findings',
+  ];
+  const isReviewStep = (step) =>
+    step.reviewer !== undefined || REVIEW_PRIMITIVES.includes(step.use);
+
+  test('the two QA Flows ship, one file per Flow', () => {
+    assert.deepEqual(qaFlows.map(({ doc }) => doc.id).sort(), QA_FLOW_IDS);
+  });
+
+  test('no QA Flow requires a diff', () => {
+    for (const { name, doc } of qaFlows) {
+      const diff = (doc.inputs ?? []).find((input) => input.name === 'diff');
+      assert.notEqual(diff?.required, true, `${name}: diff must not be a required input`);
+      const intent = intentByPurpose.get(doc.intent.purpose);
+      const evidence = intent.evidence.find((entry) => entry.artifact === 'diff');
+      assert.notEqual(
+        evidence?.requirement,
+        'required',
+        `${name}: the Review Intent must not require a diff`
+      );
+    }
+    const qaOnly = intentByPurpose.get(flowById.get('qa-only-review').intent.purpose);
+    assert.equal(qaOnly.subject.includes('diff'), false, 'qa-only: diff in subject');
+    assert.equal(
+      qaOnly.evidence.some((entry) => entry.artifact === 'diff'),
+      false,
+      'qa-only: diff in evidence'
+    );
+  });
+
+  test('QA evidence is an optional input whose absence degrades the completion judgment', () => {
+    for (const { name, doc } of qaFlows) {
+      const qaEvidence = (doc.inputs ?? []).find((input) => input.name === 'qa-evidence');
+      assert.ok(qaEvidence, `${name}: no qa-evidence input`);
+      assert.notEqual(qaEvidence.required, true, `${name}: qa-evidence must be optional`);
+      const completion = doc.steps.filter((step) => step.use === 'evaluate-completion');
+      assert.equal(completion.length, 1, `${name}: evaluate-completion steps`);
+      assert.equal(completion[0].onUnsatisfied, 'degrade', name);
+      assert.equal(completion[0].when, undefined, `${name}: evaluate-completion is unconditional`);
+    }
+  });
+
+  test('QA Only runs no review step', () => {
+    const doc = flowById.get('qa-only-review');
+    assert.deepEqual(doc.steps.filter(isReviewStep), []);
+    assert.equal(doc.outputs.includes('findings'), false);
+  });
+
+  test('Review + QA skips every diff-reading review step when the diff is absent', () => {
+    const doc = flowById.get('qa-review');
+    const reviewSteps = doc.steps.filter(
+      (step) =>
+        isReviewStep(step) && !['cross-artifact-review', 'verify-findings'].includes(step.use)
+    );
+    assert.ok(reviewSteps.length > 0, 'qa-review has review steps');
+    for (const step of reviewSteps) {
+      const label = step.use ?? step.reviewer;
+      assert.deepEqual(step.when, { input: 'diff', state: 'present' }, label);
+      assert.equal(step.onUnsatisfied, 'skip', label);
     }
   });
 });
