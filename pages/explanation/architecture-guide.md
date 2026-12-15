@@ -25,15 +25,16 @@ RR は既存のテスト、静的解析、アーキテクチャ検査を置き�
 
 ## コアモデルと実行経路
 
-RR のコアモデルは、Skills が判断を定義し、Gates が判断を実行し、Riverbed が過去の判断を保持する構造です。
+レビュー対象は要件・設計・計画・差分・テスト・報告です。Skills はチームの判断基準を定め、Gates がその基準を適用します。Riverbed は過去の判断や指摘の抑制ルールを保持します。
 
 ```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 18, "padding": 12}}}%%
 flowchart TD
-  A["要件・設計・Plan・Diff・テスト・報告"] --> G["Gates: 対象に応じて基準を実行"]
-  S["Skills: チームが所有する判断基準"] --> G
-  M["Riverbed: 過去の判断と抑制"] -.-> G
-  G --> E["Findings / Evidence / Verdict"]
-  E --> C["Caller / Human: 採否・反復・承認"]
+  A["対象"] --> G["Gates<br/>判断基準を適用"]
+  S["Skills"] --> G
+  M["Riverbed"] -.-> G
+  G --> E["Findings / Evidence<br/>Verdict"]
+  E --> C["Caller / Human<br/>採否・反復・承認"]
 ```
 
 図は責務を示す概念図であり、すべての実行経路が同じランタイムや記憶層を使うことを意味しません。実行面は次のように区別します。
