@@ -1,8 +1,9 @@
-# `--reviewers` フラグリファレンス
+# Runner CLI リファレンス
 
-> **スコープ注意**: このページは `river run` の `--reviewers` フラグ・[`--plan-feedback` フラグ](#plan-feedback)・[`--qa-evidence` フラグ](#qa-evidence)・検証コマンドのみを扱います。
+> **スコープ注意**: このページは `river run` の `--reviewers` フラグ・[`--plan-feedback` フラグ](#plan-feedback)・[`--qa-evidence` フラグ](#qa-evidence)、`src/cli.mjs` の[終了コード](#exit-codes)（`--base` / `--entry` の受理範囲を含む）、検証コマンドを扱います。
 >
-> - `river run` の全フラグ（`--phase` / `--planner` / `--dry-run` / `--output` / `--max-cost` / `--debug` / `--estimate` など）は **[stable-interfaces.md](./stable-interfaces.md)** を参照してください。
+> - `river run` のその他の主なフラグ（`--phase` / `--planner` / `--dry-run` / `--output` / `--max-cost` / `--debug` / `--estimate` など）は **[stable-interfaces.md](./stable-interfaces.md)** を参照してください。そこに載っていないフラグも含めた一覧は `river --help` で確認してください。
+> - `--fail-on` / `--warn-on` / `--advisory-only` / `--gate` が終了コードに与える影響は、このページの[終了コード](#exit-codes)を参照してください。
 > - W-check で使用する `river review exec` のフラグ（`--artifact`, `--ensemble`, `--phase`）は **[W-check ガイド](../guides/w-check.md)** および **[cli-review-exec-spec.md](./cli-review-exec-spec.md)** を参照してください。
 
 Runner CLI を使用して、River Review のエージェントとスキルをローカルまたは CI で検証します。
@@ -217,16 +218,23 @@ river run . --output json \
 - Skills: `npm run skills:validate` (または `node scripts/validate-skills.mjs`)
 - 構造化出力 (Python): `python scripts/rr_runner.py --input tests/fixtures/structured-output/sample_llm_response.json`
 
-## 終了コード
+## 終了コード {#exit-codes}
 
 ### `river run` / `src/cli.mjs`
 
-| コード | 意味                                                                                      |
-| ------ | ----------------------------------------------------------------------------------------- |
-| `0`    | 正常終了                                                                                  |
-| `1`    | 実行エラー・スキーマエラー・引数エラー（不明コマンド / オプション値の欠落・不正値を含む） |
-| `2`    | `--warn-on` の警告しきい値超過、[`--plan-feedback`](#plan-feedback) の入力検証の失敗      |
-| `3`    | `--gate` の ESCALATE 判定、`review` ハンドラの設定エラー、`review` の未実装サブコマンド   |
+| コード | 意味                                                                                                                                                |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`    | 正常終了                                                                                                                                            |
+| `1`    | 実行エラー・スキーマエラー・引数エラー（不明コマンド / オプション値の欠落・不正値を含む）、`--fail-on` の閾値以上の finding、`--gate` の NO_GO 判定 |
+| `2`    | `--warn-on` の閾値以上で `--fail-on` の閾値未満の finding、[`--plan-feedback`](#plan-feedback) の入力検証の失敗                                     |
+| `3`    | `--gate` の ESCALATE 判定、`review` ハンドラの設定エラー、`review` の未実装サブコマンド                                                             |
+
+finding と gate 判定による終了コードは、`river run` と `river review` で `--fail-on` / `--warn-on` / `--gate` のいずれかを指定したときだけ `0` 以外になります。指定しなければ、finding があっても `0` です。
+
+- `--fail-on` と `--warn-on` は片方だけでも働き、指定しなかった側は既定の閾値を使う（`--fail-on` は `critical`、`--warn-on` は `major`）。たとえば `--warn-on minor` だけを指定しても、critical の finding があれば exit 1 である
+- `--gate` は gate 判定を終了コードへ写す。GO / GO_WITH_OBSERVATION は `0`、NO_GO と判定が無い場合は `1`、ESCALATE は `3` である。たとえば finding の無い `--dry-run` の run は NO_GO（`NOT_EXECUTED`）なので exit 1 になる
+- `--gate` を `--fail-on` / `--warn-on` と併用したときは、`3` > `1` > `2` > `0` の順で厳しい方を返す（数値の大小ではない）
+- `--advisory-only` は `--fail-on` / `--warn-on` による終了コードを `0` にする。`--gate` との併用は矛盾するため exit 1 である
 
 引数エラー（usage error）の exit code は #1709 で exit 1 + stderr 要約へ統一されました。不明コマンドとオプション値の欠落・不正値は Slice 2 で統一済みです。未知オプション・余剰 positional・残っていた値欠落経路（例: `--from` / `--cases`）も Slice 3 で統一されました。help 全文の stdout 出力と exit 0 の組み合わせは、明示的な `--help` と引数なし起動だけが維持します。
 
