@@ -60,16 +60,16 @@ Before authoring custom Skills, try the [Starter Cookbook](https://river-review.
 
 River Review does not run QA. It takes the results of QA that the host (you or your agent) ran, as an evidence JSON, and audits it for missing evidence, contradictions, and stale revisions ([ADR-017](docs/adr/017-qa-evidence-intake.md)). The feature is Experimental, and its format may change without notice.
 
-In the repository under review, create an evidence skeleton, then audit it with the CLI bundled in the plugin. `scripts/qa-evidence-from-junit.mjs`, which writes the skeleton, is for people who cloned the River Review repository and is not bundled in the plugin (it can also build the evidence from JUnit XML with `--map` and `--junit`).
+In the repository under review, create an evidence skeleton, then audit it with the CLI bundled in the plugin. The plugin bundles a version of the converter that writes the skeleton and runs without node_modules (it can also build the evidence from JUnit XML with `--map` and `--junit`).
 
 ```bash
-node <River Review clone>/scripts/qa-evidence-from-junit.mjs --skeleton --repository owner/name \
+node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --skeleton --repository owner/name \
   --revision "$(git rev-parse HEAD)" --ac AC-1 --output ./qa-evidence.json
 node "<plugin root>/scripts/plugin-river.mjs" run . \
   --qa-evidence ./qa-evidence.json --qa-audit-output ./qa-audit.json
 ```
 
-In a clone, you can replace the second command with `npm run river -- run <target path> ...`. For now there is no way to pass the population of acceptance criteria, so no criterion is verified and the completion assessment (`--entry review-qa`) comes out as `UNVERIFIED` or similar. Read the problems the audit found from the reason codes in the audit JSON (`reasonCodes` / `globalReasonCodes`). For how to find `<plugin root>` and how to read the output, see [Audit QA evidence from the plugin](https://river-review.the3396.com/guides/plugin/qa-evidence.en/).
+In a clone of the River Review repository where you have run `npm ci`, you can use `scripts/qa-evidence-from-junit.mjs` with the same arguments and replace the second command with `npm run river -- run <target path> ...`. For now there is no way to pass the population of acceptance criteria, so no criterion is verified. Adding `--entry review-qa` and `--artifact tasks=<file>` produces the completion assessment, which comes out as `UNVERIFIED` or similar. Read the problems the audit found from the reason codes in the audit JSON (`reasonCodes` / `globalReasonCodes`). For how to find `<plugin root>` and how to read the output, see [Audit QA evidence from the plugin](https://river-review.the3396.com/guides/plugin/qa-evidence.en/).
 
 ## Documentation
 
