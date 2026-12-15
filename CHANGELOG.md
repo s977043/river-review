@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.145.0](https://github.com/s977043/river-review/compare/v1.144.0...v1.145.0) (2026-12-15)
+
+
+### Features
+
+* **plugin:** add /qa and bundle the JUnit QA evidence converter ([#3009](https://github.com/s977043/river-review/issues/3009)) ([52c90b9](https://github.com/s977043/river-review/commit/52c90b9054fb057ee641e06e0cd7b97a0995f249))
+
 ## [1.144.0](https://github.com/s977043/river-review/compare/v1.143.0...v1.144.0) (2026-12-14)
 
 
