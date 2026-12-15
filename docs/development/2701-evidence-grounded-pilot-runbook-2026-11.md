@@ -20,6 +20,7 @@
 | --- | --- | --- |
 | [#2844](https://github.com/s977043/river-review/pull/2844) / `scripts/experiments/incident-review-smoke-preflight.mjs` | 人間が提出したケース**メタデータの構造**を検査する（read-only） | Ground truth の真正性検査、実際の精度の計算 |
 | `docs/development/2701-incident-revert-reviewer-benchmark-gap-analysis.md` | ケース適格性、信頼境界、分母、実験停止規則 | 類似した正解DB・永続データ契約 |
+| [PR #3040](https://github.com/s977043/river-review/pull/3040) / `scripts/score-incident-review.mjs` | 保存済みreplayと人間の判定台帳から、`development` / `heldOut` 別の分母・status（`compared` / `unpaired` / `pending` / `inconclusive`）・recall・有害FP率を集計する（`requiresHumanJudgment: true`） | 別の採点スクリプト・独自の分母定義 |
 | `river evolve replay` / `docs/development/1574-p2-paired-replay.md` | 保存済みbaseline/candidateのfingerprint突合、Manifest、held-out、activation観測 | LLM再実行、指摘の真偽判定、自動採用 |
 | [PR #2881](https://github.com/s977043/river-review/pull/2881)（Open・未マージ、2026-11-17確認） | Verification-First / リスク別レビューの**広い**A/B/C評価計画 | 同じ内容の大規模な再設計。こちらは実験運用の一候補に限定 |
 | [#2781](https://github.com/s977043/river-review/issues/2781)、[#2267](https://github.com/s977043/river-review/issues/2267) | リスク評価、反証・独立検証 | 製品Gate変更、外部検証基盤の新設 |
@@ -49,7 +50,7 @@
 | レビュー対象 | repository、base/head完全SHA、merge base、diff範囲、レビュー時点 |
 | モデルとHarness | provider/model/version/effort、prompt・Skill digest、ツール権限、予算、context、routing |
 | 評価 | 独立のoracle（候補側に非公開）、採点ルーブリック、試行回数、evaluator version |
-| データセット | case ID、snapshot digest、`development` / `held_out`、凍結日時 |
+| データセット | case ID、snapshot digest、`development` / `held_out`（scorecardの出力では `partitions.development` / `partitions.heldOut`。replay manifestの `heldOutCaseKeys` で区分、`scripts/score-incident-review.mjs:81-105`）、凍結日時 |
 | 実行 | run ID、開始/終了、再試行、timeout、失敗理由、実支出、Hostが測った確認時間 |
 
 候補でReviewerモデルやpromptまで変えた場合、独立のverifier効果ではなく **Model + Harness の結合変更**として報告する。
@@ -79,6 +80,15 @@ Phase 0〜3は外部モデル課金なしのread-only準備で進める。Phase 
 | 有害な誤指摘 | 独立に悪影響を確認したfinding / **全findingのうち判定できたfinding** | 正解未確定のfinding数を別記。完全採点でない限り全指摘precisionを主張しない |
 | 正常変更での有害なFP | 有害な誤指摘があった正常ケース / **適格な正常ケース** | 「修正後の対象バグがない」ことと「PR全体が正常」を混同しない |
 | 有効性・実行欠落 | 完了した比較可能ケース / 当初凍結したケース。`unpaired` / `unknown` / `not_executed` / 環境失敗を併記 | 0分母は0%でなく `N/A` |
+
+**分母とstatusは `scripts/score-incident-review.mjs` に委ねる。** 本書で別の分母を定義しない。scorecardは各ケースを次の順で判定する（`scripts/score-incident-review.mjs:94-97`）。replayで対になっていない→`unpaired`、判定台帳の `kind` が `pending`→`pending`、どちらかのarmの結果が `null`→`inconclusive`、それ以外→`compared`。recallと有害FP率の分母は `compared` のケースだけで、0件のとき `rate` は `null` を返す（`:45-58`）。本書の `N/A` はこの `null` を指す。
+
+<!-- prettier-ignore -->
+| 本書の語 | scorecardのstatus | 対応の確かさ |
+| --- | --- | --- |
+| `unknown`（正解未確認） | `pending`（`kind: 'pending'`、`:11-16`、`:96`） | 対応する。ただし対になっていないケースは `unpaired` が先に付く（`:95`） |
+| `not_executed`（armが未起動） | 専用のstatusはない。runが無くreplayで対にならなければ `unpaired`（`:95`）、判定台帳でそのarmを `null` にすれば `inconclusive`（`:97`） | **忠実な対応はない**。`unpaired` / `inconclusive` は他の理由とも共有するため、未起動であることは運用台帳に別記する |
+| 環境失敗（`ENV_FAILURE`） | 専用のstatusはない。armの結果を `null` にすれば `inconclusive`（`:97`） | **忠実な対応はない**。根拠不足の `INCONCLUSIVE` と区別できないため、運用台帳に別記する |
 | Human Attention | Host計測の確認時間（各arm）、追加質問、再確認数 | コメント数から人間の時間を推定しない |
 | コスト・速度 | arm別の実費・トークン・wall-clock・retry件数 | provider課金は事前上限で停止 |
 
@@ -97,7 +107,7 @@ Phase 0〜3は外部モデル課金なしのread-only準備で進める。Phase 
 ### 2026-11-17のコード監査・実行接続の差分
 
 - `src/lib/paired-replay.mjs` の `pairFindings` / `activationCheck` を読み、**判定のみの差はpaired replayの差分に表れない**と確認した。既存replayの動作は変更しない。
-- `tests/incident-review-smoke-paired-boundary.test.mjs`（本PRで新設）に合成正負例、判定のみの非観測、criticalの全体集計、held-outの自己申告の未確認を固定した。前回HEAD `311348cc9b951dac4fb550653b8c835248c73b18` のNode 22全体テスト6,630件は成功。**本書更新後の新HEADはCIを再確認する**。
+- `tests/incident-review-smoke-paired-boundary.test.mjs`（本PRで新設）に合成正負例、判定のみの非観測、criticalの全体集計、held-outの自己申告の未確認を固定した。採点はPR #3040でマージされた `scripts/score-incident-review.mjs` に委ね、本書は分母・statusを再定義しない。**CIの結果は最新HEADについてGitHub上で確認する**（過去HEADの結果を流用しない）。
 - 合成テストは「独立oracleが存在する」証拠ではない。正解ラベル、実際のrunと費用、人の確認負荷は引き続き未収集とする。
 
 ## 7. 役割別計画レビュー（2026-11-15）
