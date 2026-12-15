@@ -340,6 +340,7 @@ module.exports = {
         'explanation/judgment-placement-en',
         'explanation/what-is-river-review-en',
         'explanation/review-scope-en',
+        'explanation/architecture-guide.en',
         'explanation/river-architecture.en',
         'explanation/execution-strategy.en',
         'explanation/design-philosophy.en',
