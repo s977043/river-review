@@ -562,6 +562,72 @@ qa-plan
 | `acId`、`findingId`                     | 160   | §2.1 の id の生の値と同じ。AC の id は正規化後 128 文字の規則（§4.2）も満たす |
 | `id`、`duplicateOf`                     | 168   | `finding:` の 8 文字 + 160                                                    |
 
+### 11.1 異常系の候補（advisory、未配線）
+
+Issue #2994 の PoC で足した節。異常系の検証を選ぶときの候補と、既存の契約での表し方を書く。`buildQaPlan` はこの節を読まず、QA 計画の出力も変えない。schema・判定・Gate・終了コードも変えない。本節が示す `src/cli/commands/run.mjs` と既存テスト・fixture の行番号は、main `72f095d6` 時点の値を示す。本節で足したテストは、行番号ではなく describe 名と test 名で参照する。
+
+分類は 4 つとする。異常が来る場所で分け、書きやすさと見つけにくさはおおむね逆になる（入力が最も書きやすく、競合が最も見つけにくい）。
+
+| 分類          | Host が検証する異常系の例                                                  | River Review 自身の異常系の例                                     |
+| ------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `input`       | 空値・境界値・形式不正な入力を安全に拒否する                               | 不正な証拠 JSON を全体で拒否する（§7 段階 1・3）                  |
+| `state`       | 削除済み・処理済みの資源への操作（処理済みの要求の再送を含む）を安全に扱う | 古い HEAD を指す証拠を数えない（§5 条件 5）                       |
+| `environment` | 外部 API の timeout で retry が上限内に収まる                              | artifact を読めない環境で安全側に倒れる（§3.5）                   |
+| `concurrency` | 同時の更新で一方の更新が失われない（lost update）                          | 事前検査と公開の間に出力パスが作られても上書きしない（下記の R1） |
+
+選び方:
+
+- 候補を全件実行しない。必須にもしない
+- 影響、発生可能性、既存の検証の検出力、セキュリティ・データ整合性への関わり、実行コストで選ぶ。根拠が無い項目は `unknown` と書き、推測で埋めない
+- 期待値は、確定した AC・仕様・承認済みの計画から取る。出所が無い期待値は確定させず、`notRunReason: criteria-ambiguous` として扱う
+
+証拠での表し方（schema は変えない）:
+
+- 異常系 1 件を AC 1 件にする。守る性質（invariant）はその AC の `expected`（`value`・`source`・`sourceRef`）に書く
+- `subcases` は、同じ invariant を共有する変種にだけ使う。サブケースは期待値を持たない（§3.4.1）
+- 注入した条件と seed は、試行ごとの `command` に書く。`artifacts.reproduction` と `gaps.items[]` は証拠全体の補足で、どの異常系に当たるかの対応は保証しない
+- id の `<分類>.<slug>`（例: `environment.timeout-retry-cap`）は命名の慣習で、規範ではない。River Review はこの prefix を読まず、検証せず、判定に使わない。将来 schema に分類の欄を足したら、その欄を正とする。slug は短い英単語にする
+- River Review は invariant の中身を検査しない。判定は Host が報告した `status`・試行・`assertions`・artifact だけで決まる（証拠は判定ではない）
+
+判定語は §3.4 の `status`・`notRunReason` と §8.2 の state を使う。
+記事などで使う INCONCLUSIVE・SKIPPED にあたる値（`SKIP`・`NOT_RUN`、結果の欠落、artifact の欠落）は、どれも verified に数えない。
+根拠は `tests/fixtures/qa-evidence/cases/` の次の fixture で、`tests/qa-evidence.test.mjs:222-226` が実行する。
+
+- `c1-not-pass.json:24`
+- `record-reason-missing.json:19`
+- `c1-verification-missing.json:43`
+- `c4-artifact-unresolved.json:14`
+
+本番の経路で verified が常に 0 で、completion が `UNVERIFIED` になるのは、母集団を確定しない現状の経路に限った話である（§8.3 の `population-undetermined`）。
+
+代表シナリオ（fixture による模擬で、実測ではない）:
+
+| id                                   | 種類              | invariant の出所                                                 | 違反例                                            | 検査                                                     |
+| ------------------------------------ | ----------------- | ---------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------- |
+| H1 `environment.timeout-retry-cap`   | Host の証拠       | `tests/fixtures/qa-anomaly/repo/spec/timeout-retry-cap.txt`      | 最後の PASS の前に FAIL の試行を 1 件挿入         | `QA_VERIFICATION_FLAKY`                                  |
+| H2 `state.duplicate-submit`          | Host の証拠       | `tests/fixtures/qa-anomaly/repo/spec/duplicate-submit.txt`       | PASS の試行の `assertions` を 2 件中 1 件に変える | `QA_VERIFICATION_ASSERTIONS_MISSING`                     |
+| R1 `concurrency.audit-output-toctou` | River Review 自身 | `src/cli/commands/run.mjs:328-330`（create-only と原子的な公開） | 事前検査の後・link の前に出力パスを作る           | 終了コード 1、既存ファイルが残る、一時ファイルが残らない |
+
+- H1・H2 は `tests/qa-anomaly-scenarios.test.mjs` の describe「host anomaly scenarios written as one AC each (§11.1)」で検査する。独立性を注入した経路で、正例だけが verified になり、違反例の reasonCode が完全一致することを確かめる。本番の経路（`auditQaEvidence`）では、正例も verified にならず completion が `UNVERIFIED` のままであることを確かめる。redaction の後も AC の id が保たれることも確かめる
+- R1 は同じファイルの describe「R1 concurrency.audit-output-toctou: the output appears after the check」で検査する。test 名は「the run fails, keeps the file it found and leaves no temporary file」。一時ファイルへの書き込み（`run.mjs:407-422`）を差し替え、事前検査（`run.mjs:609`）の後、`linkSync`（`run.mjs:362`）の前に出力パスを作る。並列には起動しない
+- SKIP・NOT_RUN・artifact の欠落の違反例は新しく作らず、上記の既存の case を参照する
+
+安全条件:
+
+- 本番の環境に障害を注入しない。注入は Host のローカル、またはモック・スタブで行う
+- 有料の API や外部の資源を使わない
+- `command` などにはダミー値・プレースホルダだけを書く。redaction（§7）は保険であって、秘密を書いてよい理由にはならない
+- 攻撃的な入力の例は、無害な固定文字列にする
+
+この節で扱わないこと（後続で判断する）:
+
+- schema への分類・invariant の欄の追加
+- `buildQaPlan` への接続（追加するなら `origin` に `anomaly-catalog` のような値を足し、項目の id は §11 の名前空間の規則に従う）
+- 失敗した試行を省いた証拠の検出（自己申告なので証拠からは見分けられない。§10）
+- 性質ベースのテスト・Fuzz・本物の障害注入の実行
+- Linux で artifact が `QA_ARTIFACT_UNRESOLVED` になる制限（§3.5、§10）
+- PlanGate・AAT との接続（River Review の QA 側にその契約が無い）
+
 ## 12. reasonCode 一覧
 
 テストでは、本表の reasonCode の集合と、負例 fixture が実際に出した reasonCode の集合が一致することを、両方向で確かめる。表の行数も定数で固定する。
