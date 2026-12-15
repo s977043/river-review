@@ -1,0 +1,412 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Riverbed Memory Entry Schema",
+  "type": "object",
+  "required": ["id", "type", "content", "metadata"],
+  "additionalProperties": false,
+  "$defs": {
+    "entryType": {
+      "type": "string",
+      "enum": [
+        "adr",
+        "review",
+        "wontfix",
+        "pattern",
+        "decision",
+        "eval_result",
+        "suppression",
+        "resurface",
+        "promotion_candidate"
+      ]
+    },
+    "promotionCandidate": {
+      "type": "object",
+      "description": "Judgment Promotion Loop Phase 1 candidate contract (#1568-A / #1621). Stored under context.promotionCandidate when type is promotion_candidate. Generation-only: adoption/approval into shared assets happens in a separate human-reviewed PR (#1568-B).",
+      "required": [
+        "recurrenceCount",
+        "clusterKey",
+        "evidence",
+        "rationale",
+        "proposedTarget",
+        "scope",
+        "exceptions",
+        "requiresHumanApproval",
+        "promotionStatus"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "recurrenceCount": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many recurring feedback entries backed this candidate."
+        },
+        "detector": {
+          "type": "string",
+          "description": "Which primitive detected the recurrence (e.g. feedback-rule-candidates)."
+        },
+        "clusterKey": {
+          "type": "string",
+          "description": "Group key the candidate was clustered on. Phase 1: (skillId, feedbackType) joined by '::'."
+        },
+        "contentHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Full sha256 over the canonical (clusterKey, normalized evidence, policyVersion) triple the candidate id was derived from (#1574 P0 contract 4). Present on candidates created by `river promote propose`; absent on legacy date-based candidates."
+        },
+        "policyVersion": {
+          "type": "string",
+          "description": "Version of the rationale / proposedTarget derivation policy that produced this candidate; participates in contentHash."
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Traceable source references for the recurring judgment.",
+          "items": {
+            "type": "object",
+            "required": ["feedbackType"],
+            "additionalProperties": false,
+            "properties": {
+              "pr": {
+                "type": ["integer", "null"],
+                "description": "Source PR number, or null when unknown."
+              },
+              "findingFingerprint": {
+                "anyOf": [{ "type": "null" }, { "type": "string", "pattern": "^[0-9a-f]{16}$" }],
+                "description": "16-hex finding fingerprint (feedback.mjs contract). Nullable in Phase 1 (#1568 decision 2)."
+              },
+              "feedbackType": {
+                "type": "string",
+                "description": "The feedbackType of the source entry."
+              },
+              "timestamp": {
+                "type": ["string", "null"],
+                "description": "ISO timestamp of the source feedback entry. Present only on fingerprintless evidence, where it is what keeps two otherwise identical rows apart and therefore participates in contentHash (#1574 P0 contract 4). Stored so contentHash can be re-derived from the persisted evidence array."
+              }
+            }
+          }
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why this recurring judgment is a promotion candidate (auditable basis)."
+        },
+        "proposedTarget": {
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "description": "Recommended promotion destination from the classification decision tree.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "linter",
+                "test",
+                "fixture",
+                "skill",
+                "reference",
+                "rule",
+                "routing",
+                "riverbed",
+                "docs",
+                "human_judgment"
+              ],
+              "description": "Promotion destination category."
+            },
+            "id": {
+              "type": ["string", "null"],
+              "description": "Optional target identifier (fixture id, skill id, reference path, rule file, etc.)."
+            }
+          }
+        },
+        "targetHistory": {
+          "type": "array",
+          "description": "Append-only audit trail of human retarget decisions. Optional for legacy candidates.",
+          "items": {
+            "type": "object",
+            "required": [
+              "from",
+              "to",
+              "approver",
+              "reason",
+              "decidedAt",
+              "previousPromotionStatus",
+              "approvalReset"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "type": "object",
+                "required": ["kind", "id"],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "linter",
+                      "test",
+                      "fixture",
+                      "skill",
+                      "reference",
+                      "rule",
+                      "routing",
+                      "riverbed",
+                      "docs",
+                      "human_judgment"
+                    ]
+                  },
+                  "id": { "type": ["string", "null"] }
+                }
+              },
+              "to": {
+                "type": "object",
+                "required": ["kind", "id"],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "linter",
+                      "test",
+                      "fixture",
+                      "skill",
+                      "reference",
+                      "rule",
+                      "routing",
+                      "riverbed",
+                      "docs",
+                      "human_judgment"
+                    ]
+                  },
+                  "id": { "type": ["string", "null"] }
+                }
+              },
+              "approver": { "type": "string", "minLength": 1 },
+              "reason": { "type": "string", "minLength": 1 },
+              "decidedAt": { "type": "string", "format": "date-time" },
+              "previousPromotionStatus": {
+                "type": "string",
+                "enum": [
+                  "candidate",
+                  "pending",
+                  "approved",
+                  "active",
+                  "needs_review",
+                  "superseded",
+                  "archived"
+                ]
+              },
+              "approvalReset": { "type": "boolean" }
+            }
+          }
+        },
+        "scope": {
+          "type": "object",
+          "required": ["paths"],
+          "additionalProperties": false,
+          "description": "Application scope guarding against over-broad promotion.",
+          "properties": {
+            "paths": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Glob paths the promoted judgment should apply to. Empty until a human narrows it."
+            }
+          }
+        },
+        "exceptions": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Exception conditions (paths/cases) excluded from the promoted judgment."
+        },
+        "requiresHumanApproval": {
+          "type": "boolean",
+          "description": "Whether promotion into a shared asset needs human approval. Phase 1: always true."
+        },
+        "autoActions": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Automated actions already taken without human approval (e.g. detect-recurrence)."
+        },
+        "promotionStatus": {
+          "type": "string",
+          "enum": [
+            "candidate",
+            "pending",
+            "approved",
+            "active",
+            "needs_review",
+            "superseded",
+            "archived"
+          ],
+          "description": "Approval/lifecycle state of the candidate itself (distinct from the entry-level status). Initial: candidate."
+        },
+        "supersedesReason": {
+          "type": ["string", "null"],
+          "description": "Reason this candidate supersedes a prior one, when applicable."
+        }
+      }
+    },
+    "promotionExperimentEvidence": {
+      "type": "object",
+      "description": "Human-attached PRE-adoption paired replay evidence (#2372-G2 / #2485). This is experiment provenance only and must not encode approval or post-adoption effectiveness.",
+      "required": ["attachedAt", "attachedBy", "reason", "handoff"],
+      "additionalProperties": false,
+      "properties": {
+        "attachedAt": { "type": "string", "format": "date-time" },
+        "attachedBy": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string", "minLength": 1 },
+        "handoff": {
+          "type": "object",
+          "required": [
+            "candidateId",
+            "candidateContentHash",
+            "manifestId",
+            "experimentKey",
+            "manifestHash",
+            "manifestVerified",
+            "experimentKeyMatchesInputs",
+            "requiresHumanJudgment",
+            "writeEffects"
+          ],
+          "additionalProperties": true,
+          "properties": {
+            "candidateId": { "type": "string", "pattern": "^RR-PC-[0-9a-f]{12}$" },
+            "candidateContentHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "manifestId": { "type": "string", "pattern": "^RR-EXP-[0-9a-f]{12}$" },
+            "experimentKey": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "manifestHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "manifestVerified": { "type": "boolean", "const": true },
+            "experimentKeyMatchesInputs": { "type": "boolean", "const": true },
+            "requiresHumanJudgment": { "type": "boolean", "const": true },
+            "writeEffects": { "type": "array", "maxItems": 0 }
+          }
+        }
+      }
+    },
+    "phase": {
+      "type": "string",
+      "enum": ["upstream", "midstream", "downstream"]
+    },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "relatedFiles": {
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    }
+  },
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Unique identifier for the memory entry."
+    },
+    "type": {
+      "$ref": "#/$defs/entryType",
+      "description": "Type of memory (adr, review, wontfix, pattern, decision)."
+    },
+    "title": {
+      "type": "string",
+      "description": "Optional short title describing the entry."
+    },
+    "content": {
+      "type": "string",
+      "description": "Full text content of the memory entry."
+    },
+    "metadata": {
+      "type": "object",
+      "required": ["createdAt", "author"],
+      "additionalProperties": false,
+      "properties": {
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp when the entry was recorded."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional ISO timestamp for the latest update."
+        },
+        "author": {
+          "type": "string",
+          "description": "Author or agent who added the entry."
+        },
+        "phase": {
+          "$ref": "#/$defs/phase",
+          "description": "Review phase relevant to this entry."
+        },
+        "tags": {
+          "$ref": "#/$defs/tags",
+          "description": "Free-form tags for search and grouping."
+        },
+        "relatedFiles": {
+          "$ref": "#/$defs/relatedFiles",
+          "description": "List of file paths related to this memory."
+        },
+        "links": {
+          "type": "array",
+          "items": { "type": "string", "format": "uri" },
+          "description": "External links such as PRs or tickets."
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Optional confidence score for this entry."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Short summary for quick previews."
+        }
+      }
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Optional contextual metadata (e.g., related ADR IDs, PR numbers)."
+    },
+    "status": {
+      "type": "string",
+      "enum": ["active", "superseded", "archived"],
+      "default": "active",
+      "description": "Entry lifecycle status."
+    },
+    "supersededBy": {
+      "type": "string",
+      "description": "ID of the entry that supersedes this one."
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Optional expiration timestamp."
+    }
+  },
+  "allOf": [
+    {
+      "$comment": "promotion_candidate entries carry a structured, auditable candidate under context.promotionCandidate and a required expiresAt (default 90 days, injected at build time). This conditional keeps all other entry types unchanged (#1568-A / #1621).",
+      "if": {
+        "required": ["type"],
+        "properties": { "type": { "const": "promotion_candidate" } }
+      },
+      "then": {
+        "required": ["context", "expiresAt"],
+        "properties": {
+          "context": {
+            "type": "object",
+            "required": ["promotionCandidate"],
+            "properties": {
+              "promotionCandidate": { "$ref": "#/$defs/promotionCandidate" },
+              "experimentHistory": {
+                "type": "array",
+                "description": "Append-only PRE-adoption paired replay evidence attached by an explicit human-invoked command. Kept separate from approvalHistory and effectivenessHistory.",
+                "items": { "$ref": "#/$defs/promotionExperimentEvidence" }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
