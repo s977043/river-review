@@ -12,7 +12,7 @@
 
 ## プラグインを更新する
 
-QA を実行できるのは、ランチャー `scripts/plugin-river.mjs` を同梱した版からです。古い版を入れている場合は、[更新・無効化・アンインストール](./update-and-uninstall.md) の手順で更新してください。
+QA を実行できるのは、ランチャー `scripts/plugin-river.mjs` を同梱した版からです。変換スクリプト `bundles/qa-evidence-from-junit/index.mjs` と `/river-review:qa` は、それらを同梱した版から使えます。古い版を入れている場合は、[更新・無効化・アンインストール](./update-and-uninstall.md) の手順で更新してください。
 
 ## 証拠 JSON の最小例
 
@@ -41,15 +41,15 @@ QA を実行できるのは、ランチャー `scripts/plugin-river.mjs` を同�
 
 ### 雛形と JUnit XML から作る
 
-River Review のリポジトリを clone していれば、`scripts/qa-evidence-from-junit.mjs` で証拠を作れます（プラグインには同梱していません）。
+証拠は変換スクリプトで作れます。プラグインには、node_modules なしで動くよう 1 ファイルにまとめた版を `bundles/qa-evidence-from-junit/index.mjs` として同梱しています。River Review のリポジトリを clone していれば、`scripts/qa-evidence-from-junit.mjs` も同じ引数で使えます。
 
 ```bash
 # 雛形: 各 AC を NOT_RUN にした証拠
-node scripts/qa-evidence-from-junit.mjs --skeleton --repository owner/name \
+node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --skeleton --repository owner/name \
   --revision "$(git rev-parse HEAD)" --ac AC-1 --ac AC-2 --output ./qa-evidence.json
 
 # JUnit XML から: map.json は {"AC-1": ["suite > test name"], "AC-2": [{"glob": "login > *"}]}
-node scripts/qa-evidence-from-junit.mjs --map ./map.json --junit junit.xml \
+node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json --junit junit.xml \
   --repository owner/name --revision "$(git rev-parse HEAD)" --output ./qa-evidence.json
 ```
 
@@ -60,6 +60,25 @@ node scripts/qa-evidence-from-junit.mjs --map ./map.json --junit junit.xml \
 - 実行コマンドと終了コードも JUnit に無い。テストを実行したコマンドを `--command "npm test"`、その実行全体の終了コードを `--exit-code "$status"` で渡すと、すべての試行に書かれる。負の値は `--exit-code=-1` の形で渡す。`-` で始まるコマンドも同じく `--command=-x` の形で渡す（`--command -x` は引数の解釈で使用法の誤りになる）。渡さなければ `command` が書かれず `exitCode` が `null` のままになり、その AC を unverified に数える（`QA_EXECUTION_COMMAND_MISSING`、`QA_EXECUTION_EXIT_CODE_UNKNOWN`）。`--command` の値はそのまま証拠に書かれるので、トークンなどを含めない
 - `--command` の値はすべての試行に複製される。1 件が 8,192 字以内でも、AC の数 × コマンドの長さで証拠全体が 1 MiB を超えると、変換は `QA_EVIDENCE_TOO_LARGE` で失敗し終了コード 1 になる。長いコマンドはファイルにして artifact に置く
 - 終了コードは実行全体の 1 つの値で、AC ごとの値ではない。失敗したテストがあれば 0 以外になり、`PASS` の AC とは食い違う。変換器はどちらも書き換えず、監査がその AC を `QA_EXECUTION_EXIT_CODE_MISMATCH` で数えない
+
+## `/river-review:qa` でまとめて実行する（Claude Code）
+
+Claude Code では、証拠の作成から監査・完了判定・要約までを 1 つのコマンドで実行できます。テストは先に自分で実行し、JUnit XML を用意しておきます（コマンドはテストを実行しません）。
+
+```text
+/river-review:qa --junit junit.xml --map map.json --tasks tasks.md --started-at 2026-12-11T01:02:03Z
+```
+
+- `--entry review-qa-only` を付けるとコードレビューを行わない。既定は `review-qa`
+- `--started-at` を省くと、JUnit に `timestamp` が無いテストの試行（`attempts`）は書かれない。コマンドが時刻を補うことはない
+- `--command 'npm test'` と `--exit-code 0` を付けると、その値を変換スクリプトへ渡す。省けば渡さず、推測で補うこともない。`--command` の値は記録するだけで実行しない。意味と注意点（秘密値を含めない、`-` で始まる値は `--command=<値>` の形で渡すなど）は[雛形と JUnit XML から作る](#雛形と-junit-xml-から作る)と同じである
+- `--exit-code` には、パイプ越しではないテストコマンド自身の終了コードを数値で渡す。スラッシュコマンドの引数では `$status` などの変数は展開されない
+- `--repository owner/name` を省くと、`git remote get-url origin` から求める。求められなければ尋ねる
+- JUnit XML がリポジトリの外にあるときは、そのディレクトリを `--qa-artifacts` として監査に渡す。リポジトリを含むディレクトリ（`../junit.xml` など）は使えないので、専用のディレクトリに置く
+- 出力は `.river/qa/<UTC の時刻>/` に `qa-evidence.json`・`qa-audit.json`・`qa-completion.json` として書く。証拠には `--command` の値がそのまま入るので、`.river/qa/` はコミットしない
+- 結果は AC ごとの状態・完了判定・次の行動として日本語で要約される
+
+Codex にはスラッシュコマンドが配布されません。Codex では次の手順をエージェントに依頼してください。
 
 ## 実行する
 
@@ -76,6 +95,7 @@ node "<plugin root>/scripts/plugin-river.mjs" run . \
 
 - `--entry review-qa` は変更のレビューと QA の判定を行う。`--entry review-qa-only` はコードレビューを行わず、`--output json` を受け付けない
 - `--artifact tasks=<file>` を渡さないと、QA Flow は必須入力の不足で止まり、完了判定を出さない（stderr に理由が出る）。tasks のファイルは GFM のタスク行（`- [ ]` / `- [x]`）で書く
+- 証拠を `--artifact-root artifacts` で作ったときは、JUnit XML のあるディレクトリを `--qa-artifacts <dir>` で渡す。渡さないと、その参照は解決されない（`QA_ARTIFACT_UNRESOLVED`）
 - `--qa-audit-output` と `--qa-completion-output` には、まだ存在しないパスを指定する
 - ランチャーは、同梱の CLI bundle に plugin root を `RIVER_REPO_ROOT` として渡して実行するだけである
 
