@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.146.0](https://github.com/s977043/river-review/compare/v1.145.0...v1.146.0) (2026-12-15)
+
+
+### Features
+
+* **evals:** add an incident review feedback scorecard ([#3040](https://github.com/s977043/river-review/issues/3040)) ([24bf8fb](https://github.com/s977043/river-review/commit/24bf8fb91e5d2ae06835df05e5c5162e8f3821ff)), closes [#2701](https://github.com/s977043/river-review/issues/2701)
+
 ## [1.145.0](https://github.com/s977043/river-review/compare/v1.144.0...v1.145.0) (2026-12-15)
 
 
