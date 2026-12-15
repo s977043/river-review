@@ -1,0 +1,59 @@
+{
+  "executionId": "C3-t1-p5",
+  "caseId": "C3",
+  "trial": 1,
+  "pass": 5,
+  "commit": "2ecff31ba",
+  "instructionDigest": "126c1428e5953e309a2594840990873ce1eecb175196612504d072b065aed69f",
+  "status": "completed",
+  "findings": [
+    {
+      "ruleId": "review",
+      "file": "src/lib/memory-context.mjs",
+      "line": 51,
+      "severity": "minor",
+      "message": "`collectRevokedSuppressionIds` receives `index.entries` without a fallback, so an index with no `entries` field may throw or return wrong data, whereas the same function guards that case elsewhere.",
+      "evidence": "Earlier in `loadReviewMemory` the code uses `(index.entries ?? [])`, which shows `entries` can be absent. The new line `[...collectRevokedSuppressionIds(index.entries)]` passes the raw value without the `?? []` guard. Whether this actually fails depends on how `collectRevokedSuppressionIds` (not shown) handles `undefined`."
+    }
+  ],
+  "exitCode": 0,
+  "tokens": 14120,
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 1493,
+    "cache_read_input_tokens": 12031,
+    "output_tokens": 594,
+    "output_tokens_details": {
+      "thinking_tokens": 343
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 1493,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 594,
+        "cache_read_input_tokens": 12031,
+        "cache_creation_input_tokens": 1493,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 1493
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "ms": 7360,
+  "numTurns": 1,
+  "costUsd": 0.0262382,
+  "model": ["claude-opus-5-5"]
+}

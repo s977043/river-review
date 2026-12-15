@@ -1,0 +1,83 @@
+{
+  "executionId": "C2-t1-p2",
+  "caseId": "C2",
+  "trial": 1,
+  "pass": 2,
+  "commit": "2e6fbe3f9",
+  "instructionDigest": "126c1428e5953e309a2594840990873ce1eecb175196612504d072b065aed69f",
+  "status": "completed",
+  "findings": [
+    {
+      "ruleId": "review",
+      "file": "src/lib/review-engine.mjs",
+      "line": 800,
+      "severity": "major",
+      "message": "Findings the Critic drops are removed from `findings`/`classified`, but `comments` is not filtered, so dropped findings are still emitted as PR comments.",
+      "evidence": "generateReview reassigns `findings = criticStage.findings` but returns the earlier `comments` unchanged. The orchestrator likewise returns `allComments` beside `finalFindings`. The file's own note calls `comments` the single choke point for both PR comments and findings, and that invariant now breaks."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/review-engine.mjs",
+      "line": 802,
+      "severity": "major",
+      "message": "The single-reviewer path passes `diff.diffText` and the raw `diff.files`, while the orchestrator passes `renderDiffText(diff)` and `buildLlmDiffView(diff).files`; on the parsed diff object `diffText` is likely undefined, which gives the Critic an empty diff.",
+      "evidence": "Elsewhere generateReview treats `diff` as a parsed object (`buildLlmDiffView(diff)`, heuristics read `diff.files`). The orchestrator renders the text explicitly with `renderDiffText(diff)`. If `diffText` is absent, the default `diff = ''` applies, and unfiltered dist files also reach the Critic on this path."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/reviewer-orchestrator.mjs",
+      "line": 920,
+      "severity": "major",
+      "message": "The orchestrator gives the Critic the raw `{ apiKey, model }` arguments rather than the resolved OpenAI config, so a key or model taken from env/config and any configured endpoint are lost.",
+      "evidence": "review-engine passes `openAIConfig.apiKey/model/endpoint` from `resolveOpenAIConfig`. The orchestrator passes `llm: { apiKey, model }` from the caller, which is usually undefined when the key comes from `OPENAI_API_KEY`. With `llmAvailable: !dryRun`, every finding then fails and lands on critic-timeout/humanReview."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/reviewer-orchestrator.mjs",
+      "line": 925,
+      "severity": "minor",
+      "message": "The orchestrator takes language from `mergedConfig.review.language`, but review-engine uses `promptInfo.language ?? effectiveConfig.review.language`, so the two paths can still run the Critic in different languages.",
+      "evidence": "review-engine.mjs sets `const language = promptInfo.language ?? effectiveConfig.review.language`. The orchestrator never consults buildPrompt's resolution, which contradicts the stated goal of Minor 4."
+    }
+  ],
+  "exitCode": 0,
+  "tokens": 38862,
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 1493,
+    "cache_read_input_tokens": 35692,
+    "output_tokens": 1675,
+    "output_tokens_details": {
+      "thinking_tokens": 741
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 1493,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 1675,
+        "cache_read_input_tokens": 35692,
+        "cache_creation_input_tokens": 1493,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 1493
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "ms": 15802,
+  "numTurns": 1,
+  "costUsd": 0.05259040000000001,
+  "model": ["claude-opus-5-5"]
+}
