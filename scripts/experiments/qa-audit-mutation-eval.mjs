@@ -67,8 +67,10 @@ export function parseArgs(argv) {
     else if (arg === '--rev') options.rev = value(index++);
     else if (arg === '--repo') options.repo = value(index++);
     else if (arg === '--mutations') options.mutations = value(index++);
-    else if (arg === '--only') options.only = value(index++).split(',').filter(Boolean);
-    else if (arg === '--timeout-factor') {
+    else if (arg === '--only') {
+      options.only = value(index++).split(',').filter(Boolean);
+      if (options.only.length === 0) throw new Error('--only needs at least one mutation id');
+    } else if (arg === '--timeout-factor') {
       options.timeoutFactor = Number(value(index++));
       if (!(options.timeoutFactor >= 1)) throw new Error('--timeout-factor must be >= 1');
     } else throw new Error(`unknown argument: ${arg}`);
@@ -467,6 +469,11 @@ export async function evaluate(options) {
   const outReal = existsSync(outDir) ? join(realpathSync(outDir), basename(outPath)) : outPath;
   if (isInside(outReal, repo)) throw new Error('--out must be outside the repository');
   const table = JSON.parse(readFileSync(options.mutations, 'utf8'));
+  const unknown = (options.only ?? []).filter(
+    (id) => !table.mutations.some((mutation) => mutation.id === id)
+  );
+  if (unknown.length > 0)
+    throw new Error(`--only names unknown mutation ids: ${unknown.join(', ')}`);
   const mutations = options.only
     ? table.mutations.filter((mutation) => options.only.includes(mutation.id))
     : table.mutations;

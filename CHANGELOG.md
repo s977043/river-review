@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.146.1](https://github.com/s977043/river-review/compare/v1.146.0...v1.146.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **qa:** reject unknown --only ids in the mutation evaluator and pin its classifier ([#3046](https://github.com/s977043/river-review/issues/3046)) ([#3052](https://github.com/s977043/river-review/issues/3052)) ([a0b91b9](https://github.com/s977043/river-review/commit/a0b91b9fefa5cff432f1335817808dbca11e04c1))
+* **scripts:** stop verify-agent-report reporting a found SHA as missing ([#3048](https://github.com/s977043/river-review/issues/3048)) ([833dd6d](https://github.com/s977043/river-review/commit/833dd6d6108a0dd0d5eee4e7f426295d4688d956))
+
 ## [1.146.0](https://github.com/s977043/river-review/compare/v1.145.0...v1.146.0) (2026-12-15)
 
 
