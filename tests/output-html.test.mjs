@@ -101,10 +101,7 @@ describe('formatHtmlOutput', () => {
   });
 
   it('keeps static critical findings visible when semantic review did not run', () => {
-    const html = formatHtmlOutput(
-      { ...MOCK_RESULT_FINDINGS, llmNotExecuted: true },
-      'midstream'
-    );
+    const html = formatHtmlOutput({ ...MOCK_RESULT_FINDINGS, llmNotExecuted: true }, 'midstream');
     assert.match(html, /<h2>Findings \(static checks only\)<\/h2>/);
     assert.ok(html.includes('SQL Injection'));
     assert.ok(html.includes('src/auth.js:42'));
