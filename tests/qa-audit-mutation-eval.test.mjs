@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { applyMutation } from '../scripts/experiments/qa-audit-mutation-eval.mjs';
+import { applyMutation, classifyEffect } from '../scripts/experiments/qa-audit-mutation-eval.mjs';
 
 const SCRIPT = fileURLToPath(
   new URL('../scripts/experiments/qa-audit-mutation-eval.mjs', import.meta.url)
@@ -20,8 +20,16 @@ function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 }
 
+const V1 = {
+  id: 'V1',
+  file: 'src/value.mjs',
+  before: '() => 1',
+  after: '() => 2',
+  threat: 'value changes',
+};
+
 // A repository whose one test passes on `value() === expected`, and a table mutating `value`.
-function fixtureRepo(name, expected) {
+function fixtureRepo(name, expected, mutations = [V1]) {
   const repo = join(scratch, name);
   mkdirSync(join(repo, 'src'), { recursive: true });
   mkdirSync(join(repo, 'tests'));
@@ -45,28 +53,31 @@ function fixtureRepo(name, expected) {
     JSON.stringify({
       schemaVersion: 1,
       testSelection: { dir: 'tests', suffix: '.test.mjs', patterns: ['value'] },
-      mutations: [
-        {
-          id: 'V1',
-          file: 'src/value.mjs',
-          before: '() => 1',
-          after: '() => 2',
-          threat: 'value changes',
-        },
-      ],
+      mutations,
     })
   );
   return { repo, table };
 }
 
-function evaluate({ repo, table }, out) {
+function evaluate({ repo, table }, out, extra = []) {
   const run = spawnSync(
     process.execPath,
-    [SCRIPT, '--repo', repo, '--rev', 'HEAD', '--mutations', table, '--out', out],
+    [SCRIPT, '--repo', repo, '--rev', 'HEAD', '--mutations', table, '--out', out, ...extra],
     { encoding: 'utf8' }
   );
   return { code: run.status, result: JSON.parse(readFileSync(out, 'utf8')), stderr: run.stderr };
 }
+
+// The witness summary shape classifyEffect compares; `patch` overrides one field.
+const summary = (patch = {}) => ({
+  accepted: true,
+  rejectReasons: [],
+  globalReasonCodes: ['QA_AC_POPULATION_UNKNOWN'],
+  criteria: [{ acId: 'AC-1', verified: false, reasonCodes: ['QA_EXECUTION_RUNNER_MISSING'] }],
+  completion: { state: 'UNVERIFIED', outcome: null },
+  projection: null,
+  ...patch,
+});
 
 describe('qa-audit-mutation-eval', () => {
   before(() => {
@@ -121,5 +132,109 @@ describe('qa-audit-mutation-eval', () => {
     );
     assert.equal(inside.status, 2);
     assert.match(inside.stderr, /--out must be outside the repository/);
+  });
+
+  test('--only with an id the table does not have is a usage error, not EVALUATED', () => {
+    const fixture = fixtureRepo('only-unknown', 1);
+    const out = join(scratch, 'only-unknown.json');
+    for (const only of ['NOPE', 'V1,NOPE']) {
+      const r = spawnSync(
+        process.execPath,
+        [
+          SCRIPT,
+          '--repo',
+          fixture.repo,
+          '--mutations',
+          fixture.table,
+          '--only',
+          only,
+          '--out',
+          out,
+        ],
+        { encoding: 'utf8' }
+      );
+      assert.equal(r.status, 2, r.stderr);
+      assert.match(r.stderr, /--only names unknown mutation ids: NOPE/);
+    }
+    const empty = spawnSync(
+      process.execPath,
+      [SCRIPT, '--repo', fixture.repo, '--only', ',', '--out', out],
+      { encoding: 'utf8' }
+    );
+    assert.equal(empty.status, 2);
+    assert.match(empty.stderr, /--only needs at least one mutation id/);
+  });
+
+  test('classifyEffect names what a mutation changed, first match wins', () => {
+    const cases = [
+      [null, summary(), 'unmeasured'],
+      [summary(), summary(), 'none'],
+      [
+        summary(),
+        summary({ criteria: [{ acId: 'AC-1', verified: true, reasonCodes: [] }] }),
+        'verdict-flip',
+      ],
+      [summary(), summary({ completion: { state: 'COMPLETE', outcome: null } }), 'verdict-flip'],
+      [summary(), summary({ accepted: false }), 'acceptance-change'],
+      [
+        summary(),
+        summary({ completion: { state: 'UNVERIFIED', outcome: 'x' } }),
+        'outcome-changed',
+      ],
+      [summary(), summary({ globalReasonCodes: [] }), 'reason-code-only'],
+      [
+        summary(),
+        summary({ criteria: [{ acId: 'AC-1', verified: false, reasonCodes: [] }] }),
+        'reason-code-only',
+      ],
+      [summary(), summary({ extra: 1 }), 'other-detail'],
+    ];
+    for (const [before, after, expected] of cases) {
+      assert.equal(classifyEffect(before, after), expected, JSON.stringify(after));
+    }
+  });
+
+  test('a surviving mutation is split by its declared equivalence', () => {
+    const fixture = fixtureRepo('survived', 1, [
+      { id: 'S1', file: 'src/value.mjs', before: 'value = ', after: 'value =  ', threat: 'none' },
+      {
+        id: 'S2',
+        file: 'src/value.mjs',
+        before: '=> 1',
+        after: '=> (1)',
+        threat: 'none',
+        equivalence: 'parentheses do not change the value',
+      },
+    ]);
+    const { code, result, stderr } = evaluate(fixture, join(scratch, 'survived.json'), [
+      '--no-full-recheck',
+    ]);
+    assert.equal(code, 0, stderr);
+    assert.equal(result.verdict, 'EVALUATED');
+    assert.deepEqual(
+      result.mutations.map((m) => [m.id, m.result]),
+      [
+        ['S1', 'survived-unclassified'],
+        ['S2', 'survived-equivalent-on-witness'],
+      ]
+    );
+  });
+
+  test('one INVALID mutation makes the whole evaluation INCONCLUSIVE', () => {
+    const fixture = fixtureRepo('invalid', 1, [
+      V1,
+      { id: 'X1', file: 'src/value.mjs', before: 'absent', after: 'x', threat: 'none' },
+    ]);
+    const { code, result } = evaluate(fixture, join(scratch, 'invalid.json'));
+    assert.equal(code, 3);
+    assert.equal(result.verdict, 'INCONCLUSIVE');
+    assert.deepEqual(result.inconclusiveReasons, ['at least one mutation is INVALID']);
+    assert.deepEqual(
+      result.mutations.map((m) => [m.id, m.result]),
+      [
+        ['V1', 'killed'],
+        ['X1', 'INVALID'],
+      ]
+    );
   });
 });
