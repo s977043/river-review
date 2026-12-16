@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+	<testsuite name="login" time="0.001653" disabled="0" errors="0" tests="4" failures="1" skipped="2" hostname="host.local">
+		<testcase name="accepts valid password" time="0.000317" classname="test"/>
+		<testcase name="rejects &lt;bad> &amp; &amp;quot;odd&amp;quot; password" time="0.000503" classname="test" failure="Expected values to be strictly equal:1 !== 2">
+			<failure type="testCodeFailure" message="Expected values to be strictly equal:1 !== 2">
+Error [ERR_TEST_FAILURE]: Expected values to be strictly equal:
+
+1 !== 2
+
+      at TestContext.&lt;anonymous> (file:///work/sample.test.mjs:9:12)
+			</failure>
+		</testcase>
+		<testcase name="is skipped" time="0.000071" classname="test">
+			<skipped type="skipped" message="not ready"/>
+		</testcase>
+		<testcase name="is todo" time="0.000033" classname="test">
+			<skipped type="todo" message="true"/>
+		</testcase>
+	</testsuite>
+	<testcase name="top level throws" time="0.000029" classname="test" failure="boom">
+		<failure type="testCodeFailure" message="boom">
+[Error [ERR_TEST_FAILURE]: boom] {
+      at TestContext.&lt;anonymous> (file:///work/sample.test.mjs:16:9)
+}
+		</failure>
+	</testcase>
+	<!-- tests 5 -->
+	<!-- suites 1 -->
+	<!-- pass 1 -->
+	<!-- fail 2 -->
+	<!-- cancelled 0 -->
+	<!-- skipped 1 -->
+	<!-- todo 1 -->
+	<!-- duration_ms 90.399375 -->
+</testsuites>

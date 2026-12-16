@@ -1,0 +1,75 @@
+{
+  "executionId": "C2-t2-p1",
+  "caseId": "C2",
+  "trial": 2,
+  "pass": 1,
+  "commit": "2e6fbe3f9",
+  "instructionDigest": "126c1428e5953e309a2594840990873ce1eecb175196612504d072b065aed69f",
+  "status": "completed",
+  "findings": [
+    {
+      "ruleId": "review",
+      "file": "src/lib/review-engine.mjs",
+      "line": 802,
+      "severity": "major",
+      "message": "The Critic stage receives `diff.diffText`, which the parsed diff object generateReview receives most likely does not carry, so in the single-reviewer path the Critic probably judges every finding against an empty diff.",
+      "evidence": "generateReview derives its text through `buildLlmDiffView(diff).diffText`, and the orchestrator calls the same stage with `renderDiffText(diff)`; both imply `diff` has no `diffText` field. An undefined value falls to the stage's `diff = ''` default."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/reviewer-orchestrator.mjs",
+      "line": 920,
+      "severity": "major",
+      "message": "The orchestrator passes the raw `apiKey`/`model` arguments and no endpoint to the Critic, and sets `llmAvailable` from `!dryRun` alone, so it skips the resolution that generateReview performs.",
+      "evidence": "generateReview resolves its credentials through `resolveOpenAIConfig({ model, apiKey }, effectiveConfig)` (env or config key, plus endpoint) and gates on `skipReason` (offline, provider, missing key). Here `llm: { apiKey, model }` is usually undefined when the key comes from the env, so the multi-reviewer path either calls the LLM without credentials or never runs the Critic properly."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/reviewer-orchestrator.mjs",
+      "line": 914,
+      "severity": "minor",
+      "message": "The two call sites pass different `diffFiles` views: the orchestrator passes the LLM-filtered files, while review-engine passes the raw `diff.files`.",
+      "evidence": "The orchestrator uses `diffFiles: buildLlmDiffView(diff).files`; review-engine uses `diffFiles: diff.files`. The Critic therefore sees different file sets for the same change depending on whether `--reviewers` was given."
+    }
+  ],
+  "exitCode": 0,
+  "tokens": 38561,
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 1493,
+    "cache_read_input_tokens": 35692,
+    "output_tokens": 1374,
+    "output_tokens_details": {
+      "thinking_tokens": 701
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 1493,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 1374,
+        "cache_read_input_tokens": 35692,
+        "cache_creation_input_tokens": 1493,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 1493
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "ms": 13215,
+  "numTurns": 1,
+  "costUsd": 0.0465704,
+  "model": ["claude-opus-5-5"]
+}

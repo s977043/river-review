@@ -1,0 +1,59 @@
+{
+  "executionId": "C1-t2-p3",
+  "caseId": "C1",
+  "trial": 2,
+  "pass": 3,
+  "commit": "166990786",
+  "instructionDigest": "126c1428e5953e309a2594840990873ce1eecb175196612504d072b065aed69f",
+  "status": "completed",
+  "findings": [
+    {
+      "ruleId": "review",
+      "file": "src/cli/commands/run.mjs",
+      "line": 450,
+      "severity": "minor",
+      "message": "The `--baseline` call to `diffReviews` in `run.mjs` was not given the new `currentLlmNotExecuted` option, so a current run where no unit reached the LLM still reports its absent findings as `resolved` with `unknown` coverage instead of `not_executed`.",
+      "evidence": "The commit adds `currentLlmNotExecuted` to `diffReviews` and passes it only from `runs.mjs` and `diffRunHistory`. The `run.mjs:450` call site still passes only `currentCoverage: result?.reviewCoverage ?? null`, even though `buildRunRecord` derives `llmNotExecuted` from the same run result. That leaves the #2467 misclassification on this path."
+    }
+  ],
+  "exitCode": 0,
+  "tokens": 16546,
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 1493,
+    "cache_read_input_tokens": 14378,
+    "output_tokens": 673,
+    "output_tokens_details": {
+      "thinking_tokens": 386
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 1493,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 673,
+        "cache_read_input_tokens": 14378,
+        "cache_creation_input_tokens": 1493,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 1493
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "ms": 7318,
+  "numTurns": 1,
+  "costUsd": 0.0282876,
+  "model": ["claude-opus-5-5"]
+}

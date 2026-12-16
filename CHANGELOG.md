@@ -1,5 +1,95 @@
 # Changelog
 
+## [1.146.0](https://github.com/s977043/river-review/compare/v1.145.0...v1.146.0) (2026-12-15)
+
+
+### Features
+
+* **evals:** add an incident review feedback scorecard ([#3040](https://github.com/s977043/river-review/issues/3040)) ([24bf8fb](https://github.com/s977043/river-review/commit/24bf8fb91e5d2ae06835df05e5c5162e8f3821ff)), closes [#2701](https://github.com/s977043/river-review/issues/2701)
+
+## [1.145.0](https://github.com/s977043/river-review/compare/v1.144.0...v1.145.0) (2026-12-15)
+
+
+### Features
+
+* **plugin:** add /qa and bundle the JUnit QA evidence converter ([#3009](https://github.com/s977043/river-review/issues/3009)) ([52c90b9](https://github.com/s977043/river-review/commit/52c90b9054fb057ee641e06e0cd7b97a0995f249))
+
+## [1.144.0](https://github.com/s977043/river-review/compare/v1.143.0...v1.144.0) (2026-12-14)
+
+
+### Features
+
+* **loop:** add opt-in repeated review ledger with API-free fixtures ([#3013](https://github.com/s977043/river-review/issues/3013)) ([#3015](https://github.com/s977043/river-review/issues/3015)) ([138b86d](https://github.com/s977043/river-review/commit/138b86d18a1d61b6290500bbaf89cce151a09956))
+
+## [1.143.0](https://github.com/s977043/river-review/compare/v1.142.0...v1.143.0) (2026-12-14)
+
+
+### Features
+
+* **cli:** run の QA 証拠監査で検出した理由コードと次の行動を stderr に要約する ([#2996](https://github.com/s977043/river-review/issues/2996)) ([583cdd5](https://github.com/s977043/river-review/commit/583cdd50b093680c06c80747066fb8f2b27f1e15))
+* **qa:** generate QA evidence skeletons and convert JUnit XML ([#2997](https://github.com/s977043/river-review/issues/2997)) ([debcc6c](https://github.com/s977043/river-review/commit/debcc6cf9cd2dfca41c3bce97f8e2966dade9d02))
+* **qa:** let the JUnit converter take the run command and exit code ([#3008](https://github.com/s977043/river-review/issues/3008)) ([d1b1327](https://github.com/s977043/river-review/commit/d1b1327aa879263510a42bf1734caa59c16c3242))
+
+
+### Bug Fixes
+
+* **qa:** let the JUnit converter take the run start time with --started-at ([#3005](https://github.com/s977043/river-review/issues/3005)) ([9333fa2](https://github.com/s977043/river-review/commit/9333fa20cc72282804850f8386191015898d11a4))
+* **qa:** list a given command and exit code as unfilled when attempts are left out ([#3010](https://github.com/s977043/river-review/issues/3010)) ([0fd96fe](https://github.com/s977043/river-review/commit/0fd96fe776054806de26d657e582190830f58f4d))
+* **scripts:** run the task-checkpoint hook through the bundled CLI in an installed plugin ([#2989](https://github.com/s977043/river-review/issues/2989)) ([e8a096d](https://github.com/s977043/river-review/commit/e8a096d2b7f8d4d9b23bb48555317d2ec2fdf33d))
+
+## [1.142.0](https://github.com/s977043/river-review/compare/v1.141.0...v1.142.0) (2026-12-03)
+
+
+### Features
+
+* **plugin:** run the QA path from the installed plugin ([#2976](https://github.com/s977043/river-review/issues/2976)) ([2739e52](https://github.com/s977043/river-review/commit/2739e525e6449c7fe2cdc7463dce422f22713fbe))
+
+## [1.141.0](https://github.com/s977043/river-review/compare/v1.140.0...v1.141.0) (2026-12-02)
+
+
+### Features
+
+* **cli:** run で QA の entry を受け付ける（Experimental） ([#2969](https://github.com/s977043/river-review/issues/2969)) ([7593a47](https://github.com/s977043/river-review/commit/7593a47801fdf6ac2f3fe188dc0b05053881d870))
+* **flows:** add QA Only and Review + QA Flow entries (experimental, ADR-017) ([#2963](https://github.com/s977043/river-review/issues/2963)) ([5ba2704](https://github.com/s977043/river-review/commit/5ba2704ba6350584f1313f8837c0aacec1f258ea))
+* **qa:** add the host-side wiring for the QA completion capability (ADR-017 T12) ([#2958](https://github.com/s977043/river-review/issues/2958)) ([3e0f5eb](https://github.com/s977043/river-review/commit/3e0f5eb956667b8ea9ce82c27b693776dfe54be4))
+* **skills:** add the QA entries to the river-review Flow Entry table ([#2973](https://github.com/s977043/river-review/issues/2973)) ([6fd11d1](https://github.com/s977043/river-review/commit/6fd11d1d5cf532c2c2115e2233894085df11e8f8))
+
+
+### Bug Fixes
+
+* **flows:** entry-map の QA entry の説明を river run の配線後の挙動に合わせる ([#2971](https://github.com/s977043/river-review/issues/2971)) ([eb971bb](https://github.com/s977043/river-review/commit/eb971bb91c32ffba43f0d5a08552b76f867a26be))
+* **verifier:** let LLM warnings and blockers reach the gate when the first selected skill is minor (gate can now return NO_GO or ESCALATE, CI exit 1 or 3, where it returned GO) ([4e526b5](https://github.com/s977043/river-review/commit/4e526b5c8c91e3702404f93a6af6d22e14822509))
+
+## [1.140.0](https://github.com/s977043/river-review/compare/v1.139.5...v1.140.0) (2026-11-27)
+
+
+### Features
+
+* **cli:** river run で QA 証拠を監査する（ADR-017 手順 5 の入力配線） ([#2947](https://github.com/s977043/river-review/issues/2947)) ([ef5058d](https://github.com/s977043/river-review/commit/ef5058dc215e74535ff2a6ac94dfd742237bf133))
+* **cli:** 受理された QA 証拠を skill に渡し、その所見を監査結果の skillFindings に出す（ADR-017 手順 5） ([#2952](https://github.com/s977043/river-review/issues/2952)) ([0e1645d](https://github.com/s977043/river-review/commit/0e1645d8a8a0318dce8ca660eabe681d7f6749df))
+* **critic:** keep detector findings through the Finding Critic ([#2871](https://github.com/s977043/river-review/issues/2871)) ([#2894](https://github.com/s977043/river-review/issues/2894)) ([861feb6](https://github.com/s977043/river-review/commit/861feb6573b2c674778ba9bbdf35379592b47121))
+* **heuristic:** run explicit-token and merge-conflict detectors on every file ([#2870](https://github.com/s977043/river-review/issues/2870)) ([#2893](https://github.com/s977043/river-review/issues/2893)) ([7dc38ee](https://github.com/s977043/river-review/commit/7dc38eeff59bb7189a18865b4481b222b1880706))
+* **prompt:** verify safety claims in the PR body against code ([#2884](https://github.com/s977043/river-review/issues/2884)) ([#2901](https://github.com/s977043/river-review/issues/2901)) ([252b2bc](https://github.com/s977043/river-review/commit/252b2bcc1c289ca2e382ce55a21b2d66f83deeab))
+* **qa:** add the deterministic QA evidence validator (ADR-017 step 3) ([#2939](https://github.com/s977043/river-review/issues/2939)) ([5de5117](https://github.com/s977043/river-review/commit/5de51176235000205e4665f61283b6a27416c2f2))
+* **qa:** add the QA completion capability for evaluate-completion (ADR-017 T11) ([#2951](https://github.com/s977043/river-review/issues/2951)) ([cf26e08](https://github.com/s977043/river-review/commit/cf26e08a63220479340b7f2d8763490f2374aab3))
+* **qa:** project QA evidence counts onto completion-assessment (ADR-017 step 3) ([#2946](https://github.com/s977043/river-review/issues/2946)) ([175a4ee](https://github.com/s977043/river-review/commit/175a4eee028b06278a271f642ad27e97686f4528))
+* **schemas:** add QA evidence schema as Experimental (ADR-017 step 2) ([#2938](https://github.com/s977043/river-review/issues/2938)) ([a52767e](https://github.com/s977043/river-review/commit/a52767eada86da3b54f3ae3ec9f5c030f09e1738))
+* **schemas:** add QA plan schema and builder as Experimental (ADR-017 step 4) ([#2940](https://github.com/s977043/river-review/issues/2940)) ([0c533ba](https://github.com/s977043/river-review/commit/0c533bac8a1c5d9851f7869741b3d73f2628966a))
+* **scripts:** add preflight.sh and per-worker scratch dirs (ADR-016 P2) ([#2876](https://github.com/s977043/river-review/issues/2876)) ([43600ab](https://github.com/s977043/river-review/commit/43600ab9a57df9012977ce9fb58a20436e6a899e))
+* **skills:** add qaEvidence inputContext and the qa-evidence-consistency skill (ADR-017 step 4) ([#2941](https://github.com/s977043/river-review/issues/2941)) ([fbde6e0](https://github.com/s977043/river-review/commit/fbde6e0b4671a76a49bb61d675d9b690d2b6d402))
+* **verifier:** stop rejecting deterministic detector findings ([#2872](https://github.com/s977043/river-review/issues/2872)) ([287e543](https://github.com/s977043/river-review/commit/287e543153ad1c48e2f72852108914b0bb35a629))
+
+
+### Bug Fixes
+
+* **action:** post PR comment when gate fails the River step ([#2869](https://github.com/s977043/river-review/issues/2869)) ([#2882](https://github.com/s977043/river-review/issues/2882)) ([98fa7d1](https://github.com/s977043/river-review/commit/98fa7d19cdb90e376b60fc86731c866dd26096da))
+* **agents:** resolve plugin root via body substitution ([#2879](https://github.com/s977043/river-review/issues/2879)) ([1525707](https://github.com/s977043/river-review/commit/1525707ca7033f7121cc70218df54898079dae54))
+* **cli:** run の QA 証拠監査を記録だけにし、範囲レビューの指摘を直す ([#2949](https://github.com/s977043/river-review/issues/2949)) ([b43b0a1](https://github.com/s977043/river-review/commit/b43b0a1ef11f2fb972ad92b06e1f1ea1d7b1f5d1))
+* **diff:** keep hunks whose comment closes before code or hides format characters ([#2880](https://github.com/s977043/river-review/issues/2880)) ([#2892](https://github.com/s977043/river-review/issues/2892)) ([b6649c5](https://github.com/s977043/river-review/commit/b6649c5956355738740dad95a01aaa83f678cd9c))
+* **eval:** reject incomplete review coverage in convergence metric ([#2863](https://github.com/s977043/river-review/issues/2863)) ([d106a55](https://github.com/s977043/river-review/commit/d106a5582c1e85da60625cfe7662e2ef7478a879)), closes [#2701](https://github.com/s977043/river-review/issues/2701)
+* **qa:** lazy-load the completion schema and record T12 wiring conditions ([#2951](https://github.com/s977043/river-review/issues/2951) follow-up, cliff) ([#2953](https://github.com/s977043/river-review/issues/2953)) ([6e0de28](https://github.com/s977043/river-review/commit/6e0de282007f291613c104ef5689003b18846d22))
+* **review:** suppress the fallback warning when the LLM was skipped ([#2868](https://github.com/s977043/river-review/issues/2868)) ([#2885](https://github.com/s977043/river-review/issues/2885)) ([0d5316c](https://github.com/s977043/river-review/commit/0d5316cba85fd6f7285a2c6740d6532b98239ce0))
+
 ## [1.139.5](https://github.com/s977043/river-review/compare/v1.139.4...v1.139.5) (2026-11-05)
 
 

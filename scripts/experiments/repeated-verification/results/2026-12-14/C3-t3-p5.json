@@ -1,0 +1,59 @@
+{
+  "executionId": "C3-t3-p5",
+  "caseId": "C3",
+  "trial": 3,
+  "pass": 5,
+  "commit": "2ecff31ba",
+  "instructionDigest": "126c1428e5953e309a2594840990873ce1eecb175196612504d072b065aed69f",
+  "status": "completed",
+  "findings": [
+    {
+      "ruleId": "review",
+      "file": "src/lib/memory-context.mjs",
+      "line": 51,
+      "severity": "minor",
+      "message": "collectRevokedSuppressionIds receives `index.entries` without a fallback, so an index that has no `entries` field may crash loadReviewMemory or yield nothing, whereas the same function guards this case a few lines earlier.",
+      "evidence": "Earlier in the function the code uses `(index.entries ?? [])` because `entries` can be missing, but the new line calls `collectRevokedSuppressionIds(index.entries)` unguarded and spreads the result with `[...]`. If the helper iterates its argument, an undefined value would throw on the review path."
+    }
+  ],
+  "exitCode": 0,
+  "tokens": 14096,
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 1493,
+    "cache_read_input_tokens": 12031,
+    "output_tokens": 570,
+    "output_tokens_details": {
+      "thinking_tokens": 336
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 1493,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 570,
+        "cache_read_input_tokens": 12031,
+        "cache_creation_input_tokens": 1493,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 1493
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "ms": 6599,
+  "numTurns": 1,
+  "costUsd": 0.025758200000000002,
+  "model": ["claude-opus-5-5"]
+}
