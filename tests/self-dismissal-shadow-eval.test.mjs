@@ -93,6 +93,41 @@ describe('Sashiko-inspired self-dismissal shadow evaluation', () => {
     assert.ok(result.records[3].reasonCodes.includes('verifier-unresolved'));
   });
 
+  it('does not make a not-bug verifier claim an audit candidate', () => {
+    const result = evaluateSelfDismissalShadow({
+      cases: [
+        sample('not-bug-claim', 'bug', {
+          verification: {
+            verifierRunId: 'v5',
+            subjectRevision: 'commit-a',
+            claim: 'not-bug',
+            evidenceRefs: [{ path: 'x', lineStart: 1 }],
+          },
+        }),
+      ],
+    });
+    assert.equal(result.records[0].auditCandidate, false);
+    assert.deepEqual(result.records[0].reasonCodes, []);
+    assert.equal(result.metrics.recoveredBugCandidates, 0);
+  });
+
+  it('rejects a citation with an empty path', () => {
+    const result = evaluateSelfDismissalShadow({
+      cases: [
+        sample('empty-path', 'bug', {
+          verification: {
+            verifierRunId: 'v6',
+            subjectRevision: 'commit-a',
+            claim: 'bug',
+            evidenceRefs: [{ path: '', lineStart: 1 }],
+          },
+        }),
+      ],
+    });
+    assert.equal(result.records[0].auditCandidate, false);
+    assert.ok(result.records[0].reasonCodes.includes('citation-missing'));
+  });
+
   it('rejects malformed input, duplicate cases and unknown truth rather than claiming clean', () => {
     assert.throws(() => evaluateSelfDismissalShadow(), /cases must be an array/);
     assert.throws(
