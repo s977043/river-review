@@ -83,6 +83,10 @@ River Review のリポジトリを clone して `npm ci` を済ませた環境�
 
 公式ドキュメントの正本は `pages/` です。`docs/` は開発・保守資料であり、公式サイトには掲載しません。ただし両ディレクトリとも公開GitHubリポジトリ上で閲覧可能です。[ドキュメント管理方針](docs/policy/DOCUMENTATION.md)
 
+### 活用事例
+
+[例外の握りつぶしを題材にレビュー基準をテストする（Qiita）](https://qiita.com/mine_take/items/9e228e518be155b01bd9)では、指摘してほしい差分と、指摘してほしくない差分を対にして、期待する判断を残す手順を紹介しています。[CodeRabbit 日本公式の紹介投稿](https://x.com/coderabbitaija/status/2133010482642477081)（Advent Calendar 2026、15日目）
+
 ## FAQ
 
 **ESLint・型チェック・静的解析の代わりですか？** いいえ。River Review は計画と実装、テストと期待値など、複数アーティファクトを跨ぐレビュー判断を補完します。
