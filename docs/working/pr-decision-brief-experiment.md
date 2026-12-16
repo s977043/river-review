@@ -1,4 +1,4 @@
-# PR Decision Brief — observe-only experiment
+# PR Decision Brief—observe-only experiment
 
 > Status: proposal / non-normative. Tracks [#2896](https://github.com/s977043/river-review/issues/2896). This is not a new policy, required check, approval, or merge authorization.
 
