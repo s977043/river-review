@@ -103,7 +103,7 @@ Owner は ADR-017 の Ownership matrix に従う。Owner が RR 以外の行と�
 | INV-13  | 対象が `QA-EVIDENCE` で始まる所見は、レビューの指摘・score・gate に入らない                                                                                                               | 契約 §8.4、ADR-017 D2                                        | 契約・ADR          | RR                       |
 | INV-14  | 証拠の中の run ID・実行者・監査者をどう書き換えても、AC の reasonCode に `QA_INDEPENDENCE_UNKNOWN` が残る                                                                                 | 契約 §6                                                      | 契約               | RR                       |
 | INV-15  | 証拠を受理し、母集団を渡さないか head 側の一覧から作る場合は、監査結果に `QA_AC_POPULATION_UNKNOWN` が出る                                                                                | 契約 §4.1                                                    | 契約               | RR                       |
-| INV-16  | `expected.sourceRef` が head 側にしか無い AC は `QA_TARGET_EXPECTED_SOURCE_UNTRUSTED` を持つ                                                                                              | 契約 §5 条件 6                                               | 契約               | RR                       |
+| INV-16  | `expected.sourceRef` を解決でき、hash が一致し、出所が head 側にしか無い AC は `QA_TARGET_EXPECTED_SOURCE_UNTRUSTED` を持つ                                                               | 契約 §5 条件 6                                               | 契約               | RR                       |
 
 ### 4.3 操作経路表（1 回の操作に分ける）
 
@@ -425,7 +425,7 @@ B0 の実行の段:
 | CE-02 | 再現済み | KN1 は PR 3010 と PR 3032 で対応済み。時刻不足で試行を省いた AC の数と `--started-at` を先頭の gap に必ず残す。（契約 §13） | 直す     |
 | CE-04 | 再現済み | 非公開で報告する（§5.7）                                                                                                    |          |
 | CE-08 | 再現済み | 拒否時は段階 0 の母集団の確定状態と拒否理由を残す。母集団の code は受理時に限る                                             | 許す     |
-| CE-09 | 再現済み | 決める: UNRESOLVED と UNTRUSTED を排他のままにするか                                                                        |          |
+| CE-09 | 再現済み | 同じ参照では 2 つの code を排他に保つ。参照を解決し hash が一致した後に信頼を判定する                                       | 許す     |
 | CE-03 | 静的根拠 | 決める: 2 つの観測の間の窓を許すか（本番経路は verified=0 なので影響は reasonCode に限る）                                  |          |
 | CE-07 | 静的根拠 | 非公開で報告する（§5.7）                                                                                                    |          |
 | CE-10 | 静的根拠 | 決める: skip-worktree と submodule の `ignore = all` を INV-04 の範囲に含めるか                                             |          |
