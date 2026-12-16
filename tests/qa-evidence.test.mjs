@@ -312,6 +312,38 @@ describe('independence and the production path (§4.1, §5 condition 8, §9)', (
     'QA_TARGET_EXPECTED_SOURCE_UNTRUSTED',
   ];
 
+  for (const [state, trusted, expected] of [
+    ['unresolved', false, 'UNRESOLVED'],
+    ['mismatch', false, 'UNRESOLVED'],
+    ['too-large', false, 'UNRESOLVED'],
+    ['ok', false, 'UNTRUSTED'],
+    ['unresolved', true, 'UNRESOLVED'],
+    ['ok', true, null],
+  ]) {
+    test('expected source resolution precedes trust: ' + state + ', trusted=' + trusted, () => {
+      const input = basic();
+      const population = determineAcPopulation(input.population);
+      const checked = checkQaEvidence(input.evidence, { population });
+      assert.equal(checked.accepted, true);
+      const id = checked.evidence.target.acceptanceCriteria[0].expected.sourceRef;
+      const resolutions = fixtureResolutions(checked.evidence.artifacts.refs, input.roots);
+      assert.equal(resolutions.get(id).state, 'ok');
+      if (state === 'mismatch') resolutions.get(id).sha256 = '0'.repeat(64);
+      else if (state !== 'ok') resolutions.set(id, { state });
+      const result = judgeQaEvidence({
+        checked,
+        population,
+        observed: input.observed,
+        independence: input.independence,
+        trustedSourceIds: trusted ? [id] : [],
+        artifactResolutions: resolutions,
+      });
+      const codes = result.criteria[0].reasonCodes.filter((code) => CONDITION_6.includes(code));
+      assert.deepEqual(codes, expected ? ['QA_TARGET_EXPECTED_SOURCE_' + expected] : []);
+      assert.equal(result.projection.verified, expected ? 0 : 1);
+    });
+  }
+
   test('the production value is unknown', () => assert.equal(PRODUCTION_INDEPENDENCE, 'unknown'));
 
   test('injecting known verifies the base case', () => {

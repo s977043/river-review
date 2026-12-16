@@ -270,7 +270,7 @@ AC を verified に数えるのは、次をすべて満たす場合だけとす�
 3. すべての試行が `PASS`。途中に `FAIL` がある AC は flaky とし、数えない（`QA_VERIFICATION_FLAKY`）
 4. すべての試行の `logRef` が解決でき、hash が一致する（§3.5）。hash の一致は改変が無いことだけを示し、ログの内容が正しいことは示さない。ログの内容の検証は本契約の範囲外とする。あわせて、すべての試行が実行証拠を持つ（§3.4）。`command` がある（`QA_EXECUTION_COMMAND_MISSING`）。`exitCode` が数値で取れている（`QA_EXECUTION_EXIT_CODE_UNKNOWN`）。`exitCode` が試行の `status` と一致する（`QA_EXECUTION_EXIT_CODE_MISMATCH`）。サブケースを持たない AC は自身の全試行に、サブケースを持つ AC は全サブケースの全試行に適用し、1 件でも満たさなければ AC を数えない
 5. `target.subjectRevision` が、River Review が観測した HEAD と一致し、追跡中のファイルに未コミットの変更が無い（既存の `dirty` の判定を使う。`src/lib/result-store.mjs:74-78`）。HEAD の不一致は stale（`QA_TARGET_REVISION_STALE`）。HEAD を取得できない、または `dirty` が `true` か不明なら `QA_TARGET_REVISION_UNOBSERVED`。`dirty` は River Review が監査する時点で判定する。依存の導入やスナップショットの更新で追跡中のファイルが変わると `dirty` になるため、変わったファイルの一覧を監査結果の Gaps に残す。利用者には、追跡中のファイルを変えない手順で証拠を作るよう、利用者向けガイドで案内する
-6. 期待値の出所が `sourced` で、`sourceRef` が解決でき hash が一致し、その出所が変更前から在る（§4.1 と同じく、host が head とは別に用意した版にある）。`derived` は `QA_TARGET_EXPECTED_DERIVED`、`reproduced` は `QA_TARGET_EXPECTED_REPRODUCED`、出所が head 側にしか無い場合は `QA_TARGET_EXPECTED_SOURCE_UNTRUSTED`
+6. 期待値の出所が `sourced` で、`sourceRef` が解決でき hash が一致し、その出所が変更前から在る（§4.1 と同じく、host が head とは別に用意した版にある）。`derived` は `QA_TARGET_EXPECTED_DERIVED`、`reproduced` は `QA_TARGET_EXPECTED_REPRODUCED`。参照を解決できない場合（上限超過や hash の不一致を含む）は `QA_TARGET_EXPECTED_SOURCE_UNRESOLVED` とする。参照を解決し hash が一致した場合に限り、出所の信頼を確かめる。変更前の版にあると確認できなければ `QA_TARGET_EXPECTED_SOURCE_UNTRUSTED` とする。同じ参照に両方の code は付けない
 7. §3 の実行全体に関わる必須欄がそろい、証拠の `expected.value` が確定した AC 一覧の期待結果と一致する（`QA_TARGET_EXPECTED_MISMATCH`）。比較は redaction の前の値で行う
 8. 独立性が `unknown` ではない（`QA_INDEPENDENCE_UNKNOWN`）。初版では、この条件を満たす経路が無い（§9）
 
