@@ -1,0 +1,98 @@
+{
+  "baseline": {
+    "commitSha": "baseline-config",
+    "skillRegistryCommit": "baseline-registry",
+    "provider": "synthetic",
+    "model": "synthetic",
+    "runs": [
+      {
+        "runId": "baseline-defect",
+        "caseId": "defect",
+        "reviewedTarget": "/repo",
+        "mergeBase": "base-sha",
+        "findings": [
+          {
+            "fingerprint": "00112233445566aa",
+            "severity": "major",
+            "file": "src/example.mjs",
+            "title": "Synthetic finding"
+          }
+        ]
+      },
+      {
+        "runId": "baseline-control",
+        "caseId": "control",
+        "reviewedTarget": "/repo",
+        "mergeBase": "base-sha",
+        "findings": []
+      },
+      {
+        "runId": "baseline-timeout",
+        "caseId": "timeout",
+        "reviewedTarget": "/repo",
+        "mergeBase": "base-sha",
+        "findings": []
+      },
+      {
+        "runId": "baseline-pending",
+        "caseId": "pending",
+        "reviewedTarget": "/repo",
+        "mergeBase": "base-sha",
+        "findings": []
+      },
+      {
+        "runId": "baseline-unpaired",
+        "caseId": "unpaired",
+        "reviewedTarget": "/repo",
+        "mergeBase": "base-sha",
+        "findings": []
+      }
+    ]
+  },
+  "candidate": {
+    "commitSha": "candidate-config",
+    "skillRegistryCommit": "candidate-registry",
+    "provider": "synthetic",
+    "model": "synthetic",
+    "runs": [
+      {
+        "runId": "candidate-defect",
+        "caseId": "defect",
+        "reviewedTarget": "/repo",
+        "mergeBase": "base-sha",
+        "findings": []
+      },
+      {
+        "runId": "candidate-control",
+        "caseId": "control",
+        "reviewedTarget": "/repo",
+        "mergeBase": "base-sha",
+        "findings": [
+          {
+            "fingerprint": "00112233445566aa",
+            "severity": "major",
+            "file": "src/example.mjs",
+            "title": "Synthetic finding"
+          }
+        ]
+      },
+      {
+        "runId": "candidate-timeout",
+        "caseId": "timeout",
+        "reviewedTarget": "/repo",
+        "mergeBase": "base-sha",
+        "findings": []
+      },
+      {
+        "runId": "candidate-pending",
+        "caseId": "pending",
+        "reviewedTarget": "/repo",
+        "mergeBase": "base-sha",
+        "findings": []
+      }
+    ]
+  },
+  "dataset": {
+    "heldOutCaseKeys": ["control"]
+  }
+}

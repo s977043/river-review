@@ -50,15 +50,18 @@ fi
 ENTRY="review-task"
 
 # Locate the CLI: the consumer's own installed river-review first (npm), then
-# the plugin's source when its dependencies are installed. A plugin checkout
-# without node_modules cannot run the CLI, so the hook steps aside.
+# the plugin's source when its dependencies are installed, then the bundled CLI
+# that the plugin dist ships (#2984): an installed plugin has neither
+# node_modules nor package.json, so only the bundle runs there.
 CLI=()
 if npx --no-install river-review --help >/dev/null 2>&1; then
   CLI=(npx --no-install river-review)
 elif [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && [ -f "${CLAUDE_PLUGIN_ROOT}/src/cli.mjs" ] && [ -d "${CLAUDE_PLUGIN_ROOT}/node_modules" ]; then
   CLI=(node "${CLAUDE_PLUGIN_ROOT}/src/cli.mjs")
+elif [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && [ -f "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-river.mjs" ] && [ -f "${CLAUDE_PLUGIN_ROOT}/runners/github-action/dist/index.mjs" ]; then
+  CLI=(node "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-river.mjs")
 else
-  echo "[river-review:task-checkpoint] river-review CLI not available (install the npm package or run npm ci in the plugin), skipping"
+  echo "[river-review:task-checkpoint] river-review CLI not available (install the npm package, run npm ci in the plugin, or reinstall a plugin that ships runners/github-action/dist), skipping"
   exit 0
 fi
 

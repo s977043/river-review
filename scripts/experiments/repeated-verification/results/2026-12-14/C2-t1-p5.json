@@ -1,0 +1,75 @@
+{
+  "executionId": "C2-t1-p5",
+  "caseId": "C2",
+  "trial": 1,
+  "pass": 5,
+  "commit": "2e6fbe3f9",
+  "instructionDigest": "126c1428e5953e309a2594840990873ce1eecb175196612504d072b065aed69f",
+  "status": "completed",
+  "findings": [
+    {
+      "ruleId": "review",
+      "file": "src/lib/reviewer-orchestrator.mjs",
+      "line": 919,
+      "severity": "major",
+      "message": "In the orchestrator path the Critic is marked LLM-available whenever `dryRun` is false, so it calls the LLM even in offline (rules-only) mode, with an unsupported provider, or with no API key.",
+      "evidence": "The orchestrator passes `llmAvailable: !dryRun` and `llm: { apiKey, model }`, which are the raw CLI args. review-engine instead derives `skipReason` from `isOfflineMode()`, the provider check and `openAIConfig.apiKey`. With `RIVER_FINDING_CRITIC=1` in offline mode, the stage still invokes runFindingCritic for every finding, with no resolved key, model or endpoint."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/review-engine.mjs",
+      "line": 802,
+      "severity": "major",
+      "message": "The Critic receives `diff.diffText`, which the parsed diff object generateReview receives does not appear to carry, so it may judge findings against an empty diff.",
+      "evidence": "generateReview treats `diff` as a parsed diff: it calls `buildLlmDiffView(diff)` and `llmDiff.diffText`. The orchestrator builds the same text with `renderDiffText(diff)` instead of reading `diff.diffText`, which implies the field is absent. If so, `diffText` is undefined and the stage default `diff = ''` applies."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/review-engine.mjs",
+      "line": 804,
+      "severity": "minor",
+      "message": "The Critic is given the raw `diff.files`, which still include dist and build artifacts, whereas the orchestrator passes the LLM-filtered `buildLlmDiffView(diff).files`, so the two call sites feed it different inputs.",
+      "evidence": "review-engine passes `diffFiles: diff.files`, although `llmDiff.files` is already computed in scope. reviewer-orchestrator passes `diffFiles: buildLlmDiffView(diff).files`."
+    }
+  ],
+  "exitCode": 0,
+  "tokens": 38546,
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 1493,
+    "cache_read_input_tokens": 35692,
+    "output_tokens": 1359,
+    "output_tokens_details": {
+      "thinking_tokens": 655
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 1493,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 1359,
+        "cache_read_input_tokens": 35692,
+        "cache_creation_input_tokens": 1493,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 1493
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "ms": 13600,
+  "numTurns": 1,
+  "costUsd": 0.0462704,
+  "model": ["claude-opus-5-5"]
+}
