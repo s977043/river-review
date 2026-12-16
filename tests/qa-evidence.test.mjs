@@ -332,6 +332,36 @@ describe('independence and the production path (§4.1, §5 condition 8, §9)', (
     else assert.ok(reasonCodes.includes('QA_INDEPENDENCE_UNKNOWN'));
   });
 
+  for (const headList of [false, true]) {
+    test(
+      'rejected production evidence reports population state without a code, head list=' + headList,
+      async () => {
+        const input = basic();
+        if (!headList) delete input.population;
+        const result = await auditQaEvidence({ ...input, evidence: '{}' });
+        assert.equal(result.accepted, false);
+        assert.ok(result.rejectReasons.length > 0);
+        assert.equal(result.populationDetermined, false);
+        assert.equal(result.projection, null);
+        assert.deepEqual(result.criteria, []);
+        for (const codes of [result.globalReasonCodes, result.rejectReasons]) {
+          assert.ok(!codes.includes('QA_AC_POPULATION_UNKNOWN'));
+        }
+        const accepted = await auditQaEvidence(input);
+        assert.equal(accepted.accepted, true);
+        assert.ok(accepted.globalReasonCodes.includes('QA_AC_POPULATION_UNKNOWN'));
+      }
+    );
+  }
+
+  test('rejection retains the independently confirmed population', async () => {
+    const result = await evaluateQaEvidence({ ...basic(), evidence: '{}' });
+    assert.equal(result.accepted, false);
+    assert.equal(result.populationDetermined, true);
+    assert.deepEqual(result.projection, { total: 1, verified: 0, unverified: 1 });
+    assert.ok(!result.globalReasonCodes.includes('QA_AC_POPULATION_UNKNOWN'));
+  });
+
   test('auditQaEvidence ignores injected independence, trusted sources and population trust', async () => {
     const input = basic();
     assert.equal(input.population.trusted, true);
