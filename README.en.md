@@ -83,6 +83,10 @@ In a clone of the River Review repository where you have run `npm ci`, you can u
 
 The source of truth for official website documentation is `pages/`. Maintainer notes in `docs/` are not included on the published website, but both directories are publicly readable on GitHub. [Documentation policy](docs/policy/DOCUMENTATION.md)
 
+### Practical example
+
+[Testing review criteria with exception handling (Qiita, Japanese)](https://qiita.com/mine_take/items/9e228e518be155b01bd9) pairs a swallowed exception with a handled one and records the expected judgment for each. [CodeRabbit Japan featured the article](https://x.com/coderabbitaija/status/2133010482642477081) on Day 15 of its 2026 Advent Calendar.
+
 ## FAQ
 
 **Does this replace ESLint, type checking, or static analysis?** No. River Review complements deterministic checks with judgment across artifacts such as implementation plans and tests.
