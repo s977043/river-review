@@ -237,7 +237,7 @@ River Review は artifact の本文を出力しない。trace やログの中の
 - 一覧は、参照（リポジトリ内のパス）と sha256 で版を固定する。人間が確定したことの根拠（承認の記録の参照）も持つ
 - 一覧・hash・承認記録が、レビュー対象の PR と同じ作業ツリー（head 側）にある場合、PR の作成者が同じ PR で書き換えられる。この場合の一覧は「信頼できない母集団」として扱う
 - 信頼できる母集団は、host が head とは別に用意した版（既存の `trusted_tree` と同じく base 側の checkout。`runners/github-action/action.yml:65-74`）から読んだ一覧に限る。初版でこの経路を配線しない場合、母集団は常に信頼できない
-- 一覧が無い、参照・hash・承認記録のどれかが欠ける、または信頼できない場合は、母集団を確定できないものとする（`QA_AC_POPULATION_UNKNOWN`。全 AC を数えない）。この場合も §4.3 の照合は診断として行い、結果を監査結果に残す
+- 一覧が無い、参照・hash・承認記録のどれかが欠ける、または信頼できない場合は、母集団を確定できないものとする。このとき全 AC を数えず、`populationDetermined` は `false`、`projection` は `null` とする。証拠を受理した場合は `globalReasonCodes` に `QA_AC_POPULATION_UNKNOWN` を残し、§4.3 の照合を診断として行う。証拠を全体で拒否した場合は、拒否理由を残し、この code は付けない（§7）
 
 ### 4.2 id の規則
 
@@ -702,7 +702,7 @@ Issue #2994 の PoC で足した節。異常系の検証を選ぶときの候補
   - 問題のある AC の記録を先に、各 AC が一致した testcase の一覧を後に、gaps へ残す
   - JUnit のファイルを artifact `junit` とし、そのバイト列の sha256 を書く
   - 試行の `startedAt` には `testsuite` の `timestamp` を使う。タイムゾーン付きの RFC 3339 でない suite（node:test の reporter は `timestamp` を書かない）の testcase には、利用者が `--started-at`（API では `startedAt`）で渡した実行の開始時刻を使う。`timestamp` を持つ suite では `timestamp` が優先する。AC の試行は、一致した testcase の時刻のうち最も早いものとする
-  - `--started-at` は現在時刻などで補わない。渡さなければ、時刻を持たない testcase に一致した AC は試行を書かず、その理由と `--started-at` を gaps に残す。値は `timestamp` と同じ規則（タイムゾーン付きの RFC 3339 で、`Date.parse` が読める）で検査し、満たさなければ無視せずに失敗させる（CLI は使用法の誤りとして終了コード 2、API は `JUNIT_STARTED_AT_INVALID`）
+  - `--started-at` は現在時刻などで補わない。渡さなければ、時刻を持たない testcase に一致した AC は試行を書かず、その理由と `--started-at` を gaps に残す。値は `timestamp` と同じ規則（タイムゾーン付きの RFC 3339 で、`Date.parse` が読める）で検査し、満たさなければ無視せずに失敗させる（CLI は使用法の誤りとして終了コード 2、API は `JUNIT_STARTED_AT_INVALID`）。時刻の不足で試行を省いたときは、個別の gap が件数の上限で省かれても分かるよう、先頭の gap に `startedAt` の不足、該当する AC の数、`--started-at` を記す
   - 試行の `assertions` は 0 / 0 とする（JUnit に無いため）
   - 試行の `command` と `exitCode` は JUnit に無いので、利用者が `--command` と `--exit-code`（API では `command` と `exitCode`）で渡したときだけ、すべての試行に同じ値を書く。片方だけ渡されたら、その片方だけを書く。渡されなければ `command` を書かず、`exitCode` は `null` とする。どちらも既定値で補わない。値は §2.1 の上限で検査する。`command` は空白だけでない 8,192 字以内の文字列、`exitCode` は -2147483648〜4294967295 の整数とし、CLI は 10 進の整数だけを受け付ける。CLI は値を 10 進の整数として読むので、`-0` や `007` のような符号付きゼロ・先頭ゼロは数値（`0`、`7`）に正規化して書く。満たさなければ無視せずに失敗させる（CLI は使用法の誤りとして終了コード 2、API は `JUNIT_COMMAND_INVALID` と `JUNIT_EXIT_CODE_INVALID`）。先頭の gaps には、埋まらなかった項目だけを挙げる。試行を書けなかった `PASS` / `FAIL` の AC があるとき、または試行を持つ AC が 1 件も無いときは、渡された `command` / `exitCode` も未記入として挙げ、記録しなかった AC の数（一部の AC には記録したときはその旨）を添える
   - `command` はすべての試行に複製される。そのため 1 件が 8,192 字以内でも、AC の数 × `command` の長さで証拠全体が §2.1 の 1 MiB を超えると、変換は `QA_EVIDENCE_TOO_LARGE` で失敗する（CLI は変換の失敗として終了コード 1、使用法の誤りの 2 ではない）。たとえば AC 200 件に 5,000 字の `command` を渡すと超える。長いコマンドはファイルにして artifact として参照する
