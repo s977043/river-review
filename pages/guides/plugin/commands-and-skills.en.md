@@ -12,17 +12,18 @@ This page lists what the plugin distributes. The distribution manifests are `.cl
 
 ## Commands (Claude Code)
 
-The seven entries registered under `commands` in `.claude-plugin/plugin.json`. Descriptions summarize the frontmatter `description` of each `commands/*.md`.
+The eight entries registered under `commands` in `.claude-plugin/plugin.json`. Descriptions summarize the frontmatter `description` of each `commands/*.md`.
 
-| Command                      | What it does                                                                                          |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `/river-review:setup-team`   | Create `.river/rules.md`, confirm the plugin install, and check the integration mode                  |
-| `/river-review:review-local` | Review uncommitted changes, or the branch diff against the default branch when nothing is uncommitted |
-| `/river-review:review-team`  | Parallel multi-role review merged with consensusLevel and a Tech Lead report                          |
-| `/river-review:challenge`    | Pre-mortem, war-game, and logic-torturing analysis on current changes                                 |
-| `/river-review:skill`        | Load the best-matching skill doc from `skills/` and apply it to the current task                      |
-| `/river-review:check`        | Pre-review check: run lint/tests and summarize failures and risks                                     |
-| `/river-review:pr`           | Draft a review-ready PR description from a template                                                   |
+| Command                      | What it does                                                                                                                                   |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/river-review:setup-team`   | Create `.river/rules.md`, confirm the plugin install, and check the integration mode                                                           |
+| `/river-review:review-local` | Review uncommitted changes, or the branch diff against the default branch when nothing is uncommitted                                          |
+| `/river-review:review-team`  | Parallel multi-role review merged with consensusLevel and a Tech Lead report                                                                   |
+| `/river-review:challenge`    | Pre-mortem, war-game, and logic-torturing analysis on current changes                                                                          |
+| `/river-review:skill`        | Load the best-matching skill doc from `skills/` and apply it to the current task                                                               |
+| `/river-review:check`        | Pre-review check: run lint/tests and summarize failures and risks                                                                              |
+| `/river-review:pr`           | Draft a review-ready PR description from a template                                                                                            |
+| `/river-review:qa`           | Experimental. Build QA evidence from JUnit XML, run the audit and the completion assessment, and summarize them ([steps](./qa-evidence.en.md)) |
 
 ## Agent (Claude Code)
 
@@ -53,24 +54,25 @@ In Claude Code, skills can also be invoked as `/river-review:<skill-name>`.
 
 ## Stops when required files cannot be read
 
-The agent, the skills, and some commands resolve the plugin root (`$CLAUDE_PLUGIN_ROOT`) in Bash and read bundled files from it. When the root cannot be resolved or a file cannot be read, they stop instead of continuing with guesses or substitute criteria. Cases that used to fall back silently now stop and report the reason.
+The agent, the skills, and some commands read bundled files through `${CLAUDE_PLUGIN_ROOT}` written in their body, which is replaced with the plugin root's absolute path at load time. The `$CLAUDE_PLUGIN_ROOT` environment variable is empty in Bash, so resolving it in Bash is only a fallback for when the text was not substituted. When the root cannot be resolved or a file cannot be read, they stop instead of continuing with guesses or substitute criteria. Cases that used to fall back silently now stop and report the reason.
 
 | Target                                      | Stop condition                                                 | What is reported                                                     |
 | ------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------- |
 | `river-review` agent / `river-review` skill | The `river-review` `SKILL.md` cannot be read                   | The review cannot run because the Skill Registry is unresolved       |
 | `/river-review:setup-team`                  | `.river/rules.template.md` cannot be read                      | The template was not found (`.river/rules.md` is not created)        |
 | `/river-review:review-team`                 | The `review-team` `SKILL.md` cannot be read                    | The skill definition was not found, with the paths tried and reason  |
+| `/river-review:qa`                          | The bundled launcher or JUnit converter is not found           | The paths tried, and a request to update the plugin                  |
 | `/river-review:skill`                       | A skill ID delegated from another skill cannot be resolved     | Recorded as unresolved; not filled in by keyword search or guesswork |
 | Reviews that target a PR                    | `gh` is unavailable and `git fetch` cannot get the diff either | Asks you to provide the PR diff                                      |
 
 ### What to check when it stops
 
-1. In the session, run `echo "$CLAUDE_PLUGIN_ROOT"` in Bash and confirm it prints an absolute path. If it is empty, the plugin is not loaded as a plugin.
+1. Check the paths tried in the stop report. If a Read was rejected as outside the working directory, add the plugin root with `--add-dir <plugin root>` or `permissions.additionalDirectories` and run again. As a quick workaround, give the absolute path of `SKILL.md` in the request (for example, `~/.claude/plugins/cache/<marketplace>/river-review/<version>/skills/agent-skills/river-review/SKILL.md`). Running `echo "$CLAUDE_PLUGIN_ROOT"` in Bash prints nothing even when the plugin is loaded correctly, so it cannot be used for this check.
 2. Run `claude plugin list` and confirm `river-review@river-review-marketplace` is installed and enabled. If it is disabled, run `claude plugin enable`; if it is outdated, run `claude plugin update`. Then restart Claude Code ([Update, disable, and uninstall](./update-and-uninstall.en.md)).
-3. If that does not help, uninstall it, reinstall it by following [Install the plugin](./install.en.md), restart, and check step 1 again.
+3. If that does not help, uninstall it, reinstall it by following [Install the plugin](./install.en.md), restart, and run it again.
 4. If a PR-targeted review stopped, make `gh` available or provide the output of `git diff <base>...<head>`.
 
-The repository root is used in place of an empty `$CLAUDE_PLUGIN_ROOT` only when running inside the river-review repository itself.
+The repository root is used in place of an unresolved plugin root only when running inside the river-review repository itself.
 
 ## Record evidence from actual use
 

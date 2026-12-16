@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "description": "Deterministic skill manifest for drift detection by selective adopters. Compare the checksum of your copied skill against this list to notice upstream changes. Regenerate with: npm run skills:manifest",
-  "skillCount": 130,
+  "skillCount": 131,
   "skills": [
     {
       "id": "a11y-accessible-name",
@@ -534,7 +534,7 @@
     {
       "id": "pr-description",
       "path": "skills/midstream/pr-description",
-      "checksum": "sha256:b1a87a66e5122ef0cc4d04b3a383113b4d864bf8506c95f73c903b5e8d4a1b38",
+      "checksum": "sha256:9c2140f7c19f3ec76dcb2926fcd4f7d354105e512a4081c718d9c2a748274245",
       "files": 1
     },
     {
@@ -548,6 +548,12 @@
       "path": "skills/upstream/pre-mortem",
       "checksum": "sha256:f3ee434f6ed91db0dce720d899c4cf17e13b8a5e6a48493b0e7ded556ef92b7c",
       "files": 3
+    },
+    {
+      "id": "qa-evidence-consistency",
+      "path": "skills/downstream/qa-evidence-consistency",
+      "checksum": "sha256:d92007e87cec434693e7b182d4e2106917c3512afa4be675c75598a5401b9db2",
+      "files": 1
     },
     {
       "id": "react-router-action-contract",
@@ -618,7 +624,7 @@
     {
       "id": "river-review",
       "path": "skills/agent-skills/river-review",
-      "checksum": "sha256:1bff2fd3ac6a721c0b542b7c139cc0b2a696be91fd837957634b28953fb660c8",
+      "checksum": "sha256:f547d079f00750fc7711f46dfbca6e678a5fbeaea4417134bc7d3806052197cb",
       "files": 11
     },
     {

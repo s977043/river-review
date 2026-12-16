@@ -628,7 +628,13 @@ export function mergeFindings(findings) {
     clusterMap.get(root).push(i);
   }
 
-  return [...clusterMap.values()].map((indices) => {
+  return [...clusterMap.values()].map((clusterIndices) => {
+    // #2871: a detector member represents its cluster (message, ruleId,
+    // origin), so an LLM representative cannot carry the detector's blocker
+    // into a Critic WITHDRAW. Severity and the other unions are unchanged.
+    const lead = clusterIndices.find((i) => findings[i]?.origin === 'detector');
+    const indices =
+      lead === undefined ? clusterIndices : [lead, ...clusterIndices.filter((i) => i !== lead)];
     const canonical = { ...findings[indices[0]] };
     if (indices.length === 1) {
       // Passthrough: attach agreement with own role, preserving existing
@@ -790,6 +796,7 @@ export async function runReviewerOrchestration({
   config,
   reviewers,
   prBody,
+  qaEvidence,
   signals,
   // #1689: observability knobs. `quiet` comes from the CLI `--quiet` flag;
   // `timeoutMs` / `progress` are explicit overrides above env and config.
@@ -849,6 +856,7 @@ export async function runReviewerOrchestration({
     reviewMode,
     config,
     prBody,
+    qaEvidence,
     // #2334: Critic はマージ後に 1 回だけ走らせる。per-reviewer × chunk で
     // 走らせるとマージ前の finding を判定してしまい、ADR-011 が指定した
     // 挿入点（merge 後 → verifier → runFindingCritic）とずれる。
@@ -1014,6 +1022,18 @@ export async function runReviewerOrchestration({
   const allFindings = deduped.map((f) => ({ ...f, id: `rr-${nextId++}` }));
 
   const allComments = succeeded.flatMap((r) => r.comments ?? []);
+  // ADR-017 D2: every role receives the QA evidence, so the same QA finding can come back from
+  // several roles; they are merged like review findings but stay out of them.
+  const qaEvidenceFindings = mergeFindings(
+    succeeded.flatMap((r) =>
+      (r.qaEvidenceFindings ?? []).map((f) => ({
+        ...f,
+        reviewerRole: r.reviewerRole,
+        chunkLabel: r.chunkLabel ?? null,
+        sourceExecutionIds: [r.executionId],
+      }))
+    )
+  );
 
   // --- #2334 / #1978: Finding Critic（マージ後の 1 箇所だけ）---
   //
@@ -1124,6 +1144,9 @@ export async function runReviewerOrchestration({
   return {
     comments: allComments,
     findings: finalFindings,
+    qaEvidenceFindings,
+    // #2871: strict_block の判定だけが読む。artifact には載せない。
+    preCriticFindings: allFindings,
     classified,
     reviewerResults,
     reviewCoverage,

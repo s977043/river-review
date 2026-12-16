@@ -304,6 +304,63 @@ test('generateReview skips the LLM in offline mode even with an API key (#1097 r
   }
 });
 
+// #2868: a run that never called the LLM emits no fallback warning, whatever
+// the skip reason; a run whose LLM call failed still does.
+for (const [name, env, dryRun] of [
+  ['offline', { RIVER_OFFLINE: '1', OPENAI_API_KEY: 'sk-test-should-not-be-called' }, false],
+  ['dry-run', { RIVER_OFFLINE: undefined, OPENAI_API_KEY: undefined }, true],
+]) {
+  test(`generateReview emits no fallback when the LLM is skipped, ${name} (#2868)`, async (t) => {
+    const envBackup = {
+      RIVER_OFFLINE: process.env.RIVER_OFFLINE,
+      OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    };
+    t.after(() => {
+      for (const [k, v] of Object.entries(envBackup)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    });
+    for (const [k, v] of Object.entries(env)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    const result = await generateReview({
+      diff,
+      plan,
+      phase: 'midstream',
+      dryRun,
+      includeFallback: true,
+    });
+    assert.ok(result.debug.llmSkipped);
+    assert.deepEqual(result.comments, []);
+  });
+}
+
+test('generateReview keeps the fallback when the LLM call fails (#2868)', async (t) => {
+  const originalFetch = global.fetch;
+  t.after(() => {
+    global.fetch = originalFetch;
+  });
+  global.fetch = async () => ({
+    ok: false,
+    status: 401,
+    text: async () => 'denied',
+    headers: { get: () => null },
+  });
+  const result = await generateReview({
+    diff,
+    plan,
+    phase: 'midstream',
+    dryRun: false,
+    includeFallback: true,
+    apiKey: 'test-key',
+  });
+  assert.ok(result.debug.llmError);
+  assert.equal(result.debug.llmSkipped, undefined);
+  assert.ok(result.comments.length > 0);
+});
+
 test('generateReview runs heuristics when LLM is skipped', async () => {
   // スキルが選択されている場合、ヒューリスティックが実行される。
   // ヒューリスティックが何も検出しなかった場合、コメントは0件となる（正常な動作）。
@@ -935,19 +992,16 @@ test.describe('verifier stage keeps checking everything that is not a detector b
   }
   const summarize = (result) => result.findings.map((f) => `${f.ruleId}:${f.severity}`);
 
-  test('TC-04 an LLM blocker above the first skill severity is still rejected', async (t) => {
+  test('TC-04 an LLM blocker is not capped by the first skill severity', async (t) => {
     const result = await review(t, {
       fetchImpl: reply(finding('blocker')),
       reviewPlan: plan('minor'),
     });
-    assert.deepEqual(result.findings, []);
-    assert.equal(result.debug.verifierStats.rejected, 1);
-    assert.deepEqual(result.debug.verifierRejected[0].reasons, [
-      'Severity exceeds skill severity without justification',
-    ]);
+    assert.deepEqual(summarize(result), ['unknown:critical']);
+    assert.equal(result.debug.verifierStats.rejected, 0);
   });
 
-  test('TC-04 an LLM blocker quoting a detector preset is still rejected', async (t) => {
+  test('TC-04 an LLM blocker quoting a detector preset stays an LLM finding', async (t) => {
     const preset = HEURISTIC_KIND_PRESENTATIONS.get('merge-conflict');
     const result = await review(t, {
       fetchImpl: reply(
@@ -956,10 +1010,10 @@ test.describe('verifier stage keeps checking everything that is not a detector b
       ),
       reviewPlan: plan('minor'),
     });
-    assert.deepEqual(result.findings, []);
-    assert.deepEqual(result.debug.verifierRejected[0].reasons, [
-      'Severity exceeds skill severity without justification',
-    ]);
+    assert.deepEqual(
+      result.findings.map((f) => [f.ruleId, f.severity, f.origin]),
+      [['unknown', 'critical', 'llm']]
+    );
   });
 
   test('TC-04 control: an LLM blocker under a critical first skill passes', async (t) => {
@@ -999,7 +1053,7 @@ test.describe('verifier stage keeps checking everything that is not a detector b
 
   test('TC-08 a degraded batch keeps the detector finding', async (t) => {
     const result = await review(t, {
-      fetchImpl: reply(finding('blocker')),
+      fetchImpl: reply(finding('blocker', 'src/ghost.js')),
       added: '<<<<<<< HEAD',
       reviewPlan: plan('minor', [
         { metadata: { id: 'logging-observability', name: 'l', severity: 'minor' } },

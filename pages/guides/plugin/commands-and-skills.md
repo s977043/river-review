@@ -12,17 +12,18 @@
 
 ## コマンド（Claude Code）
 
-`.claude-plugin/plugin.json` の `commands` に登録された 7 件です。説明は各 `commands/*.md` の frontmatter `description` を要約しています。
+`.claude-plugin/plugin.json` の `commands` に登録された 8 件です。説明は各 `commands/*.md` の frontmatter `description` を要約しています。
 
-| コマンド                     | 内容                                                                                           |
-| ---------------------------- | ---------------------------------------------------------------------------------------------- |
-| `/river-review:setup-team`   | `.river/rules.md` の作成、プラグイン導入の確認、統合モードの確認                               |
-| `/river-review:review-local` | 未コミットの変更をレビューし修正案を出す。未コミットの変更がなければ既定ブランチとの差分が対象 |
-| `/river-review:review-team`  | 複数ロールの並列レビューを consensusLevel と Tech Lead レポートで統合する                      |
-| `/river-review:challenge`    | 現在の変更に pre-mortem / war-game / logic-torturing の敵対的分析をかける                      |
-| `/river-review:skill`        | `skills/` から最も合うスキル文書を読み込み、現在のタスクに適用する                             |
-| `/river-review:check`        | レビュー前に lint / test を実行し、失敗とリスクを要約する                                      |
-| `/river-review:pr`           | テンプレートに沿ってレビュー可能な PR 本文を下書きする                                         |
+| コマンド                     | 内容                                                                                                       |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `/river-review:setup-team`   | `.river/rules.md` の作成、プラグイン導入の確認、統合モードの確認                                           |
+| `/river-review:review-local` | 未コミットの変更をレビューし修正案を出す。未コミットの変更がなければ既定ブランチとの差分が対象             |
+| `/river-review:review-team`  | 複数ロールの並列レビューを consensusLevel と Tech Lead レポートで統合する                                  |
+| `/river-review:challenge`    | 現在の変更に pre-mortem / war-game / logic-torturing の敵対的分析をかける                                  |
+| `/river-review:skill`        | `skills/` から最も合うスキル文書を読み込み、現在のタスクに適用する                                         |
+| `/river-review:check`        | レビュー前に lint / test を実行し、失敗とリスクを要約する                                                  |
+| `/river-review:pr`           | テンプレートに沿ってレビュー可能な PR 本文を下書きする                                                     |
+| `/river-review:qa`           | Experimental。JUnit XML から QA の証拠を作り、監査と完了判定を実行して要約する（[手順](./qa-evidence.md)） |
 
 ## エージェント（Claude Code）
 
@@ -53,24 +54,25 @@ Claude Code ではスキルも `/river-review:<skill-name>` で呼び出せま�
 
 ## 必要なファイルを読めないときは停止する
 
-エージェント・スキル・一部のコマンドは、プラグインのルート（`$CLAUDE_PLUGIN_ROOT`）を Bash で解決して同梱ファイルを読みます。解決できない、またはファイルを読めない場合は、推測や代替基準で処理を続けずに停止します。以前は黙って代替していた場面でも、現在は停止して理由を報告します。
+本文の `${CLAUDE_PLUGIN_ROOT}` は、読み込み時にプラグインのルートの絶対パスへ置換されます。エージェント・スキル・一部のコマンドはこれを使って同梱ファイルを読みます。Bash の環境変数 `$CLAUDE_PLUGIN_ROOT` は空になるため、Bash での解決は置換されなかったときの予備です。解決できない、またはファイルを読めない場合は、推測や代替基準で処理を続けずに停止します。以前は黙って代替していた場面でも、現在は停止して理由を報告します。
 
-| 対象                                                | 停止の条件                                     | 報告される内容                                                 |
-| --------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------- |
-| `river-review` エージェント / `river-review` スキル | `river-review` の `SKILL.md` を読めない        | 「Skill Registry が未解決のためレビューを実行できない」        |
-| `/river-review:setup-team`                          | `.river/rules.template.md` を読めない          | 「テンプレートが見つからない」（`.river/rules.md` は作らない） |
-| `/river-review:review-team`                         | `review-team` の `SKILL.md` を読めない         | 「スキル定義が見つからない」と、試したパスと理由               |
-| `/river-review:skill`                               | 他スキルから委譲されたスキル ID を解決できない | 未解決として記録し、キーワード検索や推測で補わない             |
-| PR を対象にしたレビュー                             | `gh` が使えず、`git fetch` でも差分を取れない  | PR の diff を渡すよう依頼する                                  |
+| 対象                                                | 停止の条件                                            | 報告される内容                                                 |
+| --------------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------- |
+| `river-review` エージェント / `river-review` スキル | `river-review` の `SKILL.md` を読めない               | 「Skill Registry が未解決のためレビューを実行できない」        |
+| `/river-review:setup-team`                          | `.river/rules.template.md` を読めない                 | 「テンプレートが見つからない」（`.river/rules.md` は作らない） |
+| `/river-review:review-team`                         | `review-team` の `SKILL.md` を読めない                | 「スキル定義が見つからない」と、試したパスと理由               |
+| `/river-review:qa`                                  | 同梱のランチャーか JUnit 変換スクリプトが見つからない | 試したパスと、プラグインの更新の依頼                           |
+| `/river-review:skill`                               | 他スキルから委譲されたスキル ID を解決できない        | 未解決として記録し、キーワード検索や推測で補わない             |
+| PR を対象にしたレビュー                             | `gh` が使えず、`git fetch` でも差分を取れない         | PR の diff を渡すよう依頼する                                  |
 
 ### 停止したときの確認手順
 
-1. セッション内で Bash から `echo "$CLAUDE_PLUGIN_ROOT"` を実行し、絶対パスが出るか確認する。空であれば、プラグインとして読み込まれていない。
+1. 停止の報告に書かれた「試したパス」を確認する。Read が作業ディレクトリ外として拒否されていれば、プラグインのルートを `--add-dir <plugin root>` または `permissions.additionalDirectories` に追加して再実行する。急ぐ場合は、依頼文で `SKILL.md` の絶対パス（例: `~/.claude/plugins/cache/<marketplace>/river-review/<version>/skills/agent-skills/river-review/SKILL.md`）を指定する。なお、Bash の `echo "$CLAUDE_PLUGIN_ROOT"` はプラグインが正しく読み込まれていても空になるため、確認には使えない。
 2. `claude plugin list` で `river-review@river-review-marketplace` が導入済みで有効になっているか確認する。無効なら `claude plugin enable`、古いなら `claude plugin update` を実行し、Claude Code を再起動する（[更新・無効化・アンインストール](./update-and-uninstall.md)）。
-3. それでも解決しない場合は、アンインストールしてから[導入手順](./install.md)に沿って入れ直し、再起動後に 1. をもう一度確認する。
+3. それでも解決しない場合は、アンインストールしてから[導入手順](./install.md)に沿って入れ直し、再起動後にもう一度実行する。
 4. PR を対象にしたレビューで止まった場合は、`gh` を使えるようにするか、`git diff <base>...<head>` の出力を渡す。
 
-`$CLAUDE_PLUGIN_ROOT` が空でもルートを代わりに使うのは、river-review リポジトリ自身の中で動かす場合だけです。
+プラグインのルートを解決できないときにリポジトリのルートを代わりに使うのは、river-review リポジトリ自身の中で動かす場合だけです。
 
 ## 実利用の証拠を残す
 

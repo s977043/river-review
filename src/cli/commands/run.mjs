@@ -5,8 +5,37 @@
 // and exit codes are unchanged; only the enclosing function and the relative
 // import depth (static and dynamic imports) differ from the original inline
 // block. The shared render helpers live in src/cli/render.mjs.
+import { createHash, randomBytes } from 'node:crypto';
+import {
+  closeSync,
+  constants as fsConstants,
+  fstatSync,
+  fsyncSync,
+  linkSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  readSync,
+  renameSync,
+  unlinkSync,
+  writeSync,
+} from 'node:fs';
+import path from 'node:path';
 import process from 'node:process';
-import { planLocalReview, runLocalReview } from '../../lib/local-runner.mjs';
+import { ensureGitRepo, getHeadSha, listTrackedChanges } from '../../lib/git.mjs';
+import { ConfigLoader } from '../../config/loader.mjs';
+import { planLocalReview, qaEvidenceForReview, runLocalReview } from '../../lib/local-runner.mjs';
+import { createRedactionPrimitives } from '../../lib/repo-context.mjs';
+import {
+  QA_EVIDENCE_LIMITS,
+  auditQaEvidence,
+  qaEvidenceSkillInput,
+} from '../../lib/qa-evidence.mjs';
+import { formatQaAuditSummary } from '../../lib/qa-audit-summary.mjs';
+import { serializeQaArtifact } from '../../lib/qa-completion.mjs';
+import { QA_ONLY_FLOW_ID } from '../../lib/qa-flows.mjs';
+import { resolveCreateOnlyOutput } from './qa-output-path.mjs';
+import { prepareQaCompletionEntry, reportQaCompletion } from './run-qa-completion.mjs';
 import { SkillLoaderError, resolveSkillSet } from '../../../runners/core/skill-loader.mjs';
 import CostEstimator from '../../core/cost-estimator.mjs';
 import { resolveDepthToReviewMode } from '../../lib/review-plan-generator.mjs';
@@ -236,6 +265,311 @@ async function persistRunArtifacts(result, parsed, targetPath) {
 }
 
 /**
+ * Read the QA evidence file for `auditQaEvidence`.
+ *
+ * Reads at most one byte past the evidence limit, so an oversized file still reaches the
+ * validator and is rejected there as `QA_EVIDENCE_TOO_LARGE` without being loaded whole. A
+ * non-regular file is refused before any read, so a FIFO cannot block the run.
+ *
+ * @param {string} file
+ * @returns {Buffer}
+ */
+function readQaEvidenceFile(file) {
+  const fd = openSync(file, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK);
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error('not a regular file');
+    const buffer = Buffer.alloc(QA_EVIDENCE_LIMITS.evidenceBytes + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const bytesRead = readSync(fd, buffer, length, buffer.length - length, null);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+    }
+    return buffer.subarray(0, length);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * The redactor for QA evidence strings, built from `security.redact` the same way as the repo
+ * context the prompt receives (`createRedactionPrimitives`), with the count the audit records.
+ * `enabled: false` is not followed: the config is read from the reviewed working tree, so the
+ * change under review could otherwise send its evidence unredacted (contract §7 stage 2). The
+ * other settings, such as `allowlist`, still apply.
+ *
+ * @param {object | undefined} security - the loaded config's `security` section.
+ * @returns {(text: string) => { text: string, count: number }}
+ */
+export function qaEvidenceRedactor(security) {
+  const { maybeRedact, totalHits } = createRedactionPrimitives({
+    ...security,
+    redact: { ...security?.redact, enabled: true },
+  });
+  const hitCount = () => [...totalHits.values()].reduce((sum, count) => sum + count, 0);
+  return (text) => {
+    const before = hitCount();
+    const redacted = maybeRedact(text);
+    return { text: redacted, count: hitCount() - before };
+  };
+}
+
+/**
+ * Audit the QA evidence against what this run observed and write the result.
+ *
+ * Runs before `planLocalReview`, so a failed write stops the run before the review. The caller
+ * turns an accepted result into the skill input that makes the `qaEvidence` context available
+ * (ADR-017 rollout step 5); a rejected result leaves it unavailable. The repository root and
+ * HEAD come from the same `ensureGitRepo` / `getHeadSha` calls `planLocalReview` makes. `dirty` and
+ * `changedFiles` come from tracked files only (`listTrackedChanges`), per §5 condition 5; the
+ * review's own `dirty` (`isWorkingTreeDirty`) is left as it is. The AC population and
+ * independence stay at the production defaults inside `auditQaEvidence`: no population is
+ * passed, so it is undetermined.
+ *
+ * The content is written whole to a temporary `wx` file and hard-linked to the output path, so
+ * the path appears only complete and an existing path is never overwritten. The descriptor is
+ * kept open, so `replaceQaAuditFile` can check that the path still names this file.
+ *
+ * @returns {Promise<{ audit: object, file: { fd: number, redact: Function } } | null>} null when
+ *   the result could not be written
+ */
+async function writeQaEvidenceAudit(parsed, evidence, targetPath, outputPath) {
+  const repoRoot = await ensureGitRepo(targetPath);
+  const trackedChanges = await listTrackedChanges(repoRoot);
+  const { config } = await new ConfigLoader().load(repoRoot);
+  const redact = qaEvidenceRedactor(config.security);
+  const result = await auditQaEvidence({
+    evidence,
+    redact,
+    population: null,
+    observed: {
+      head: await getHeadSha(repoRoot),
+      dirty: trackedChanges === null ? null : trackedChanges.length > 0,
+      changedFiles: trackedChanges ?? [],
+    },
+    roots: {
+      repository: repoRoot,
+      ...(parsed.qaArtifactsDir !== null
+        ? { artifacts: path.resolve(process.cwd(), parsed.qaArtifactsDir) }
+        : {}),
+    },
+  });
+  const stored = serializeQaArtifact(result);
+  let fd;
+  try {
+    const temp = writeTempFile(outputPath, stored.content);
+    try {
+      // link, unlike rename, fails on an existing path, so the output is still never overwritten.
+      linkSync(temp.path, outputPath);
+    } catch (error) {
+      closeSync(temp.fd);
+      throw error;
+    } finally {
+      unlinkQuietly(temp.path);
+    }
+    fd = temp.fd;
+  } catch (error) {
+    console.error(`Error: cannot write --qa-audit-output: ${error.message}`);
+    return null;
+  }
+  console.error(
+    `QA evidence audit (${result.accepted ? 'accepted' : 'rejected'}) written: ${parsed.qaAuditOutput}`
+  );
+  printQaAuditSummary(result);
+  return {
+    audit: result,
+    file: { fd, path: outputPath, redact, sha256: stored.sha256 },
+  };
+}
+
+/**
+ * Print the audit summary to stderr. The summary is informational only, so a failure to build it
+ * prints one warning instead of the summary and never reaches the exit code or the audit file.
+ */
+export function printQaAuditSummary(audit, format = formatQaAuditSummary) {
+  let lines;
+  try {
+    lines = format(audit);
+  } catch (error) {
+    console.error(`Warning: cannot summarize the QA evidence audit: ${error?.message ?? error}`);
+    return;
+  }
+  for (const line of lines) console.error(line);
+}
+
+function unlinkQuietly(file) {
+  try {
+    unlinkSync(file);
+  } catch {
+    // Already gone, or not removable: the output path is decided either way.
+  }
+}
+
+function writeAll(fd, text) {
+  const buffer = Buffer.from(text, 'utf8');
+  let offset = 0;
+  while (offset < buffer.length) {
+    const written = writeSync(fd, buffer, offset, buffer.length - offset, offset);
+    if (!(written > 0)) throw new Error(`short write (${offset} of ${buffer.length} bytes)`);
+    offset += written;
+  }
+}
+
+/**
+ * Write `text` whole to a new file (`wx`) next to `outputPath` and flush it, so the audit file
+ * is only ever published complete. On failure the temporary file is removed.
+ *
+ * @returns {{ fd: number, path: string }}
+ */
+function writeTempFile(outputPath, text) {
+  const file = path.join(
+    path.dirname(outputPath),
+    `.${path.basename(outputPath)}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
+  );
+  const fd = openSync(file, 'wx');
+  try {
+    writeAll(fd, text);
+    fsyncSync(fd);
+  } catch (error) {
+    closeSync(fd);
+    unlinkQuietly(file);
+    throw error;
+  }
+  return { fd, path: file };
+}
+
+function redactStrings(value, redact) {
+  if (typeof value === 'string') return redact(value).text;
+  if (Array.isArray(value)) return value.map((item) => redactStrings(item, redact));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, redactStrings(item, redact)])
+    );
+  }
+  return value;
+}
+
+/**
+ * The `skillFindings` entries of the audit result: the review's findings on the QA evidence
+ * (ADR-017 D2), with every string redacted. `target` is the AC id of a `QA-EVIDENCE:<AC id>`
+ * anchor, or null for `QA-EVIDENCE` (the evidence as a whole).
+ */
+export function qaSkillFindingsForAudit(findings, redact) {
+  return (findings ?? []).map((finding) =>
+    redactStrings(
+      {
+        target: String(finding.file ?? '').replace(/^QA-EVIDENCE:?/, '') || null,
+        severity: finding.severity ?? null,
+        confidence: finding.confidence ?? null,
+        title: finding.title ?? null,
+        message: finding.message ?? null,
+        evidence: finding.evidence ?? null,
+        suggestion: finding.suggestion ?? null,
+      },
+      redact
+    )
+  );
+}
+
+/**
+ * True when every review unit finished its LLM call (Review Coverage, #2212). Every unit receives
+ * the QA evidence, so a skipped, failed or timed-out unit (one `--reviewers` role is enough)
+ * leaves the read incomplete, and `skillFindings: []` would not mean that the read found nothing.
+ */
+function qaSkillReadCompleted(result) {
+  const coverage = result.reviewCoverage;
+  return (
+    result.status === 'ok' &&
+    coverage?.expectedUnits > 0 &&
+    coverage.completedUnits === coverage.expectedUnits
+  );
+}
+
+/**
+ * Replace the audit file with `content` (the `serializeQaArtifact` form of the new audit).
+ *
+ * The content is written whole to a temporary file and renamed over the audit file, so the
+ * audit written before stays until the replacement is complete. The rename happens only while the
+ * path still names the file `writeQaEvidenceAudit` created (same device and inode as the
+ * descriptor it kept), so a path swapped in the meantime is refused, not replaced.
+ *
+ * @returns {boolean} false when the file could not be replaced
+ */
+export function replaceQaAuditFile(file, { content, sha256 }) {
+  try {
+    const temp = writeTempFile(file.path, content);
+    try {
+      const current = lstatSync(file.path, { bigint: true, throwIfNoEntry: false });
+      const own = fstatSync(file.fd, { bigint: true });
+      if (!current || current.dev !== own.dev || current.ino !== own.ino) {
+        throw new Error('the file was replaced after the audit was written');
+      }
+      renameSync(temp.path, file.path);
+    } catch (error) {
+      closeSync(temp.fd);
+      unlinkQuietly(temp.path);
+      throw error;
+    }
+    closeSync(file.fd);
+    file.fd = temp.fd;
+    file.sha256 = sha256;
+  } catch (error) {
+    console.error(`Error: cannot write --qa-audit-output: ${error.message}`);
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Replace the audit file with one that adds `skillFindings`. Called only when the review passed
+ * the evidence to a skill and every LLM call completed, so an absent `skillFindings` means no
+ * skill finished reading the evidence.
+ *
+ * @returns {object | null} the audit as the file now holds it, null when it could not be replaced
+ */
+function writeQaSkillFindings(parsed, file, audit, findings) {
+  const content = { ...audit, skillFindings: qaSkillFindingsForAudit(findings, file.redact) };
+  if (!replaceQaAuditFile(file, serializeQaArtifact(content))) return null;
+  console.error(
+    `QA evidence skill findings (${content.skillFindings.length}) written: ${parsed.qaAuditOutput}`
+  );
+  return content;
+}
+
+/**
+ * True when the path still names the file `writeQaEvidenceAudit` created and its bytes hash to
+ * `sha256`, so a file edited in place (same inode) is not taken as the stored audit.
+ */
+function qaAuditFileHolds(file, sha256) {
+  let fd;
+  try {
+    fd = openSync(file.path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+  } catch {
+    return false;
+  }
+  try {
+    const current = fstatSync(fd, { bigint: true });
+    const own = fstatSync(file.fd, { bigint: true });
+    if (current.dev !== own.dev || current.ino !== own.ino) return false;
+    return createHash('sha256').update(readFileSync(fd)).digest('hex') === sha256;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * The writer `prepareQaCompletionCapability` stores the final audit with. The file already holds
+ * the final audit unless a later field was added without being written, so a file whose bytes
+ * still hash to it is confirmed without a write; anything else goes through `replaceQaAuditFile`,
+ * which refuses a path that no longer names the audit file.
+ */
+export function qaFinalAuditWriter(file) {
+  return (stored) =>
+    (stored.sha256 === file.sha256 && qaAuditFileHolds(file, stored.sha256)) ||
+    replaceQaAuditFile(file, stored);
+}
+
+/**
  * Handle the default `run` command (local review against the git repo).
  *
  * @param {Record<string, unknown>} parsed - parseArgs() result.
@@ -243,6 +577,28 @@ async function persistRunArtifacts(result, parsed, targetPath) {
  * @returns {Promise<number>} process exit code.
  */
 export async function runRunCommand(parsed, targetPath) {
+  // The QA audit file's descriptor stays open from the audit to the QA completion, so every
+  // replacement can check that the path still names it. `completion` is set only by a run with
+  // a QA entry; the QA Flow runs once the audit is written, after the exit code is decided.
+  const qa = { file: null, audit: null, completion: null };
+  try {
+    const code = await runRunCommandWithQa(parsed, targetPath, qa);
+    if (qa.completion !== null && qa.file !== null) {
+      await reportQaCompletion({
+        parsed,
+        targetPath,
+        ...qa.completion,
+        finalAudit: qa.audit,
+        write: qaFinalAuditWriter(qa.file),
+      });
+    }
+    return code;
+  } finally {
+    if (qa.file !== null) closeSync(qa.file.fd);
+  }
+}
+
+async function runRunCommandWithQa(parsed, targetPath, qa) {
   if (parsed.planFeedbackFile !== null) {
     try {
       const { loadPlanFeedbackProjection } = await import('../../lib/plan-feedback-projection.mjs');
@@ -254,6 +610,28 @@ export async function runRunCommand(parsed, targetPath) {
     } catch (error) {
       console.error('Error: invalid source-matched plan feedback: ' + error.message);
       return 2;
+    }
+  }
+  let qaEvidence = null;
+  let qaAuditOutputPath = null;
+  if (parsed.qaEvidenceFile !== null) {
+    // Input and output problems stop the run here, before HEAD is observed or anything reviewed.
+    try {
+      qaEvidence = readQaEvidenceFile(parsed.qaEvidenceFile);
+    } catch (error) {
+      console.error(`Error: cannot read --qa-evidence: ${error.message}`);
+      return 1;
+    }
+    try {
+      qaAuditOutputPath = resolveCreateOnlyOutput(parsed.qaAuditOutput, parsed);
+    } catch (error) {
+      console.error(`Error: --qa-audit-output is refused: ${error.message}`);
+      return 1;
+    }
+    if (parsed.entry !== null) {
+      const entry = prepareQaCompletionEntry(parsed, qaAuditOutputPath);
+      if (entry === null) return 1;
+      qa.completion = { ...entry, changedFiles: null };
     }
   }
   // Resolve --skill-set to its skill ids up front so an unknown name fails
@@ -273,6 +651,23 @@ export async function runRunCommand(parsed, targetPath) {
 
   const manualReviewMode = resolveDepthToReviewMode(parsed.depth);
 
+  // Before planLocalReview (and so before its early returns), so the audit is written even when
+  // there is nothing to review.
+  let qaSkillInput = null;
+  if (qaEvidence !== null) {
+    const written = await writeQaEvidenceAudit(parsed, qaEvidence, targetPath, qaAuditOutputPath);
+    if (written === null) return 1;
+    qa.file = written.file;
+    qa.audit = written.audit;
+    qaSkillInput = qaEvidenceSkillInput(qa.audit);
+  }
+  // QA Only has no code review (ADR-017 D6): no skill is selected and nothing is reviewed. The
+  // parse layer refused the flags that only a review reads.
+  if (qa.completion?.document.id === QA_ONLY_FLOW_ID) {
+    console.error(`Review skipped: ${parsed.entry} runs no code review (QA Only).`);
+    return 0;
+  }
+
   const context = await planLocalReview({
     cwd: targetPath,
     phase: parsed.phase,
@@ -284,7 +679,9 @@ export async function runRunCommand(parsed, targetPath) {
     baseRef: parsed.base,
     skillIds,
     manualReviewMode,
+    qaEvidence: qaSkillInput,
   });
+  if (qa.completion !== null) qa.completion.changedFiles = context.changedFiles ?? [];
 
   const estimator = new CostEstimator(
     process.env.OPENAI_MODEL || process.env.RIVER_OPENAI_MODEL || undefined
@@ -387,6 +784,21 @@ Dependencies: ${
     // be silenced in CI. Previously parsed but never consumed.
     quiet: parsed.quiet,
   });
+
+  // ADR-017 D2: the review's findings on the QA evidence go to the audit result, never to the
+  // issues. Written only when a skill received the evidence and every LLM call of the review
+  // completed, before any output.
+  if (qa.file !== null && qaEvidenceForReview(context) !== undefined) {
+    if (!qaSkillReadCompleted(result)) {
+      console.error(
+        'QA evidence skill findings not written: the LLM review did not complete for every reviewer'
+      );
+    } else {
+      const replaced = writeQaSkillFindings(parsed, qa.file, qa.audit, result.qaEvidenceFindings);
+      if (replaced === null) return 1;
+      qa.audit = replaced;
+    }
+  }
 
   if (parsed.explain) {
     printExplain(result);

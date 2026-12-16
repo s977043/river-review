@@ -1,0 +1,3 @@
+fixture log (simulated, not a real run)
+ok 1 - one order is created
+ok 2 - both responses carry the same order id
