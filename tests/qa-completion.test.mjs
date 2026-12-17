@@ -595,6 +595,45 @@ describe('only reported failures count as confirmed', () => {
     assert.equal(build('task', audit).assessment.state, 'UNVERIFIED');
   });
 
+  test('background execution without a final result stays unconfirmed', () => {
+    const completed = judge({ evidence: BASE.evidence });
+    assert.equal(classifyQaAudit(completed).outcome, 'all-verified');
+    assert.equal(completed.criteria[0].verified, true);
+
+    const pending = structuredClone(BASE.evidence);
+    Object.assign(pending.verification[0], {
+      status: 'NOT_RUN',
+      attempts: [],
+      notRunReason: 'execution-failed',
+    });
+
+    const prematurePass = structuredClone(BASE.evidence);
+    const attempt = prematurePass.verification[0].attempts[0];
+    attempt.exitCode = null;
+    attempt.exitCodeSource = 'background command has not returned a final exit code';
+
+    for (const [evidence, reason] of [
+      [pending, 'QA_VERIFICATION_NOT_PASS'],
+      [prematurePass, 'QA_EXECUTION_EXIT_CODE_UNKNOWN'],
+    ]) {
+      const audit = judge({ evidence });
+      assert.equal(audit.accepted, true);
+      assert.equal(audit.criteria[0].verified, false);
+      assert.deepEqual(audit.criteria[0].reasonCodes, [reason]);
+      assert.deepEqual(classifyQaAudit(audit), {
+        outcome: 'unconfirmed-only',
+        confirmedFailures: [],
+        unconfirmed: ['AC-1'],
+      });
+      for (const scope of ['task', 'final']) {
+        const { assessment } = build(scope, audit);
+        assert.equal(assessment.state, 'UNVERIFIED');
+        assert.equal(assessment.verification.acceptanceCriteria.verified, 0);
+        assertConforms(assessment);
+      }
+    }
+  });
+
   test('a SKIP is unconfirmed, not a confirmed FAIL', () => {
     const evidence = structuredClone(BASE.evidence);
     Object.assign(evidence.verification[0], {
