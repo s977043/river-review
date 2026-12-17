@@ -7,6 +7,8 @@ title: River Review
 
 River Review is an OSS framework that codifies review standards as **versioned, repo-owned Skills** and applies the same team judgment from local Claude Code / Codex reviews through post-PR GitHub Actions checks.
 
+**[See a sample review](https://github.com/s977043/river-review/tree/main/examples/plan-conformance-demo)** (Japanese, no setup or API key required). The plan calls for HTTP 400 on invalid input, but the implementation returns 500. Compare the plan, diff and expected findings.
+
 ## River Review in 30 seconds
 
 ```mermaid
@@ -44,9 +46,10 @@ Normal plugin usage needs **no additional River Review LLM API key**. Claude Cod
 
 ```text
 codex plugin marketplace add s977043/river-review
+codex plugin marketplace list
 ```
 
-What Codex can use is the bundled skills. The canonical install steps are in [Install the plugin](./guides/plugin/install.en.md).
+Replace `NAME` in `codex plugin add river-review@NAME` with the marketplace name shown above and run the command. In Codex, try asking “Use the river-review-code skill to review my current changes.” [Installation details](./guides/plugin/install.en.md)
 
 ## What changes in practice
 
@@ -73,6 +76,7 @@ Start with existing Skills and measurement. Codify new team-specific judgment on
 ## Understand the concept
 
 - [Concept: turning review into an organizational judgment asset](./explanation/concept.en.md)
+- [Architecture guide and reference](./explanation/architecture-guide.en.md)
 - [Welcome to River Review](./explanation/intro.en.md)
 - [What is River Review](./explanation/what-is-river-review.en.md)
 - [Human Judgment Focus](./explanation/human-judgment-focus.en.md)

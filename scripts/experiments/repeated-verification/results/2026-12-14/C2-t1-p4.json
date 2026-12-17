@@ -1,0 +1,75 @@
+{
+  "executionId": "C2-t1-p4",
+  "caseId": "C2",
+  "trial": 1,
+  "pass": 4,
+  "commit": "2e6fbe3f9",
+  "instructionDigest": "126c1428e5953e309a2594840990873ce1eecb175196612504d072b065aed69f",
+  "status": "completed",
+  "findings": [
+    {
+      "ruleId": "review",
+      "file": "src/lib/review-engine.mjs",
+      "line": 802,
+      "severity": "major",
+      "message": "The single-reviewer Critic receives `diff.diffText` and the unfiltered `diff.files`, but other code treats `diff` as a parsed diff object, so the Critic probably gets an empty diff and includes build artifacts.",
+      "evidence": "generateReview's `diff` goes through `buildLlmDiffView(diff)` to produce `llmDiff.diffText`, and the orchestrator has to call `renderDiffText(diff)` and `buildLlmDiffView(diff).files` to get text and filtered files. If `diff.diffText` is undefined, `runFindingCriticStage` falls back to its default `diff = ''`, and the two call sites feed the Critic different inputs."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/reviewer-orchestrator.mjs",
+      "line": 917,
+      "severity": "major",
+      "message": "The orchestrator sets `llmAvailable: !dryRun`, so it ignores offline mode, unsupported providers and a missing API key, and calls the LLM in cases where review-engine would skip it.",
+      "evidence": "review-engine's `skipReason` also checks `isOfflineMode()`, `openAIConfig.provider !== 'openai'` and `openAIConfig.apiKey`. In the orchestrator only `dryRun` is checked, so in offline (rules-only) mode `runFindingCritic` is still called once per finding and may send diff content to the network."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/reviewer-orchestrator.mjs",
+      "line": 916,
+      "severity": "minor",
+      "message": "The orchestrator passes the raw `{ apiKey, model }` parameters as the Critic's `llm` options instead of options resolved by `resolveOpenAIConfig`, so a key or model from env/config and the configured `endpoint` are dropped.",
+      "evidence": "review-engine passes `openAIConfig.apiKey/model/endpoint` from `resolveOpenAIConfig({ model, apiKey }, effectiveConfig)`. The orchestrator passes the possibly undefined CLI arguments as-is and passes no `endpoint`, so in active mode the two paths call the Critic with different connection settings."
+    }
+  ],
+  "exitCode": 0,
+  "tokens": 38870,
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 1493,
+    "cache_read_input_tokens": 35692,
+    "output_tokens": 1683,
+    "output_tokens_details": {
+      "thinking_tokens": 918
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 1493,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 1683,
+        "cache_read_input_tokens": 35692,
+        "cache_creation_input_tokens": 1493,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 1493
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "ms": 16003,
+  "numTurns": 1,
+  "costUsd": 0.0527504,
+  "model": ["claude-opus-5-5"]
+}

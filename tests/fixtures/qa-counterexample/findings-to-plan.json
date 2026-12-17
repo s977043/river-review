@@ -1,0 +1,14 @@
+{
+  "acceptanceCriteria": [
+    { "id": "AC-reason-codes" },
+    { "id": "AC-fail-closed" },
+    { "id": "AC-negative-scenarios" },
+    { "id": "AC-no-overclaim" },
+    { "id": "AC-artifact-read-rules" }
+  ],
+  "findings": [
+    { "id": "CE-02", "criterionRefs": ["INV-08"] },
+    { "id": "CE-08", "criterionRefs": ["INV-15"] },
+    { "id": "CE-09", "criterionRefs": ["INV-16"] }
+  ]
+}

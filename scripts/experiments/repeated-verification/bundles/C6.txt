@@ -1,0 +1,392 @@
+## Diff (git show -W, src/ and scripts/)
+
+commit 340bfbbd
+
+fix(scripts): address range review minors for the after-change dogfood (#2561)
+
+- measure-after-change-checkpoint: reject a missing or option-like --base value
+  with a usage error (exit 2), and resolve the base with
+  `git rev-parse --verify --end-of-options <base>^{commit}` before rev-list,
+  so `--base --all` no longer measures HEAD with exit 0
+- llm-call-guard: import node:module as a namespace and, when registerHooks is
+  missing (Node < 22.15), say so on stderr and skip the guard-loaded record so
+  the measurement fails as "guard not loaded"
+- after-change-dogfood test: pin EVENTS / CONFIGS literally, and cover the
+  --base rejections and the missing-registerHooks path
+- check-skill-version-bump test: move the temp-repo cleanup hook inside the
+  describe so it does not wait for the whole suite under isolation=none
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/scripts/lib/llm-call-guard.mjs b/scripts/lib/llm-call-guard.mjs
+index fae5f9ef..2e9f03be 100644
+--- a/scripts/lib/llm-call-guard.mjs
++++ b/scripts/lib/llm-call-guard.mjs
+@@ -1,35 +1,39 @@
+ // Runtime "0 LLM calls" guard for the after-change dogfood measurement
+ // (#2275 PR-3D, Epic #2054 Phase 3).
+ //
+ // Loaded with `NODE_OPTIONS=--import=<this file>` into the Node processes the
+ // measured hook starts with its environment intact. The static import-closure tests
+ // (`tests/fast-verification.test.mjs`, `tests/after-change-adapter.test.mjs`)
+ // already pin what the checkpoint's source CAN reach; this file records what a
+ // real run DID reach, so the dogfood number "LLM invocation = 0" is measured
+ // rather than inferred from the source.
+ //
+ // It appends one JSON line per event to `$RIVER_LLM_GUARD_LOG`:
+ //   guard-loaded     this process ran with the guard (no line = no guarantee)
+ //   provider-module  a model SDK or a repo-internal model module was resolved
+ //   network          an outbound connection or fetch was attempted (then refused)
+ //
+ // A provider module is recorded and allowed to load: refusing it would change
+ // the behaviour being measured. A network attempt is recorded and refused, so a
+ // provider reached by some path the module list does not name still cannot
+ // complete a call.
+ //
+ // SCOPE. What is covered is stdlib egress on the MAIN THREAD of a process that
+ // loaded this file: `fetch`, `http(s).request|get`, `net.connect|
+ // createConnection`, `net.Socket.prototype.connect` and `tls.connect`. NOT
+ // covered: worker threads (they get the native `fetch` and unpatched modules),
+ // and child processes whose env drops `NODE_OPTIONS` — the deterministic
+ // checker children do, because the sandbox env is an allowlist
+ // (`src/lib/deterministic-command-sandbox.mjs`). Native addons are not covered.
++//
++// REQUIRES Node >= 22.15 for `module.registerHooks`. On an older Node the guard
++// says so on stderr and does not record `guard-loaded`, so the measurement
++// fails as "guard not loaded" instead of on an import error.
+ 
+ import fs from 'node:fs';
+ import http from 'node:http';
+ import https from 'node:https';
+-import { registerHooks } from 'node:module';
++import module from 'node:module';
+ import net from 'node:net';
+ import tls from 'node:tls';
+ 
+@@ -55,15 +59,22 @@ const record = (event) => {
+ const isProviderSpecifier = (specifier) =>
+   PROVIDER_SPECIFIERS.some((name) => specifier === name || specifier.startsWith(`${name}/`));
+ 
+-registerHooks({
+-  resolve(specifier, context, nextResolve) {
+-    const result = nextResolve(specifier, context);
+-    if (isProviderSpecifier(specifier) || PROVIDER_MODULE_PATTERN.test(result.url)) {
+-      record({ event: 'provider-module', specifier });
+-    }
+-    return result;
+-  },
+-});
++const hooksAvailable = typeof module.registerHooks === 'function';
++if (hooksAvailable) {
++  module.registerHooks({
++    resolve(specifier, context, nextResolve) {
++      const result = nextResolve(specifier, context);
++      if (isProviderSpecifier(specifier) || PROVIDER_MODULE_PATTERN.test(result.url)) {
++        record({ event: 'provider-module', specifier });
++      }
++      return result;
++    },
++  });
++} else {
++  process.stderr.write(
++    `llm-call-guard: not loaded: module.registerHooks is missing in Node ${process.version} (needs >= 22.15)\n`
++  );
++}
+ 
+ const refuse = (kind) => {
+   record({ event: 'network', kind });
+@@ -85,4 +96,4 @@ net.Socket.prototype.connect = () => refuse('net.Socket.connect');
+ net.createConnection = () => refuse('net.createConnection');
+ tls.connect = () => refuse('tls.connect');
+ 
+-record({ event: 'guard-loaded' });
++if (hooksAvailable) record({ event: 'guard-loaded' });
+diff --git a/scripts/measure-after-change-checkpoint.mjs b/scripts/measure-after-change-checkpoint.mjs
+index 33162830..f4672ab9 100644
+--- a/scripts/measure-after-change-checkpoint.mjs
++++ b/scripts/measure-after-change-checkpoint.mjs
+@@ -64,6 +64,17 @@ const EXECUTED = new Set(['pass', 'fail', 'unrunnable']);
+ const gitIn = (cwd, args, options = {}) =>
+   execFileSync('git', args, { cwd, maxBuffer: 256 * 1024 * 1024, ...options });
+ 
++/** `--end-of-options` keeps an option-like `base` (e.g. `--all`) from being read as a git option. */
++function resolveCommit(cwd, base) {
++  const result = spawnSync(
++    'git',
++    ['rev-parse', '--verify', '--quiet', '--end-of-options', `${base}^{commit}`],
++    { cwd, encoding: 'utf8' }
++  );
++  if (result.status !== 0) throw new Error(`--base does not name a commit: ${base}`);
++  return result.stdout.trim();
++}
++
+ /** Nearest-rank percentile; `null` for an empty sample. */
+ export function percentile(values, p) {
+   if (values.length === 0) return null;
+@@ -340,75 +351,76 @@ function makeHostFixtures(workDir) {
+ /**
+  * Replay the population and return per-run rows plus per-config summaries.
+  *
+  * @param {{ base?: string, count?: number, sourceRepo?: string }} [options]
+  */
+ export function measure({
+   base = DEFAULT_POPULATION.base,
+   count = DEFAULT_POPULATION.count,
+   sourceRepo = repoRoot,
+ } = {}) {
+   const workDir = fs.realpathSync(
+     fs.mkdtempSync(path.join(os.tmpdir(), 'river-after-change-dogfood-'))
+   );
+   try {
+     const clone = path.join(workDir, 'repo');
+     execFileSync('git', ['clone', '-q', '--shared', '--no-checkout', sourceRepo, clone]);
+-    const commits = gitIn(clone, ['rev-list', '--first-parent', '-n', String(count), base])
++    const baseCommit = resolveCommit(clone, base);
++    const commits = gitIn(clone, ['rev-list', '--first-parent', '-n', String(count), baseCommit])
+       .toString('utf8')
+       .split('\n')
+       .filter(Boolean);
+     const merges = commits.filter(
+       (commit) =>
+         gitIn(clone, ['rev-list', '--parents', '-n', '1', commit]).toString().trim().split(' ')
+           .length > 2
+     );
+     const host = makeHostFixtures(workDir);
+     const runs = [];
+     const bands = [];
+     for (const commit of commits) {
+       for (const event of EVENTS) {
+         if (event === 'partial') {
+           checkoutParent(clone, commit);
+           applyPartial(clone, commit);
+         } else if (event === 'full') {
+           applyFull(clone, commit);
+           bands.push({ commit, ...describeChange(clone) });
+         }
+         const digest = workingTreeDigest(clone);
+         for (const config of CONFIGS) {
+           runs.push({
+             commit,
+             event,
+             config,
+             digest,
+             ...runHook({ clone, workDir, config, ...host }),
+           });
+         }
+       }
+     }
+     const summaries = Object.fromEntries(
+       CONFIGS.map((config) => [config, summarize(runs.filter((run) => run.config === config))])
+     );
+     return {
+       population: {
+         base,
+         count,
+         commits: commits.length,
+         firstCommit: commits.at(-1),
+         lastCommit: commits[0],
+         mergeCommits: merges.length,
+         bands: aggregateBands(bands),
+       },
+       node: process.version,
+       platform: `${os.platform()}-${os.arch()}`,
+       // Wall-clock latency on a shared machine moves with its load, so the
+       // load at the end of the run is part of the measurement.
+       loadavg: os.loadavg().map((value) => Math.round(value * 100) / 100),
+       cpus: os.cpus().length,
+       summaries,
+       runs,
+     };
+   } finally {
+     fs.rmSync(workDir, { recursive: true, force: true });
+   }
+ }
+@@ -441,26 +453,37 @@ function aggregateBands(bands) {
+ function parseArgs(argv) {
+   const options = { json: false };
+   for (let i = 0; i < argv.length; i += 1) {
+     if (argv[i] === '--json') options.json = true;
+-    else if (argv[i] === '--base') options.base = argv[++i];
+-    else if (argv[i] === '--count') options.count = Number(argv[++i]);
++    else if (argv[i] === '--base') {
++      const value = argv[i + 1];
++      if (!value || value.startsWith('-')) throw new Error('--base requires a commit');
++      options.base = value;
++      i += 1;
++    } else if (argv[i] === '--count') options.count = Number(argv[++i]);
+     else throw new Error(`unknown argument: ${argv[i]}`);
+   }
+   return options;
+ }
+ 
+ if (isDirectRun(import.meta.url)) {
+-  const { json, ...options } = parseArgs(process.argv.slice(2));
++  let parsed;
++  try {
++    parsed = parseArgs(process.argv.slice(2));
++  } catch (err) {
++    process.stderr.write(`measure-after-change-checkpoint: ${err.message}\n`);
++    process.exit(2);
++  }
++  const { json, ...options } = parsed;
+   const result = measure(options);
+   if (json) {
+     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+   } else {
+     const { runs: _runs, ...report } = result;
+     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+   }
+   const holds = CONFIGS.every((config) => llmGuardHolds(result.summaries[config]));
+   if (!holds) {
+     process.stderr.write('after-change dogfood: the 0-LLM-call guard did not hold\n');
+     process.exitCode = 1;
+   }
+ }
+
+## Call sites of exported functions in the diff
+
+### call sites of percentile (declared in scripts/measure-after-change-checkpoint.mjs)
+(none)
+
+### call sites of measure (declared in scripts/measure-after-change-checkpoint.mjs)
+scripts/check-doc-enumerations.mjs-176-
+scripts/check-doc-enumerations.mjs-177-/** README の配布サーフェス節を照合する spec を組み立てる。 */
+scripts/check-doc-enumerations.mjs:178:function readmeSurfaceSpec({ id, doc, summary, marker, anchor, label, pattern, measure }) {
+scripts/check-doc-enumerations.mjs-179-  return {
+scripts/check-doc-enumerations.mjs-180-    id,
+--
+scripts/check-doc-enumerations.mjs-184-    kind: 'names',
+scripts/check-doc-enumerations.mjs-185-    declare: (text) => parseSurfaceBulletNames(text, { anchor, label, pattern }),
+scripts/check-doc-enumerations.mjs:186:    measure,
+scripts/check-doc-enumerations.mjs-187-  };
+scripts/check-doc-enumerations.mjs-188-}
+--
+scripts/check-doc-enumerations.mjs-422- * 「宣言されたパスが実在するか」を見る spec（`guard-ledger-verified-by` /
+scripts/check-doc-enumerations.mjs-423- * `decision-ledger-target`）の実測側。テストから直接叩けるよう export する
+scripts/check-doc-enumerations.mjs:424: * （spec 経由では measure が実ディスクを読むため、実在しないパスを注入できない）。
+scripts/check-doc-enumerations.mjs-425- */
+scripts/check-doc-enumerations.mjs-426-export async function filterExistingPaths(relPaths) {
+--
+scripts/check-doc-enumerations.mjs-539- *   kind      … 'counts'（キー→数値）か 'names'（名前の集合）
+scripts/check-doc-enumerations.mjs-540- *   declare   … doc 本文から宣言値を取り出す純関数。マーカー消失時は 'names' なら null を返す
+scripts/check-doc-enumerations.mjs:541: *   measure   … 実測値を返す async 関数
+scripts/check-doc-enumerations.mjs-542- *   ignoreKeys… キー単位の除外（値は理由。空の理由はエラーになり、除外として採用されない）
+scripts/check-doc-enumerations.mjs-543- */
+--
+scripts/check-doc-enumerations.mjs-552-    // ツリー図はディレクトリ構成の記述なので、ローダーが読める件数ではなく
+scripts/check-doc-enumerations.mjs-553-    // 実ディレクトリ数（skills/<stream>/<skill-id>/）を実体とする。
+scripts/check-doc-enumerations.mjs:554:    measure: async () => {
+scripts/check-doc-enumerations.mjs-555-      const counts = new Map();
+scripts/check-doc-enumerations.mjs-556-      for (const phase of PHASES) {
+--
+scripts/check-doc-enumerations.mjs-570-      return column && new Set(column.map(unwrapCodeSpan));
+scripts/check-doc-enumerations.mjs-571-    },
+scripts/check-doc-enumerations.mjs:572:    measure: async () => new Set(await listCommandFiles('commands')),
+scripts/check-doc-enumerations.mjs-573-  },
+scripts/check-doc-enumerations.mjs-574-  {
+--
+scripts/check-doc-enumerations.mjs-582-      return column && new Set(column.map(unwrapCodeSpan));
+scripts/check-doc-enumerations.mjs-583-    },
+scripts/check-doc-enumerations.mjs:584:    measure: async () => new Set(await listCommandFiles('.claude/commands')),
+scripts/check-doc-enumerations.mjs-585-  },
+scripts/check-doc-enumerations.mjs-586-  {
+--
+scripts/check-doc-enumerations.mjs-596-      return column && new Set(column.map(unwrapCodeSpan));
+scripts/check-doc-enumerations.mjs-597-    },
+scripts/check-doc-enumerations.mjs:598:    measure: async () => {
+scripts/check-doc-enumerations.mjs-599-      const distributed = await listCommandFiles('commands');
+scripts/check-doc-enumerations.mjs-600-      const repoDev = await listCommandFiles('.claude/commands');
+--
+scripts/check-doc-enumerations.mjs-615-      return column && new Set(column.map(unwrapCodeSpan));
+scripts/check-doc-enumerations.mjs-616-    },
+scripts/check-doc-enumerations.mjs:617:    measure: async () => new Set(await listWorkflowFiles('.github/workflows')),
+scripts/check-doc-enumerations.mjs-618-  },
+scripts/check-doc-enumerations.mjs-619-  {
+--
+scripts/check-doc-enumerations.mjs-627-    kind: 'names',
+scripts/check-doc-enumerations.mjs-628-    declare: parseGuardTitles,
+scripts/check-doc-enumerations.mjs:629:    measure: async () => new Set((await loadGuardLedger()).map((entry) => entry.title)),
+scripts/check-doc-enumerations.mjs-630-  },
+scripts/check-doc-enumerations.mjs-631-  {
+--
+scripts/check-doc-enumerations.mjs-638-    kind: 'names',
+scripts/check-doc-enumerations.mjs-639-    declare: (text) => collectVerifiedByPaths(parseGuardLedger(text)),
+scripts/check-doc-enumerations.mjs:640:    measure: async () => filterExistingPaths(collectVerifiedByPaths(await loadGuardLedger())),
+scripts/check-doc-enumerations.mjs-641-  },
+scripts/check-doc-enumerations.mjs-642-  {
+--
+scripts/check-doc-enumerations.mjs-654-    // regex のすり抜けで検証が空振りする経路も無い。
+scripts/check-doc-enumerations.mjs-655-    declare: (text) => new Set(parseDecisionLedger(text).map((entry) => entry.target)),
+scripts/check-doc-enumerations.mjs:656:    measure: async () =>
+scripts/check-doc-enumerations.mjs-657-      filterExistingPaths(new Set((await loadDecisionLedger()).map((entry) => entry.target))),
+scripts/check-doc-enumerations.mjs-658-  },
+--
+scripts/check-doc-enumerations.mjs-670-    label: /^-\s+コマンド\s*[:：]/,
+scripts/check-doc-enumerations.mjs-671-    pattern: PLUGIN_COMMAND_SPAN_RE,
+scripts/check-doc-enumerations.mjs:672:    measure: measureDistributedCommandNames,
+scripts/check-doc-enumerations.mjs-673-  }),
+scripts/check-doc-enumerations.mjs-674-  readmeSurfaceSpec({
+--
+scripts/check-doc-enumerations.mjs-680-    label: /^-\s+スキル\s*[:：]/,
+scripts/check-doc-enumerations.mjs-681-    pattern: AGENT_SKILL_SPAN_RE,
+scripts/check-doc-enumerations.mjs:682:    measure: measureAgentSkillNames,
+scripts/check-doc-enumerations.mjs-683-  }),
+scripts/check-doc-enumerations.mjs-684-  readmeSurfaceSpec({
+--
+scripts/check-doc-enumerations.mjs-690-    label: /^-\s+Commands\s*:/,
+scripts/check-doc-enumerations.mjs-691-    pattern: PLUGIN_COMMAND_SPAN_RE,
+scripts/check-doc-enumerations.mjs:692:    measure: measureDistributedCommandNames,
+scripts/check-doc-enumerations.mjs-693-  }),
+scripts/check-doc-enumerations.mjs-694-  readmeSurfaceSpec({
+--
+scripts/check-doc-enumerations.mjs-700-    label: /^-\s+Skills\s*:/,
+scripts/check-doc-enumerations.mjs-701-    pattern: AGENT_SKILL_SPAN_RE,
+scripts/check-doc-enumerations.mjs:702:    measure: measureAgentSkillNames,
+scripts/check-doc-enumerations.mjs-703-  }),
+scripts/check-doc-enumerations.mjs-704-  // パイプライン関数の call site チェックリスト（#1827）。
+--
+scripts/check-doc-enumerations.mjs-715-    kind: 'names',
+scripts/check-doc-enumerations.mjs-716-    declare: (text) => parseChecklistPaths(text, group.heading),
+scripts/check-doc-enumerations.mjs:717:    measure: () => findCallSiteFiles(group.names),
+scripts/check-doc-enumerations.mjs-718-    ignoreKeys: PIPELINE_IGNORE_KEYS[group.id],
+scripts/check-doc-enumerations.mjs-719-  })),
+--
+scripts/check-doc-enumerations.mjs-876-    let measured;
+scripts/check-doc-enumerations.mjs-877-    try {
+scripts/check-doc-enumerations.mjs:878:      measured = await spec.measure();
+scripts/check-doc-enumerations.mjs-879-    } catch (err) {
+scripts/check-doc-enumerations.mjs-880-      errors.push(`${spec.doc} [${spec.id}]: 実測に失敗した (${err.message})`);
+--
+scripts/check-doc-enumerations.mjs-882-    }
+scripts/check-doc-enumerations.mjs-883-
+scripts/check-doc-enumerations.mjs:884:    // declare も measure と同じく包む。1 つの spec の throw で全 spec が
+scripts/check-doc-enumerations.mjs-885-    // 中断すると、どの spec が原因か分からなくなるため。
+scripts/check-doc-enumerations.mjs-886-    let declared;
+--
+scripts/measure-review-viewpoints.mjs-12-//   4. stage latency delta
+scripts/measure-review-viewpoints.mjs-13-//
+scripts/measure-review-viewpoints.mjs:14:// What it deliberately does NOT measure: anything that requires an LLM call.
+scripts/measure-review-viewpoints.mjs-15-// This repository runs without an API key, so the semantic review layer never
+scripts/measure-review-viewpoints.mjs-16-// executes and finding precision/recall cannot be observed here. The comment
+--
+scripts/measure-review-viewpoints.mjs-19-//
+scripts/measure-review-viewpoints.mjs-20-// Usage:
+scripts/measure-review-viewpoints.mjs:21://   node scripts/measure-review-viewpoints.mjs              # human-readable report
+scripts/measure-review-viewpoints.mjs:22://   node scripts/measure-review-viewpoints.mjs --json       # machine-readable
+scripts/measure-review-viewpoints.mjs:23://   node scripts/measure-review-viewpoints.mjs --reps 200   # latency repetitions
+scripts/measure-review-viewpoints.mjs:24://   node scripts/measure-review-viewpoints.mjs --skill async-correctness
+scripts/measure-review-viewpoints.mjs-25-//
+scripts/measure-review-viewpoints.mjs-26-// The default 15 repetitions leave run-to-run latency noise about as large as
+--
+src/lib/finding-factory.mjs-272- * Remove the traceability-ref segments from a finding message.
+src/lib/finding-factory.mjs-273- *
+src/lib/finding-factory.mjs:274: * Consumers that measure the message body with deliberately greedy regexes —
+src/lib/finding-factory.mjs-275- * the verifier's minimum-length checks on Evidence and Fix read to end-of-line —
+src/lib/finding-factory.mjs-276- * MUST call this first, so appended refs cannot pad a too-short field into
+--
+src/lib/promotion.mjs-883-
+src/lib/promotion.mjs-884-/**
+src/lib/promotion.mjs:885: * Deterministically measure the post-activation effectiveness of a promoted
+src/lib/promotion.mjs-886- * candidate against a feedback set. Feedback must (a) belong to the same skill
+src/lib/promotion.mjs-887- * (the clusterKey's skillId) and (b) be strictly newer than `since`. A negative
+

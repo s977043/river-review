@@ -1,0 +1,10 @@
+{"label":"C1-judge","tokens":19764,"ms":9739}
+{"label":"C1-match","tokens":5140,"ms":3410}
+{"label":"C2-judge","tokens":49592,"ms":22230}
+{"label":"C2-match","tokens":12500,"ms":6558}
+{"label":"C3-judge","tokens":14603,"ms":4188}
+{"label":"C3-match","tokens":2848,"ms":2624}
+{"label":"C5-judge","tokens":14429,"ms":3937}
+{"label":"C5-match","tokens":2309,"ms":2233}
+{"label":"C6-judge","tokens":11100,"ms":5077}
+{"label":"C6-match","tokens":2288,"ms":1970}

@@ -1,7 +1,13 @@
 import path from 'node:path';
 import { ConfigLoader } from '../config/loader.mjs';
 import { hasSelection, resolveSelectionSkillIds } from './selection.mjs';
-import { buildLlmDiffView, collectRepoDiff, renderDiffText } from './diff-processor.mjs';
+import {
+  buildLlmDiffView,
+  collectRepoDiff,
+  optimizeDiff,
+  renderDiffText,
+} from './diff-processor.mjs';
+import { collectHeuristicDetections } from './heuristic-review.mjs';
 import { generateReview } from './review-engine.mjs';
 import { runReviewerOrchestration } from './reviewer-orchestrator.mjs';
 import { runReviewConcernAnalyzer } from './review-concern-analyzer.mjs';
@@ -35,8 +41,10 @@ import { loadReviewMemory } from './memory-context.mjs';
 import { collectRepoContext } from './repo-context.mjs';
 import { loadSkills } from '../../runners/core/skill-loader.mjs';
 import {
+  QA_EVIDENCE_CONTEXT,
   isLlmEnabled,
   isOfflineMode,
+  readsQaEvidence,
   resolveAvailableContexts as resolveAvailableContextsShared,
   resolveAvailableDependencies as resolveAvailableDependenciesShared,
   shouldExclude,
@@ -123,6 +131,7 @@ async function collectLocalContext({
   availableContexts,
   availableDependencies,
   baseRef = null,
+  qaEvidence = null,
 } = {}) {
   const repoRoot = await ensureGitRepo(cwd);
   const { config, path: configPath, source: configSource } = await configLoader.load(repoRoot);
@@ -201,10 +210,13 @@ async function collectLocalContext({
   });
   // Expose `prDescription` as an available input context only when a PR body is
   // present, so the pr-description skill activates exactly when it has input.
+  // ADR-017 D2: `qaEvidence` likewise, only when the run holds the skill input built from
+  // accepted evidence; `--context` and `RIVER_AVAILABLE_CONTEXTS` never carry it.
   const contexts = resolveAvailableContexts(availableContexts, {
     alwaysInclude: [
       ...(prBody ? ['prDescription'] : []),
       ...(fullFileSupply.available ? ['fullFile'] : []),
+      ...(qaEvidence ? [QA_EVIDENCE_CONTEXT] : []),
     ],
   });
   const dependencies = resolveAvailableDependencies(availableDependencies);
@@ -229,6 +241,7 @@ async function collectLocalContext({
     fullFileSupply,
     prLabels,
     prBody,
+    qaEvidence,
     debug,
   };
 }
@@ -254,6 +267,9 @@ export async function planLocalReview({
   baseRef = null,
   skillIds = null,
   manualReviewMode = null,
+  // ADR-017 rollout step 5: `qaEvidenceSkillInput` (src/lib/qa-evidence.mjs) of accepted
+  // evidence, or null.
+  qaEvidence = null,
 } = {}) {
   const base = await collectLocalContext({
     cwd,
@@ -263,6 +279,7 @@ export async function planLocalReview({
     availableContexts,
     availableDependencies,
     baseRef,
+    qaEvidence,
   });
   const {
     repoRoot,
@@ -275,16 +292,20 @@ export async function planLocalReview({
     diff,
     rawChangedFiles,
     reviewFiles,
-    reviewFileScope,
-    availableContexts: contexts,
+    reviewFileScope: initialReviewFileScope,
+    availableContexts: initialContexts,
     availableDependencies: dependencies,
-    fullFileSupply,
+    fullFileSupply: initialFullFileSupply,
     config,
     configPath,
     configSource,
     prLabels,
     prBody,
+    qaEvidence: qaEvidenceInput,
   } = base;
+  let reviewFileScope = initialReviewFileScope;
+  let contexts = initialContexts;
+  let fullFileSupply = initialFullFileSupply;
   const requestedPlannerMode = normalizePlannerMode(plannerMode ?? process.env.RIVER_PLANNER_MODE, {
     defaultMode: 'off',
   });
@@ -329,6 +350,69 @@ export async function planLocalReview({
       prLabels,
       matchedLabels: ignoredLabels,
     };
+  }
+
+  // An empty prompt is not evidence that the raw changes are harmless. Before
+  // the CLI's no-changes shortcut, run the existing skill-routed detectors on
+  // comment-filtered files. Explicit exclusions, whitespace-only hunks and
+  // generated/Markdown/lockfile exclusions keep their existing scope (#2891).
+  if (!reviewFiles.length) {
+    const candidates = optimizeDiff(
+      { files: diff.files, diffText: diff.rawDiffText },
+      { includeMarkdown: normalizePhase(phase) === 'upstream', includeComments: true }
+    );
+    if (candidates.files.length) {
+      const candidatePaths = new Set(candidates.files.map((file) => file.path));
+      const detectorDiff = {
+        ...diff,
+        files: diff.files.filter((file) => candidatePaths.has(file.path)),
+      };
+      const candidateFullFileSupply = resolveFullFileSupply({
+        changedFiles: [...candidatePaths],
+        repoRoot,
+        security: config.security,
+        context: config.context,
+      });
+      const candidateContexts = resolveAvailableContexts(availableContexts, {
+        alwaysInclude: [
+          ...(prBody ? ['prDescription'] : []),
+          ...(candidateFullFileSupply.available ? ['fullFile'] : []),
+        ],
+      });
+      const detectorPlan = await buildExecutionPlan({
+        phase: normalizePhase(phase),
+        changedFiles: [...candidatePaths],
+        diffText: renderDiffText(detectorDiff.files),
+        availableContexts: candidateContexts,
+        availableDependencies: dependencies,
+        preferredModelHint,
+        plannerMode: 'off',
+        dryRun: true,
+        llmEnabled: false,
+        repoRoot,
+        riskMap,
+        skillIds: effectiveSkillIds,
+        manualReviewMode,
+        specDirs: config.review?.specDirs ?? [],
+      });
+      if (collectHeuristicDetections({ diff: detectorDiff, plan: detectorPlan }).length) {
+        reviewFiles.push(...candidatePaths);
+        fullFileSupply = candidateFullFileSupply;
+        contexts = candidateContexts;
+        // Chunking and phase-specific prompt views must not discard the hunks
+        // restored by this preflight a second time.
+        diff.includeCommentOnlyHunks = true;
+        diff.filesForReview = candidates.files;
+        diff.diffText = candidates.diffText;
+        diff.tokenEstimate = candidates.tokenEstimate;
+        diff.reduction = candidates.reduction;
+        reviewFileScope = deriveReviewFileScope(
+          { changedFiles: rawChangedFiles },
+          diff,
+          config.exclude?.files ?? []
+        );
+      }
+    }
   }
 
   if (!reviewFiles.length) {
@@ -414,6 +498,7 @@ export async function planLocalReview({
     fullFileSupply,
     prLabels,
     prBody,
+    qaEvidence: qaEvidenceInput,
     config,
     configPath,
     configSource,
@@ -540,6 +625,19 @@ export function filterSuppressedComments(comments, suppressedFindings) {
     if (suppressedV2.has(computeFingerprintV2(key))) return false;
     return true;
   });
+}
+
+/**
+ * The QA evidence the review prompt receives: the plan's skill input, only when a selected skill
+ * declares the `qaEvidence` input context, so a run whose plan selects no QA skill keeps its
+ * prompt unchanged.
+ *
+ * @param {{ plan?: { selected?: object[] }, qaEvidence?: object | null }} context
+ * @returns {object | undefined}
+ */
+export function qaEvidenceForReview(context) {
+  if (!context?.qaEvidence) return undefined;
+  return (context.plan?.selected ?? []).some(readsQaEvidence) ? context.qaEvidence : undefined;
 }
 
 /**
@@ -736,6 +834,7 @@ export async function runLocalReview({
     reviewMode: context.plan?.reviewMode,
     repoContext,
     prBody: context.prBody,
+    qaEvidence: qaEvidenceForReview(context),
     config: context.config,
     // #1545 P1: formalized stage/risk/artifact routing signals for `--reviewers
     // auto`. Populated by the host/PlanGate via the plan; undefined here keeps
@@ -891,6 +990,9 @@ export async function runLocalReview({
     files: context.diff.filesForReview ?? context.diff.files,
     comments: keptComments,
     findings: keptFindings,
+    // ADR-017 D2: findings on the QA evidence, kept out of `findings` (and so out of the issues,
+    // the score and the gate). `river run --qa-evidence` writes them to the audit result.
+    qaEvidenceFindings: review.qaEvidenceFindings ?? [],
     suppressedFindings,
     classified: review.classified,
     reviewerResults: review.reviewerResults ?? null,

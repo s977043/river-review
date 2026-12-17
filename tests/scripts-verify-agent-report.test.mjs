@@ -143,6 +143,22 @@ test('git fetch failure -> FAIL commit row and files marked unchecked', () => {
   assert.match(r.stdout, /^FAIL\tfile\tscripts\/new.sh missing in <no ref> \(fetch failed\)/m);
 });
 
+test('worktree-log still PASSes when git log writes after the match is found', () => {
+  // A second write after a pause makes git log die of SIGPIPE whenever the reader already exited.
+  const stub = createGhStub([]);
+  const realGit = spawnSyncGuarded('sh', ['-c', 'command -v git'], {
+    encoding: 'utf8',
+  }).stdout.trim();
+  writeFileSync(
+    join(stub.dir, 'git'),
+    `#!/bin/sh\nfor a in "$@"; do [ "$a" = log ] && { ${realGit} "$@"; sleep 0.3; exec ${realGit} "$@"; }; done\nexec ${realGit} "$@"\n`
+  );
+  chmodSync(join(stub.dir, 'git'), 0o755);
+  const r = run(['--worktree', clone, BRANCH, '-', head.slice(0, 7)], stub);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^PASS\tworktree-log\t/m);
+});
+
 test('no arguments -> usage exit 64', () => {
   const r = runScriptWithStub(SCRIPT, [], createGhStub([]));
   assert.equal(r.status, 64);

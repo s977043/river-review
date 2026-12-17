@@ -46,6 +46,23 @@ describe('formatReviewPlanSummaryMarkdown (#802 Phase 3)', () => {
     assert.match(md, /\[minor\] `src\/b\.ts` — Unused import/);
   });
 
+  test('a QA entry says the Flow is recorded only; other entries add nothing (ADR-017 D6)', () => {
+    const base = { status: 'ok', phase: 'midstream', plan: { plannerMode: 'off' } };
+    const pinned = (entry, id) => ({ ...base, flow: { entry, id, version: '1', sha256: 'x' } });
+    const qa = formatReviewPlanSummaryMarkdown(pinned('review-qa-only', 'qa-only-review'));
+    assert.match(qa, /## QA Flow \(Experimental\)/);
+    assert.match(qa, /Entry: `review-qa-only` \(`qa-only-review`\)/);
+    assert.match(qa, /no QA completion is assessed here/);
+    assert.match(
+      formatReviewPlanSummaryMarkdown(pinned('review-qa', 'qa-review')),
+      /## QA Flow \(Experimental\)/
+    );
+    assert.equal(
+      formatReviewPlanSummaryMarkdown(pinned('review-task', 'task-completion-review')),
+      formatReviewPlanSummaryMarkdown(base)
+    );
+  });
+
   test('omits the Findings section when there are no findings', () => {
     const md = formatReviewPlanSummaryMarkdown({ status: 'ok', phase: 'midstream', findings: [] });
     assert.doesNotMatch(md, /## Findings/);

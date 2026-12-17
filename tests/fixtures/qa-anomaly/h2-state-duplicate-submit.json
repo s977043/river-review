@@ -1,0 +1,102 @@
+{
+  "description": "H2: the same request is submitted twice; the side effect happens once. One anomaly scenario is one AC; the invariant is the AC's expected value, sourced from a spec file. Simulated fixture, not a measured run.",
+  "evidence": {
+    "schemaVersion": "1",
+    "target": {
+      "repository": "owner/name",
+      "subjectRevision": "0123456789abcdef0123456789abcdef01234567",
+      "acceptanceCriteria": [
+        {
+          "id": "state.duplicate-submit",
+          "expected": {
+            "value": "one order for two submits with one idempotency key",
+            "source": "sourced",
+            "sourceRef": "spec-duplicate-submit"
+          }
+        }
+      ]
+    },
+    "execution": { "runner": "node-test" },
+    "environment": { "os": "linux" },
+    "verification": [
+      {
+        "acId": "state.duplicate-submit",
+        "status": "PASS",
+        "basis": "verified",
+        "attempts": [
+          {
+            "startedAt": "2026-12-04T00:00:00Z",
+            "status": "PASS",
+            "logRef": "log-duplicate-pass",
+            "assertions": { "total": 2, "passed": 2 },
+            "command": "SUBMIT_COUNT=2 IDEMPOTENCY_KEY=placeholder-key TEST_SEED=2994 npm test -- duplicate-submit",
+            "exitCode": 0,
+            "exitCodeSource": "wrapper"
+          }
+        ],
+        "controls": [
+          {
+            "revision": "fedcba9876543210fedcba9876543210fedcba98",
+            "status": "FAIL",
+            "logRef": "log-control"
+          }
+        ]
+      }
+    ],
+    "artifacts": {
+      "refs": [
+        {
+          "id": "log-duplicate-pass",
+          "root": "repository",
+          "path": "logs/duplicate-submit-pass.txt",
+          "sha256": "b57e1338082e9c18796c6847fcb930d1889ff8b49d232189119ae13936e93272"
+        },
+        {
+          "id": "log-control",
+          "root": "repository",
+          "path": "logs/control.txt",
+          "sha256": "20dad18c85423a2d5b3ad31997d8a2cdcae0d3dafca7738a998378a3050698fd"
+        },
+        {
+          "id": "spec-duplicate-submit",
+          "root": "repository",
+          "path": "spec/duplicate-submit.txt",
+          "sha256": "237c62f56ad14ed8e875a5743bebf9980d5cb35c5fe0d25723680914fca91fd8"
+        }
+      ]
+    },
+    "gaps": { "items": [] }
+  },
+  "context": {
+    "population": {
+      "trusted": true,
+      "source": {
+        "path": "docs/requirements/task.md",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "approvalRef": "approval-1"
+      },
+      "criteria": [
+        {
+          "id": "state.duplicate-submit",
+          "required": true,
+          "expected": "one order for two submits with one idempotency key"
+        }
+      ]
+    },
+    "observed": { "head": "0123456789abcdef0123456789abcdef01234567", "dirty": false },
+    "independence": "known",
+    "trustedSourceIds": ["spec-duplicate-submit"],
+    "roots": { "repository": "repo" }
+  },
+  "violation": {
+    "description": "One change: the PASS attempt reports 1 of 2 assertions passed, a success claim the assertions do not back (§5 condition 2).",
+    "evidencePatch": [
+      {
+        "op": "set",
+        "path": "/verification/0/attempts/0/assertions",
+        "value": { "total": 2, "passed": 1 }
+      }
+    ],
+    "reasonCodes": ["QA_VERIFICATION_ASSERTIONS_MISSING"]
+  }
+}

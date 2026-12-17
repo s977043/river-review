@@ -1,0 +1,90 @@
+## Diff (git show -W, src/ and scripts/)
+
+commit 0685d961
+
+fix(harness): exclude prose-retired guards from overdue candidates (#2678)
+
+listOverdueGuards filtered only by reviewAfter <= today, so guards already
+judged under improvement-flow.md Step 9 (a) (proseRetiredAt set) kept
+appearing as retire candidates at SessionStart. Skip entries that carry
+proseRetiredAt, and apply the same condition to the Step 9 enumeration
+snippet in improvement-flow.md.
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/scripts/harness/permission-prompt-report.mjs b/scripts/harness/permission-prompt-report.mjs
+index 0ab0bdd3..5911285a 100644
+--- a/scripts/harness/permission-prompt-report.mjs
++++ b/scripts/harness/permission-prompt-report.mjs
+@@ -162,60 +162,61 @@ export function topPatterns(rows, limit = 10) {
+ /**
+  * 1 ルールの導入前後を比べる。
+  *
+  * 窓は導入時刻を挟む同じ長さ W の 2 区間で、W = min(ログ開始〜導入, 導入〜ログ終了, MAX_WINDOW_DAYS)。
+  * ログの記録期間は repo で絞る前の全行で決める（記録期間は repo の活動量とは別の性質のため）。
+  *
+  * @param {object} rule
+  * @param {object[]} rows repo で絞った行
+  * @param {{ start: number, end: number } | null} coverage ログ全体の最初と最後の ts（ms）
+  */
+ export function analyzeRule(rule, rows, coverage) {
+   const at = Date.parse(rule.introducedAt);
+   const windowMs = coverage
+     ? Math.min(at - coverage.start, coverage.end - at, MAX_WINDOW_DAYS * DAY_MS)
+     : 0;
+   const tally = (from, to) => {
+     const inWindow = rows.filter((row) => {
+       const ts = Date.parse(row.ts);
+       return ts >= from && ts < to;
+     });
+     const hits = inWindow.filter((row) => matchesSignal(row, rule.signal)).length;
+     return { total: inWindow.length, hits, share: inWindow.length ? hits / inWindow.length : 0 };
+   };
+   const before = windowMs > 0 ? tally(at - windowMs, at) : { total: 0, hits: 0, share: 0 };
+   // after の終端はログ最後の行を含めるため 1ms 先まで取る
+   const after = windowMs > 0 ? tally(at, at + windowMs + 1) : { total: 0, hits: 0, share: 0 };
+ 
+   let verdict;
+   let relativeDrop = null;
+   if (before.total < MIN_WINDOW_SAMPLES || after.total < MIN_WINDOW_SAMPLES || before.hits === 0) {
+     verdict = 'insufficient-data';
+   } else {
+     relativeDrop = 1 - after.share / before.share;
+     verdict = relativeDrop >= MIN_RELATIVE_DROP ? 'effective' : 'no-effect';
+   }
+   return { id: rule.id, windowMs: Math.max(windowMs, 0), before, after, relativeDrop, verdict };
+ }
+ 
+ /**
+  * reviewAfter が today 以前のガードを返す（improvement-flow.md Step 9 の列挙条件と同じ `<=`）。
++ * Step 9 (a) で散文を退役した（proseRetiredAt を持つ）エントリは判断済みの記録なので除く。
+  *
+  * @param {string} ledgerText
+  * @param {string} today YYYY-MM-DD
+  */
+ export function listOverdueGuards(ledgerText, today) {
+   return parseGuardLedger(ledgerText)
+-    .filter((guard) => String(guard.reviewAfter) <= today)
++    .filter((guard) => guard.proseRetiredAt === undefined && String(guard.reviewAfter) <= today)
+     .sort((a, b) => String(a.reviewAfter).localeCompare(String(b.reviewAfter)))
+     .map((guard) => ({
+       id: guard.id,
+       reviewAfter: guard.reviewAfter,
+       mechanized: guard.mechanized,
+     }));
+ }
+ 
+ /**
+  * レポートを組み立てる（I/O なし）。
+  *
+  * @param {{ logText: string | null, registryText: string, ledgerText: string, repo?: string, today: string }} input
+  */
+
+## Call sites of exported functions in the diff
+
+### call sites of analyzeRule (declared in scripts/harness/permission-prompt-report.mjs)
+(none)
+
+### call sites of listOverdueGuards (declared in scripts/harness/permission-prompt-report.mjs)
+(none)
+
