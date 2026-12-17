@@ -19,14 +19,14 @@ scripts/node22.sh node scripts/experiments/qa-audit-mutation-eval.mjs \
   --out "$TMPDIR/qa-audit-mutation/result.json"
 ```
 
-| Option                 | Meaning                                                                |
-| ---------------------- | ---------------------------------------------------------------------- |
-| `--out <file>`         | Result JSON. Required, and refused when it is inside the repository.   |
-| `--rev <rev>`          | Revision to evaluate. Default `origin/main`; run `git fetch` first.    |
-| `--mutations <file>`   | Mutation table. Default `qa-audit-mutations.json` next to the script.  |
-| `--only <ids>`         | Comma-separated mutation ids, for example `M1,M9`.                     |
-| `--timeout-factor <n>` | Per-run timeout as a multiple of the measured baseline. Default 3.     |
-| `--no-full-recheck`    | Skip the whole-suite re-run of a surviving mutation (faster, partial). |
+| Option                 | Meaning                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------- |
+| `--out <file>`         | Result JSON. Required, and refused when it is inside the repository.                        |
+| `--rev <rev>`          | Revision to evaluate. Default `origin/main`; run `git fetch` first.                         |
+| `--mutations <file>`   | Mutation table. Default `qa-audit-mutations.json` next to the script.                       |
+| `--only <ids>`         | Comma-separated mutation ids, for example `M1,M9`. An id not in the table is a usage error. |
+| `--timeout-factor <n>` | Per-run timeout as a multiple of the measured baseline. Default 3.                          |
+| `--no-full-recheck`    | Skip the whole-suite re-run of a surviving mutation (faster, partial).                      |
 
 Exit codes: 0 `EVALUATED`, 3 `INCONCLUSIVE`, 2 usage or environment error. `EVALUATED` means
 every mutation was measured; it says nothing about the results, so the exit code is 0 also when a

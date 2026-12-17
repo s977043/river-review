@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.147.0](https://github.com/s977043/river-review/compare/v1.146.1...v1.147.0) (2026-12-17)
+
+
+### Features
+
+* **planner:** force testing and unknown-coverage skills on state-transition-dense diffs ([#2900](https://github.com/s977043/river-review/issues/2900)) ([3b15508](https://github.com/s977043/river-review/commit/3b15508cb28f54363d01f546729b626a251ee298))
+
+
+### Bug Fixes
+
+* **qa:** retain missing startedAt in the first JUnit gap (CE-02) ([#3054](https://github.com/s977043/river-review/issues/3054)) ([510f969](https://github.com/s977043/river-review/commit/510f969996060151ba451742bb8e4bcd28ffae5e))
+
+## [1.146.1](https://github.com/s977043/river-review/compare/v1.146.0...v1.146.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **qa:** reject unknown --only ids in the mutation evaluator and pin its classifier ([#3046](https://github.com/s977043/river-review/issues/3046)) ([#3052](https://github.com/s977043/river-review/issues/3052)) ([a0b91b9](https://github.com/s977043/river-review/commit/a0b91b9fefa5cff432f1335817808dbca11e04c1))
+* **scripts:** stop verify-agent-report reporting a found SHA as missing ([#3048](https://github.com/s977043/river-review/issues/3048)) ([833dd6d](https://github.com/s977043/river-review/commit/833dd6d6108a0dd0d5eee4e7f426295d4688d956))
+
 ## [1.146.0](https://github.com/s977043/river-review/compare/v1.145.0...v1.146.0) (2026-12-15)
 
 

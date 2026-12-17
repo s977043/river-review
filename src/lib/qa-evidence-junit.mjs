@@ -620,6 +620,11 @@ export function convertJunitToQaEvidence({
       ? `the ${attemptsLeftOut} ${attemptsLeftOut === 1 ? 'AC' : 'ACs'} whose attempts are left out` +
         (attemptsWritten > 0 ? ' (recorded in the attempts of the other ACs)' : '')
       : 'any AC, because no AC has an attempt';
+  // Per-AC gaps may be clipped. Keep the recovery step in the first item.
+  const missingTime =
+    attemptsLeftOut > 0
+      ? ` Missing startedAt for ${attemptsLeftOut} ${attemptsLeftOut === 1 ? 'AC' : 'ACs'}. Supply --started-at.`
+      : '';
   const unfilled = [
     'Expected values',
     'basis',
@@ -631,6 +636,7 @@ export function convertJunitToQaEvidence({
   gaps.unshift(
     `Converted from JUnit XML. ${unfilled.join(', ')} and environment.os are not in JUnit ` +
       'and are left unfilled.' +
+      missingTime +
       (dropped.length === 0
         ? ''
         : ` The given ${dropped.join(' and ')} ${dropped.length === 1 ? 'is' : 'are'} not ` +

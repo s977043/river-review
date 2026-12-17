@@ -37,9 +37,10 @@ Codex also installs from the marketplace.
 
 ```text
 codex plugin marketplace add s977043/river-review
+codex plugin marketplace list
 ```
 
-What Codex can use is the bundled skills. See [Install the plugin](./plugin/install.en.md) for the step that adds the plugin.
+Replace `NAME` in `codex plugin add river-review@NAME` with the marketplace name shown above and run the command. In Codex, try asking “Use the river-review-code skill to review my current changes.” [Installation details](./plugin/install.en.md)
 
 ## Path C: Add post-PR review with GitHub Actions
 
