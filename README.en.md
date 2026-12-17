@@ -23,6 +23,8 @@ River Review is an OSS framework for keeping review criteria as **versioned, rep
 
 ## Getting Started
 
+Sign in to Claude Code or Codex. In a Git repository, edit a tracked file and check the changes with `git diff`. Run slash commands inside Claude Code and `codex plugin` commands in your terminal.
+
 ### Claude Code (fastest)
 
 ```text
@@ -37,9 +39,10 @@ River Review is an OSS framework for keeping review criteria as **versioned, rep
 ```text
 codex plugin marketplace add s977043/river-review
 codex plugin marketplace list
+codex plugin add river-review@river-review-marketplace
 ```
 
-Replace `NAME` in `codex plugin add river-review@NAME` with the marketplace name shown above and run the command. In Codex, try asking “Use the river-review-code skill to review my current changes.”
+Start a new Codex session in that repository and ask “Use `$river-review:river-review-code` to review my current changes.”
 
 Normal plugin usage **does not need an additional River Review LLM API key**. Headless GitHub Actions and standalone `river run` require a configured LLM provider API key.
 

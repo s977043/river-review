@@ -4,6 +4,8 @@ River Review は Claude Code と Codex のプラグインとして配布され�
 
 通常のプラグイン利用では、**River Review 用の LLM API キーは不要**です。エージェント自身のモデルが Skill を適用します。
 
+Claude Code または Codex にログインします。Git リポジトリで追跡中のファイルを編集し、`git diff` で差分を確認してください。スラッシュコマンドは Claude Code 内で、`codex plugin` はターミナルで実行します。
+
 ## Claude Code
 
 ### 1. マーケットプレイスを追加する
@@ -48,12 +50,15 @@ codex plugin marketplace add s977043/river-review
 
 ### 2. プラグインを追加する
 
-`codex plugin add` は `PLUGIN@MARKETPLACE` 形式で指定します（`codex plugin add --help`）。マーケットプレイス名は `codex plugin marketplace list` で確認してください。
-
 ```bash
 codex plugin marketplace list
-codex plugin add river-review@<マーケットプレイス名>
+codex plugin add river-review@river-review-marketplace
+codex plugin list
 ```
+
+### 3. 差分をレビューする
+
+一覧で `river-review@river-review-marketplace` が `installed, enabled` と表示されることを確認します。そのリポジトリで Codex の新しいセッションを開き、「`$river-review:river-review-code` で現在の差分をレビューして」と依頼します。
 
 ### Codex で使えるもの
 

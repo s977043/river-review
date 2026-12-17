@@ -4,6 +4,8 @@ River Review is distributed as a plugin for Claude Code and Codex. This page is 
 
 For normal plugin use, **no River Review-specific LLM API key is required**. The agent's own model applies the skills.
 
+Sign in to Claude Code or Codex. In a Git repository, edit a tracked file and check the changes with `git diff`. Run slash commands inside Claude Code and `codex plugin` commands in your terminal.
+
 ## Claude Code
 
 ### 1. Add the marketplace
@@ -48,12 +50,15 @@ codex plugin marketplace add s977043/river-review
 
 ### 2. Add the plugin
 
-`codex plugin add` takes a `PLUGIN@MARKETPLACE` argument (`codex plugin add --help`). Check the marketplace name with `codex plugin marketplace list`.
-
 ```bash
 codex plugin marketplace list
-codex plugin add river-review@<marketplace-name>
+codex plugin add river-review@river-review-marketplace
+codex plugin list
 ```
+
+### 3. Review your changes
+
+Check that `river-review@river-review-marketplace` is listed as `installed, enabled`. Start a new Codex session in that repository and ask “Use `$river-review:river-review-code` to review my current changes.”
 
 ### What Codex can use
 
