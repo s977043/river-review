@@ -351,6 +351,20 @@ describe('convertJunitToQaEvidence', () => {
     );
   });
 
+  test('the first gap keeps the time warning when earlier gaps fill the limit', () => {
+    const mapping = Object.fromEntries(
+      Array.from({ length: JUNIT_LIMITS.gapItems }, (_, i) => ['AC-' + i, ['absent-' + i]])
+    );
+    mapping['AC-last'] = ['renders header'];
+    const { evidence } = convert(MIXED, mapping);
+    const last = byAc(evidence).get('AC-last');
+    assert.equal(last.status, 'PASS');
+    assert.equal(last.attempts, undefined);
+    assert.match(evidence.gaps.items.at(-1), /omitted/);
+    assert.match(evidence.gaps.items[0], /Missing startedAt for 1 AC\. Supply --started-at/);
+    assertAccepted(evidence);
+  });
+
   test('startedAt fills the attempt for testcases whose suite has no timestamp', () => {
     const startedAt = '2026-12-02T09:00:00+09:00';
     const result = convert(MIXED, { 'AC-1': ['renders header'] }, { startedAt });
@@ -477,6 +491,7 @@ describe('convertJunitToQaEvidence', () => {
       evidence.gaps.items[0],
       'Converted from JUnit XML. Expected values, basis, assertions, command, exit code, ' +
         'execution.runner and environment.os are not in JUnit and are left unfilled. ' +
+        'Missing startedAt for 1 AC. Supply --started-at. ' +
         'The given command and exit code are not recorded for the 1 AC whose attempts are ' +
         'left out.'
     );
@@ -496,6 +511,7 @@ describe('convertJunitToQaEvidence', () => {
         ['FAIL', undefined],
       ]
     );
+    assert.match(evidence.gaps.items[0], /Missing startedAt for 2 ACs/);
     assert.match(
       evidence.gaps.items[0],
       / The given command is not recorded for the 2 ACs whose attempts are left out\.$/
@@ -532,6 +548,7 @@ describe('convertJunitToQaEvidence', () => {
       evidence.gaps.items[0],
       'Converted from JUnit XML. Expected values, basis, assertions, command, exit code, ' +
         'execution.runner and environment.os are not in JUnit and are left unfilled. ' +
+        'Missing startedAt for 1 AC. Supply --started-at. ' +
         'The given command and exit code are not recorded for the 1 AC whose attempts are ' +
         'left out (recorded in the attempts of the other ACs).'
     );

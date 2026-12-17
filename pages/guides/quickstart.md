@@ -37,9 +37,10 @@ Codex もマーケットプレイスから導入します。
 
 ```text
 codex plugin marketplace add s977043/river-review
+codex plugin marketplace list
 ```
 
-Codex で使えるのは同梱スキルです。プラグインの追加手順は [プラグインを導入する](./plugin/install.md) を参照してください。
+一覧で追加したマーケットプレイスの名前を確認し、`codex plugin add river-review@NAME` の `NAME` をその名前に置き換えて実行します。次に Codex で「river-review-code スキルで現在の差分をレビューして」と依頼します。[詳しい導入手順](./plugin/install.md)
 
 ## Path C: GitHub Actions で PR 後レビューを追加する
 
