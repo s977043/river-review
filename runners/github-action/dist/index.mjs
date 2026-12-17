@@ -55433,7 +55433,7 @@ const normalizePlatform = (platform) => {
     return 'Unknown';
 };
 let _platformHeaders;
-const getPlatformHeaders = () => {
+const detect_platform_getPlatformHeaders = () => {
     return (_platformHeaders ?? (_platformHeaders = getPlatformProperties()));
 };
 //# sourceMappingURL=detect-platform.mjs.map
@@ -59612,7 +59612,7 @@ const getRootConfigPath = async () => {
     if (configDir) {
         return configDir;
     }
-    const os = getPlatformHeaders()['X-Stainless-OS'];
+    const os = detect_platform_getPlatformHeaders()['X-Stainless-OS'];
     if (os === 'Windows') {
         const appData = (0,env/* readEnv */.s)('APPDATA');
         if (appData) {
@@ -59637,7 +59637,7 @@ const getRootConfigPath = async () => {
     return null;
 };
 const supportsLocalConfigFiles = () => {
-    const runtime = getPlatformHeaders()['X-Stainless-Runtime'];
+    const runtime = detect_platform_getPlatformHeaders()['X-Stainless-Runtime'];
     return runtime === 'node' || runtime === 'deno';
 };
 const getActiveProfileName = async () => {
@@ -79394,7 +79394,7 @@ var BaseAnthropic = /* @__PURE__ */ (() => {
                     'User-Agent': this.getUserAgent(),
                     'X-Stainless-Retry-Count': String(retryCount),
                     'X-Stainless-Timeout': String(Math.trunc(timeout / 1000)),
-                    ...getPlatformHeaders(),
+                    ...detect_platform_getPlatformHeaders(),
                     ...(this._options.dangerouslyAllowBrowser ?
                         { 'anthropic-dangerous-direct-browser-access': 'true' }
                         : undefined),
@@ -81195,7 +81195,7 @@ class APIConnectionError extends APIError {
             this.cause = cause;
     }
 }
-class APIConnectionTimeoutError extends APIConnectionError {
+class error_APIConnectionTimeoutError extends APIConnectionError {
     constructor({ message } = {}) {
         super({ message: message ?? 'Request timed out.' });
     }
@@ -81523,7 +81523,7 @@ function shims_makeReadableStream(...args) {
     }
     return new ReadableStream(...args);
 }
-function shims_ReadableStreamFrom(iterable) {
+function shims_ReadableStreamFrom(iterable, strategy) {
     let iter = Symbol.asyncIterator in iterable ? iterable[Symbol.asyncIterator]() : iterable[Symbol.iterator]();
     return shims_makeReadableStream({
         start() { },
@@ -81539,7 +81539,7 @@ function shims_ReadableStreamFrom(iterable) {
         async cancel() {
             await iter.return?.();
         },
-    });
+    }, strategy);
 }
 /**
  * Most browsers don't yet have async iterable support for ReadableStream,
@@ -82037,10 +82037,13 @@ class streaming_Stream {
      * Decodes an SSE response into parsed JSON events.
      *
      * The resulting stream can be consumed only once, ignores events after `[DONE]`, and
-     * surfaces API error payloads as `APIError` instances. When
+     * surfaces API error payloads as `APIError` instances in the default `legacy` mode.
+     * In `events` mode, every parsed JSON payload remains a stream item. When
      * `synthesizeEventData` is enabled, each item also includes its SSE event name.
+     * Custom factories that wrap this method should forward the optional fifth
+     * argument to preserve the selected delivery mode.
      */
-    static fromSSEResponse(response, controller, client, synthesizeEventData) {
+    static fromSSEResponse(response, controller, client, synthesizeEventData, streamMode = 'legacy') {
         let consumed = false;
         const logger = client ? loggerFor(client) : console;
         async function* iterator() {
@@ -82065,15 +82068,20 @@ class streaming_Stream {
                         receivedCompletionSentinel = true;
                         break;
                     }
-                    if (sse.event === null || !sse.event.startsWith('thread.')) {
-                        let data;
-                        try {
-                            data = JSON.parse(sse.data);
-                        }
-                        catch {
-                            logger.error(`Could not parse message into JSON:`);
-                            logger.error(`From chunk:`);
-                            throw new SyntaxError('Error reading response: malformed server-sent event JSON.');
+                    let data;
+                    try {
+                        data = JSON.parse(sse.data);
+                    }
+                    catch {
+                        logger.error(`Could not parse message into JSON:`);
+                        logger.error(`From chunk:`);
+                        throw new SyntaxError('Error reading response: malformed server-sent event JSON.');
+                    }
+                    if (streamMode === 'legacy') {
+                        if (sse.event?.startsWith('thread.')) {
+                            // SAFETY: Named SSE events use the public stream's event/data envelope; Item is the caller-selected API event contract.
+                            yield { event: sse.event, data };
+                            continue;
                         }
                         if (sse.event === 'error') {
                             throw new APIError(undefined, data?.error ?? data, undefined, response.headers);
@@ -82081,21 +82089,8 @@ class streaming_Stream {
                         if (data && data.error) {
                             throw new APIError(undefined, data.error, undefined, response.headers);
                         }
-                        yield synthesizeEventData ? { event: sse.event, data } : data;
                     }
-                    else {
-                        let data;
-                        try {
-                            data = JSON.parse(sse.data);
-                        }
-                        catch {
-                            logger.error(`Could not parse message into JSON:`);
-                            logger.error(`From chunk:`);
-                            throw new SyntaxError('Error reading response: malformed server-sent event JSON.');
-                        }
-                        // SAFETY: Named SSE events use the public stream's event/data envelope; Item is the caller-selected API event contract.
-                        yield { event: sse.event, data };
-                    }
+                    yield synthesizeEventData ? { event: sse.event, data } : data;
                 }
                 done = true;
             }
@@ -82637,9 +82632,9 @@ async function parse_defaultParseResponse(client, props) {
             // Note: there is an invariant here that isn't represented in the type system
             // that if you set `stream: true` the response type must also be `Stream<T>`
             if (props.options.__streamClass) {
-                return props.options.__streamClass.fromSSEResponse(response, props.controller, client, props.options.__synthesizeEventData);
+                return props.options.__streamClass.fromSSEResponse(response, props.controller, client, props.options.__synthesizeEventData, props.options.__streamMode);
             }
-            return streaming_Stream.fromSSEResponse(response, props.controller, client, props.options.__synthesizeEventData);
+            return streaming_Stream.fromSSEResponse(response, props.controller, client, props.options.__synthesizeEventData, props.options.__streamMode);
         }
         // fetch refuses to read the body when the status code is 204.
         if (response.status === 204) {
@@ -82707,7 +82702,7 @@ function addRequestID(value, response) {
 //# sourceMappingURL=parse.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/version.mjs
 /** Version of the installed OpenAI SDK package. */
-const openai_version_VERSION = '7.34.0'; // x-release-please-version
+const openai_version_VERSION = '7.74.1'; // x-release-please-version
 //# sourceMappingURL=version.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/internal/detect-platform.mjs
 
@@ -82862,11 +82857,19 @@ const detect_platform_normalizePlatform = (platform) => {
     return 'Unknown';
 };
 let detect_platform_platformHeaders;
-const detect_platform_getPlatformHeaders = () => {
+const internal_detect_platform_getPlatformHeaders = () => {
     return (detect_platform_platformHeaders ?? (detect_platform_platformHeaders = detect_platform_getPlatformProperties()));
 };
 //# sourceMappingURL=detect-platform.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/internal/request-options.mjs
+// Carry the request callback across asynchronous preparation without modifying
+// the caller's rejection (which can be frozen, shared, or a primitive).
+class RequestPreparationFailure {
+    constructor(cause, onCallFinished) {
+        this.cause = cause;
+        this.onCallFinished = onCallFinished;
+    }
+}
 const jsonRequestBodyObservers = new WeakMap();
 /** Observes values produced by the actual JSON request serializer without changing them. */
 function observeJSONRequestBody(body, observer) {
@@ -83475,9 +83478,7 @@ const stringify_array_prefix_generators = {
     indices(prefix, key) {
         return String(prefix) + '[' + key + ']';
     },
-    repeat(prefix) {
-        return String(prefix);
-    },
+    repeat: String,
 };
 const stringify_push_to_array = function push_to_array(arr, value_or_array) {
     Array.prototype.push.apply(arr, values_isArray(value_or_array) ? value_or_array : [value_or_array]);
@@ -83762,6 +83763,9 @@ const endpoints = new Map([
     ['us', 'https://us.api.openai.com/v1'],
     ['eu', 'https://eu.api.openai.com/v1'],
     ['ae', 'https://ae.api.openai.com/v1'],
+    ['au', 'https://au.api.openai.com/v1'],
+    ['in', 'https://in.api.openai.com/v1'],
+    ['jp', 'https://jp.api.openai.com/v1'],
 ]);
 /** Resolves an explicit residency selection before client options are inherited. */
 function resolveDataResidency(options) {
@@ -83773,7 +83777,7 @@ function resolveDataResidency(options) {
     }
     const endpoint = endpoints.get(options.dataResidency);
     if (endpoint === undefined) {
-        throw new error_OpenAIError('Invalid `dataResidency`; expected one of: global, us, eu, ae.');
+        throw new error_OpenAIError('Invalid `dataResidency`; expected one of: global, us, eu, ae, au, in, jp.');
     }
     return endpoint;
 }
@@ -84269,7 +84273,7 @@ class WorkloadIdentityAuth {
         });
         if (!response.ok) {
             const errorText = await response.text();
-            let body = undefined;
+            let body;
             try {
                 body = JSON.parse(errorText);
             }
@@ -84557,7 +84561,7 @@ function exchangeDeadline(timeout, callerSignal) {
     const deadline = new AbortController();
     const timer = timeout === undefined
         ? undefined
-        : setTimeout(() => deadline.abort(new APIConnectionTimeoutError()), timeout);
+        : setTimeout(() => deadline.abort(new error_APIConnectionTimeoutError()), timeout);
     const timerHandle = timer;
     if (typeof timerHandle === 'object' &&
         timerHandle !== null &&
@@ -84997,7 +85001,7 @@ class X509WorkloadIdentityAuth {
         }
         const remaining = timeout - (performance.now() - scope.monotonicStartedAt);
         if (remaining <= 0) {
-            throw new APIConnectionTimeoutError();
+            throw new error_APIConnectionTimeoutError();
         }
         return remaining;
     }
@@ -85430,6 +85434,7 @@ function prepareX509ClientClone(inherited, overrides, credential, currentlyX509)
 
 
 
+
 const brand_privateStreamingFile = /* @__PURE__ */ Symbol('brand.privateStreamingFile');
 /**
  * Wrap a stream as an uploadable file without reading it into memory.
@@ -85567,12 +85572,17 @@ const uploads_isAsyncIterable = (value) => value != null && typeof value === 'ob
  */
 const uploads_maybeMultipartFormRequestOptions = async (opts, fetch, formOptions) => {
     if (!uploads_hasUploadableValue(opts.body)) {
-        return opts;
+        // Retain endpoint-specific filename policy if an upload is added before serialization.
+        return opts.__metadata?.['finalizeMultipart'] === true && formOptions?.stripFilenames === false
+            ? { ...opts, __metadata: { ...opts.__metadata, preserveMultipartFilenames: true } }
+            : opts;
     }
-    if (hasStreamingUploadableValue(opts.body)) {
-        return createStreamingFormRequestOptions(opts, formOptions);
-    }
-    return { ...opts, body: await uploads_createForm(opts.body, fetch, formOptions) };
+    // Already encoded uploads retain their eager capture semantics. Only requests
+    // that were still ordinary objects need a second classification before sending.
+    const finalizedOptions = opts.__metadata?.['finalizeMultipart'] === true
+        ? { ...opts, __metadata: { ...opts.__metadata, finalizeMultipart: false } }
+        : opts;
+    return await prepareMultipart(finalizedOptions, fetch, formOptions);
 };
 /**
  * Encodes a request body as multipart form data even when no file is present.
@@ -85580,12 +85590,22 @@ const uploads_maybeMultipartFormRequestOptions = async (opts, fetch, formOptions
  * Streaming uploads produce a lazy multipart `ReadableStream` and an explicit
  * boundary header; other values are materialized into platform `FormData`.
  */
-const uploads_multipartFormRequestOptions = async (opts, fetch, formOptions) => {
-    if (hasStreamingUploadableValue(opts.body)) {
-        return createStreamingFormRequestOptions(opts, formOptions);
+const uploads_multipartFormRequestOptions = (opts, fetch, formOptions) => prepareMultipart(opts, fetch, formOptions);
+async function prepareMultipart(opts, fetch, formOptions) {
+    const { onCallFinished } = opts;
+    try {
+        if (hasStreamingUploadableValue(opts.body)) {
+            return createStreamingFormRequestOptions(opts, formOptions);
+        }
+        return { ...opts, body: await uploads_createForm(opts.body, fetch, formOptions) };
     }
-    return { ...opts, body: await uploads_createForm(opts.body, fetch, formOptions) };
-};
+    catch (error) {
+        if (onCallFinished) {
+            throw new RequestPreparationFailure(error, onCallFinished);
+        }
+        throw error;
+    }
+}
 const uploads_supportsFormDataMap = /* @__PURE__ */ new WeakMap();
 /**
  * node-fetch doesn't support the global FormData object in recent node versions. Instead of sending
@@ -85705,14 +85725,45 @@ const snapshotPreservedUploadEntries = (entries, filenames) => {
     }
     return snapshot;
 };
+// Streaming multipart bodies remain visible to preparation hooks, but their fields
+// and response discriminator are captured together at request construction.
+const streamingFormFinalizers = new WeakMap();
+const finalizeStreamingFormRequestOptions = (opts) => {
+    if (typeof opts.body !== 'object' || opts.body === null) {
+        return;
+    }
+    const finalize = streamingFormFinalizers.get(opts.body);
+    if (finalize) {
+        opts.stream = finalize();
+        streamingFormFinalizers.delete(opts.body);
+    }
+};
 const createStreamingFormRequestOptions = (opts, options = {}) => {
     const entries = iterateFormEntries(opts.body);
     const preservedFilenames = options.stripFilenames === false ? new WeakMap() : undefined;
-    const multipartEntries = preservedFilenames
+    let multipartEntries = preservedFilenames
         ? snapshotPreservedUploadEntries(entries, preservedFilenames)
         : entries;
     const boundary = `openai-${Math.random().toString(36).slice(2)}`;
-    const body = shims_ReadableStreamFrom(iterateMultipartBody(multipartEntries, boundary, options, preservedFilenames));
+    async function* multipartBody() {
+        yield* iterateMultipartBody(multipartEntries, boundary, options, preservedFilenames);
+    }
+    // Do not prefetch multipart entries before request preparation has finished.
+    const body = shims_ReadableStreamFrom(multipartBody(), opts.__metadata?.['streamFromBody'] === true ? { highWaterMark: 0 } : undefined);
+    const originalBody = opts.body;
+    if (opts.__metadata?.['streamFromBody'] === true &&
+        typeof originalBody === 'object' &&
+        originalBody !== null) {
+        streamingFormFinalizers.set(body, () => {
+            const capturedBody = { ...originalBody };
+            const capturedEntries = iterateFormEntries(capturedBody);
+            multipartEntries = preservedFilenames
+                ? snapshotPreservedUploadEntries(capturedEntries, preservedFilenames)
+                : capturedEntries;
+            const stream = Object.getOwnPropertyDescriptor(capturedBody, 'stream')?.value;
+            return stream === true || stream === 'true';
+        });
+    }
     return {
         ...opts,
         body,
@@ -86126,37 +86177,36 @@ const path_createPathTagFunction = (pathEncoder = path_encodeURIPath) => functio
  */
 const path_path = /* @__PURE__ */ path_createPathTagFunction(path_encodeURIPath);
 //# sourceMappingURL=path.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/resources/chat/completions/messages.mjs
+;// CONCATENATED MODULE: ./node_modules/openai/internal/query-request-options.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
-
-
-
-function resolveResourceRequestOptions(options, buildOptions) {
-    return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
+const queryPositionKeys = [
     'headers',
     'maxRetries',
-    'stream',
+    'onRetry',
+    'onCallFinished',
     'timeout',
-    'httpAgent',
-    'fetchOptions',
     'signal',
     'idempotencyKey',
+    'query',
+];
+const explicitKeys = [
+    'method',
+    'path',
+    'body',
+    'stream',
+    'httpAgent',
+    'fetchOptions',
     'defaultBaseURL',
     '__metadata',
     '__binaryRequest',
     '__binaryResponse',
     '__streamClass',
+    '__streamMode',
     '__security',
     '__synthesizeEventData',
-]);
+];
+const allowedKeys = new Set(queryPositionKeys);
+const requestKeys = new Set([...queryPositionKeys, ...explicitKeys]);
 function normalizeRequestOptionsForQuery(value, queryKeys, options) {
     if (typeof value !== 'object' || value === null)
         return undefined;
@@ -86164,18 +86214,17 @@ function normalizeRequestOptionsForQuery(value, queryKeys, options) {
     // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
     const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
     const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
+    const requestOnly = keys.some((key) => requestKeys.has(key) && !queryKeys.includes(key));
     if (!requestOnly)
         return undefined;
     // Declared query fields, including stream, must use the query argument.
     // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
+    if (options !== undefined || keys.some((key) => !requestKeys.has(key) || queryKeys.includes(key))) {
         throw new TypeError('Query parameters and request options must be passed as separate arguments.');
     }
     // The query position must not gain authority to change the request destination
     // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
+    if (keys.some((key) => !allowedKeys.has(key))) {
         throw new TypeError('Pass transport overrides in the explicit request options argument.');
     }
     // Copy only the validated fields. Spreading value would reintroduce undefined
@@ -86186,14 +86235,24 @@ function normalizeRequestOptionsForQuery(value, queryKeys, options) {
         return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
     }));
 }
+//# sourceMappingURL=query-request-options.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/chat/completions/messages.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+function resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
 /**
  * Given a list of messages comprising a conversation, the model will return a response.
  */
 class completions_messages_Messages extends resource_APIResource {
     list(completionID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -86205,30 +86264,6 @@ class completions_messages_Messages extends resource_APIResource {
     }
 }
 //# sourceMappingURL=messages.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/lib/chat-completions/streaming.mjs
-function normalizeChatCompletionChunk(chunk) {
-    if (!Array.isArray(chunk?.choices)) {
-        // SAFETY: This is an opaque provider record, with no choices to normalize.
-        // Preserve the existing SSE pass-through; the SDK does not validate these records.
-        return chunk;
-    }
-    return {
-        ...chunk,
-        choices: chunk.choices.map((choice) => ({ ...choice, finish_reason: choice.finish_reason ?? null })),
-    };
-}
-function normalizeChatCompletionStream(stream) {
-    const iterator = stream[Symbol.asyncIterator].bind(stream);
-    stream[Symbol.asyncIterator] = async function* normalizedChunks() {
-        const source = { [Symbol.asyncIterator]: iterator };
-        for await (const chunk of source) {
-            yield normalizeChatCompletionChunk(chunk);
-        }
-    };
-    // SAFETY: The installed iterator normalizes every wire chunk before exposing it.
-    return stream;
-}
-//# sourceMappingURL=streaming.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/error.mjs
 /** @deprecated Import from ./core/error instead */
 
@@ -86543,7 +86578,7 @@ const nativeDateConstructorSource = functionToString.call(Date);
 const nativeFunctionConstructorSource = functionToString.call(Function);
 const trustedIntrinsicPrototypes = new Set([
     APIConnectionError.prototype,
-    APIConnectionTimeoutError.prototype,
+    error_APIConnectionTimeoutError.prototype,
     APIError.prototype,
     error_OpenAIError.prototype,
     APIUserAbortError.prototype,
@@ -87583,6 +87618,7 @@ class EventStream {
         // references to `this` before the `super()` constructor call returns.
         setTimeout(() => {
             let failed = false;
+            // oxlint-disable-next-line promise/catch-or-return -- Executor errors go through #handleError; exceptions thrown by user listeners must remain observable.
             Promise.resolve()
                 .then(executor)
                 .catch((error) => {
@@ -88142,6 +88178,7 @@ _EventStream_connectedPromise = new WeakMap(), _EventStream_resolveConnectedProm
         const error = args[0];
         __classPrivateFieldSet(this, _EventStream_terminalFailure, __classPrivateFieldGet(this, _EventStream_terminalFailure, "f") ?? { kind: 'abort', error }, "f");
         if (!__classPrivateFieldGet(this, _EventStream_catchingPromiseCreated, "f") && !hasListeners) {
+            // oxlint-disable-next-line promise/catch-or-return -- Surface an unobserved stream error as an unhandled rejection.
             Promise.reject(error);
         }
         __classPrivateFieldGet(this, _EventStream_rejectConnectedPromise, "f").call(this, error);
@@ -88161,6 +88198,7 @@ _EventStream_connectedPromise = new WeakMap(), _EventStream_resolveConnectedProm
             // - await runner.done()
             // - await runner.finalChatCompletion()
             // - etc.
+            // oxlint-disable-next-line promise/catch-or-return -- Surface an unobserved stream error as an unhandled rejection.
             Promise.reject(error);
         }
         __classPrivateFieldGet(this, _EventStream_rejectConnectedPromise, "f").call(this, error);
@@ -88970,6 +89008,30 @@ const parser_partialParse = (input) => parseJSON(input, Allow.ALL ^ Allow.NUM);
 ;// CONCATENATED MODULE: ./node_modules/openai/streaming.mjs
 /** @deprecated Import from ./core/streaming instead */
 
+//# sourceMappingURL=streaming.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/lib/chat-completions/streaming.mjs
+function normalizeChatCompletionChunk(chunk) {
+    if (!Array.isArray(chunk?.choices)) {
+        // SAFETY: This is an opaque provider record, with no choices to normalize.
+        // Preserve the existing SSE pass-through; the SDK does not validate these records.
+        return chunk;
+    }
+    return {
+        ...chunk,
+        choices: chunk.choices.map((choice) => ({ ...choice, finish_reason: choice.finish_reason ?? null })),
+    };
+}
+function normalizeChatCompletionStream(stream) {
+    const iterator = stream[Symbol.asyncIterator].bind(stream);
+    stream[Symbol.asyncIterator] = async function* normalizedChunks() {
+        const source = { [Symbol.asyncIterator]: iterator };
+        for await (const chunk of source) {
+            yield normalizeChatCompletionChunk(chunk);
+        }
+    };
+    // SAFETY: The installed iterator normalizes every wire chunk before exposing it.
+    return stream;
+}
 //# sourceMappingURL=streaming.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/lib/ChatCompletionStream.mjs
 var _ChatCompletionStream_instances, _ChatCompletionStream_params, _ChatCompletionStream_rejectsUnfinishedTurns, _ChatCompletionStream_audioDoneChoiceIndexes, _ChatCompletionStream_choiceEventStates, _ChatCompletionStream_currentChatCompletionSnapshot, _ChatCompletionStream_hasAutoParseableTool, _ChatCompletionStream_partialJSONParseBudget, _ChatCompletionStream_beginRequest, _ChatCompletionStream_getChoiceEventState, _ChatCompletionStream_addChunk, _ChatCompletionStream_emitToolCallDoneEvent, _ChatCompletionStream_emitContentDoneEvents, _ChatCompletionStream_validateStructuredSnapshots, _ChatCompletionStream_endRequest, _ChatCompletionStream_accumulateChatCompletion;
@@ -90779,60 +90841,12 @@ class ChatCompletionStreamingRunner extends ChatCompletionStream {
 
 
 
+
 function completions_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const completions_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function completions_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => completions_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !completions_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
+function withBodyFinalization(options, finalization) {
+    return { ...options, __metadata: { ...options.__metadata, ...finalization } };
 }
 /**
  * Given a list of messages comprising a conversation, the model will return a response.
@@ -90844,13 +90858,10 @@ class completions_Completions extends resource_APIResource {
     }
     create(body, options) {
         return this._client
-            .post('/chat/completions', completions_resolveResourceRequestOptions(options, (options) => ({
-            body,
-            ...options,
-            stream: body.stream ?? false,
-            __security: { bearerAuth: true },
-        })))
-            ._thenUnwrap((result) => body.stream ? normalizeChatCompletionStream(result) : result);
+            .post('/chat/completions', completions_resolveResourceRequestOptions(options, (options) => withBodyFinalization({ body, ...options, stream: body.stream ?? false, __security: { bearerAuth: true } }, { streamFromBody: true })))
+            ._thenUnwrap((result, props) => props.options.stream
+            ? normalizeChatCompletionStream(result)
+            : result);
     }
     /**
      * Get a stored chat completion. Only Chat Completions that have been created with
@@ -90886,9 +90897,9 @@ class completions_Completions extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = completions_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'metadata', 'model', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'metadata', 'model', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -90956,7 +90967,6 @@ chat_Chat.Completions = completions_Completions;
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
 
 
-
 //# sourceMappingURL=index.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/chat/index.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
@@ -90968,60 +90978,9 @@ chat_Chat.Completions = completions_Completions;
 
 
 
+
 function admin_api_keys_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const admin_api_keys_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function admin_api_keys_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => admin_api_keys_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !admin_api_keys_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class AdminAPIKeys extends resource_APIResource {
     /**
@@ -91060,9 +91019,9 @@ class AdminAPIKeys extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = admin_api_keys_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -91091,71 +91050,65 @@ class AdminAPIKeys extends resource_APIResource {
     }
 }
 //# sourceMappingURL=admin-api-keys.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/api-key-settings.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+function api_key_settings_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class APIKeySettings extends resource_APIResource {
+    /**
+     * Retrieve the organization policy for creating new project-attached keys.
+     *
+     * @example
+     * ```ts
+     * const organizationAPIKeySettings =
+     *   await client.admin.organization.apiKeySettings.retrieve();
+     * ```
+     */
+    retrieve(options) {
+        return this._client.get('/organization/api_key_settings', api_key_settings_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Update which project-attached keys can be created. Requires organization.read
+     * and organization.write. Omitted key types retain their current policy.
+     *
+     * @example
+     * ```ts
+     * const organizationAPIKeySettings =
+     *   await client.admin.organization.apiKeySettings.update({
+     *     creation: {
+     *       user_owned_project_keys: { allowed: true },
+     *     },
+     *   });
+     * ```
+     */
+    update(body, options) {
+        return this._client.post('/organization/api_key_settings', api_key_settings_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=api-key-settings.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/audit-logs.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
 
 
+
 function audit_logs_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const audit_logs_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function audit_logs_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => audit_logs_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !audit_logs_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 /**
  * List user actions and configuration changes within this organization.
  */
 class AuditLogs extends resource_APIResource {
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = audit_logs_normalizeRequestOptionsForQuery(query, [
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, [
             'actor_emails',
             'actor_ids',
             'after',
@@ -91167,8 +91120,8 @@ class AuditLogs extends resource_APIResource {
             'resource_ids',
             'tenant_only',
         ], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -91185,60 +91138,9 @@ class AuditLogs extends resource_APIResource {
 
 
 
+
 function certificates_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const certificates_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function certificates_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => certificates_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !certificates_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class certificates_Certificates extends resource_APIResource {
     /**
@@ -91263,9 +91165,9 @@ class certificates_Certificates extends resource_APIResource {
         })));
     }
     retrieve(certificateID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = certificates_normalizeRequestOptionsForQuery(query, ['include'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['include'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -91294,9 +91196,9 @@ class certificates_Certificates extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = certificates_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -91415,83 +91317,114 @@ class DataRetention extends resource_APIResource {
     }
 }
 //# sourceMappingURL=data-retention.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/external-keys.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+function external_keys_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class organization_external_keys_ExternalKeys extends resource_APIResource {
+    /**
+     * Add an external key config for an organization
+     *
+     * @example
+     * ```ts
+     * const externalKey =
+     *   await client.admin.organization.externalKeys.create({
+     *     external_id: 'external_id',
+     *     kms_arn: 'kms_arn',
+     *     name: 'name',
+     *     role_arn: 'arn:aws:iam::123456789012:role/example-role',
+     *     type: 'aws',
+     *   });
+     * ```
+     */
+    create(body, options) {
+        return this._client.post('/organization/external_keys', external_keys_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Retrieve a stored external key registration for the user's organization.
+     *
+     * @example
+     * ```ts
+     * const externalKey =
+     *   await client.admin.organization.externalKeys.retrieve(
+     *     'external_key_id',
+     *   );
+     * ```
+     */
+    retrieve(externalKeyID, options) {
+        return this._client.get(path_path `/organization/external_keys/${externalKeyID}`, external_keys_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    list(query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order', 'purpose'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList('/organization/external_keys', (CursorPage), external_keys_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Delete an external key config for the user's organization
+     *
+     * @example
+     * ```ts
+     * const externalKey =
+     *   await client.admin.organization.externalKeys.delete(
+     *     'external_key_id',
+     *   );
+     * ```
+     */
+    delete(externalKeyID, options) {
+        return this._client.delete(path_path `/organization/external_keys/${externalKeyID}`, external_keys_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Validate an external key config for the user's organization
+     *
+     * @example
+     * ```ts
+     * const response =
+     *   await client.admin.organization.externalKeys.validate(
+     *     'external_key_id',
+     *   );
+     * ```
+     */
+    validate(externalKeyID, options) {
+        return this._client.post(path_path `/organization/external_keys/${externalKeyID}/validate`, external_keys_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=external-keys.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/external-storage.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
 
 
 
 function external_storage_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const external_storage_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function external_storage_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => external_storage_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !external_storage_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
-}
 class ExternalStorage extends resource_APIResource {
-    /**
-     * Register one customer-managed external storage configuration.
-     *
-     * @example
-     * ```ts
-     * const externalStorageConfiguration =
-     *   await client.admin.organization.externalStorage.create({
-     *     project_id: 'proj_123',
-     *     provider: {
-     *       bucket: 'bucket',
-     *       role_arn: 'role_arn',
-     *       type: 'aws',
-     *     },
-     *   });
-     * ```
-     */
     create(body, options) {
         return this._client.post('/organization/external_storage', external_storage_resolveResourceRequestOptions(options, (options) => ({
             body,
@@ -91517,9 +91450,9 @@ class ExternalStorage extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = external_storage_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order', 'project_id'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order', 'project_id'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -91573,65 +91506,20 @@ class ExternalStorage extends resource_APIResource {
 
 
 
+
 function invites_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const invites_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function invites_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => invites_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !invites_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class organization_invites_Invites extends resource_APIResource {
     /**
      * Create an invite for a user to the organization. The invite must be accepted by
      * the user before they have access to the organization.
+     *
+     * Admin API keys currently cannot create invites with `role=owner`, even if the
+     * key has all permissions and was created by an organization owner. To invite an
+     * organization owner, use the
+     * [Members page](https://platform.openai.com/settings/organization/team) while
+     * signed in as an organization owner.
      *
      * @example
      * ```ts
@@ -91667,9 +91555,9 @@ class organization_invites_Invites extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = invites_normalizeRequestOptionsForQuery(query, ['after', 'limit'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -91703,60 +91591,9 @@ class organization_invites_Invites extends resource_APIResource {
 
 
 
+
 function roles_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const roles_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function roles_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => roles_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !roles_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class Roles extends resource_APIResource {
     /**
@@ -91811,9 +91648,9 @@ class Roles extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = roles_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -91841,65 +91678,58 @@ class Roles extends resource_APIResource {
     }
 }
 //# sourceMappingURL=roles.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/service-tier-settings.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+function service_tier_settings_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class ServiceTierSettings extends resource_APIResource {
+    /**
+     * Retrieve the enabled tiers for the organization bound to the Admin API key.
+     *
+     * @example
+     * ```ts
+     * const organizationServiceTierSettings =
+     *   await client.admin.organization.serviceTierSettings.retrieve();
+     * ```
+     */
+    retrieve(options) {
+        return this._client.get('/organization/service_tier_settings', service_tier_settings_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Choose which service tiers requests in this organization can use. Requires
+     * organization.read and organization.write. See
+     * [`service_tier` in the Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create).
+     *
+     * @example
+     * ```ts
+     * const organizationServiceTierSettings =
+     *   await client.admin.organization.serviceTierSettings.update(
+     *     { enabled_tiers: 'all' },
+     *   );
+     * ```
+     */
+    update(body, options) {
+        return this._client.post('/organization/service_tier_settings', service_tier_settings_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=service-tier-settings.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/spend-alerts.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
 
 
 
+
 function spend_alerts_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const spend_alerts_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function spend_alerts_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => spend_alerts_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !spend_alerts_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class SpendAlerts extends resource_APIResource {
     /**
@@ -91971,9 +91801,9 @@ class SpendAlerts extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = spend_alerts_normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -92061,6 +91891,50 @@ class SpendLimit extends resource_APIResource {
     }
 }
 //# sourceMappingURL=spend-limit.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/text-watermarking.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+function text_watermarking_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class TextWatermarking extends resource_APIResource {
+    /**
+     * Get the organization's default text watermarking model selection. Available only
+     * to organizations enabled for text watermarking. Otherwise, returns HTTP 403 with
+     * code text_watermarking_unavailable, even with a valid Admin API key.
+     *
+     * @example
+     * ```ts
+     * const organizationTextWatermarking =
+     *   await client.admin.organization.textWatermarking.retrieve();
+     * ```
+     */
+    retrieve(options) {
+        return this._client.get('/organization/text_watermarking', text_watermarking_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Replace the organization's default text watermarking model selection. Available
+     * only to organizations enabled for text watermarking. Otherwise, returns HTTP 403
+     * with code text_watermarking_unavailable, even with a valid Admin API key.
+     *
+     * @example
+     * ```ts
+     * const organizationTextWatermarking =
+     *   await client.admin.organization.textWatermarking.update();
+     * ```
+     */
+    update(body, options) {
+        return this._client.post('/organization/text_watermarking', text_watermarking_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=text-watermarking.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/usage.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
 
@@ -92147,7 +92021,7 @@ class Usage extends resource_APIResource {
      * ```ts
      * const response =
      *   await client.admin.organization.usage.costs({
-     *     start_time: 0,
+     *     start_time: 1796256000,
      *   });
      * ```
      */
@@ -92171,7 +92045,6 @@ class Usage extends resource_APIResource {
      */
     decisions(query, options) {
         return this._client.get('/organization/usage/decisions', usage_resolveResourceRequestOptions(options, (options) => ({
-            // Null optional filters mean unset; empty query values fail backend parsing.
             query: Object.fromEntries(Object.entries(query).filter(([, value]) => value !== null)),
             ...options,
             __security: { adminAPIKeyAuth: true },
@@ -92292,60 +92165,9 @@ class Usage extends resource_APIResource {
 
 
 
+
 function groups_roles_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const groups_roles_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function groups_roles_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => groups_roles_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !groups_roles_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class roles_Roles extends resource_APIResource {
     /**
@@ -92387,9 +92209,9 @@ class roles_Roles extends resource_APIResource {
         })));
     }
     list(groupID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = groups_roles_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -92425,60 +92247,9 @@ class roles_Roles extends resource_APIResource {
 
 
 
+
 function users_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const users_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function users_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => users_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !users_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class groups_users_Users extends resource_APIResource {
     /**
@@ -92520,9 +92291,9 @@ class groups_users_Users extends resource_APIResource {
         })));
     }
     list(groupID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = users_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -92562,60 +92333,9 @@ class groups_users_Users extends resource_APIResource {
 
 
 
+
 function groups_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const groups_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function groups_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => groups_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !groups_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class Groups extends resource_APIResource {
     constructor() {
@@ -92676,9 +92396,9 @@ class Groups extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = groups_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -92708,69 +92428,172 @@ class Groups extends resource_APIResource {
 Groups.Users = groups_users_Users;
 Groups.Roles = roles_Roles;
 //# sourceMappingURL=groups.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/health/alert-rules.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+function alert_rules_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class AlertRules extends resource_APIResource {
+    /**
+     * Create an organization-owned health alert rule.
+     *
+     * @example
+     * ```ts
+     * const healthAlertRule =
+     *   await client.admin.organization.health.alertRules.create({
+     *     condition: {
+     *       threshold: 0,
+     *       window_seconds: 300,
+     *       type: 'error_rate',
+     *     },
+     *     name: 'x',
+     *   });
+     * ```
+     */
+    create(body, options) {
+        return this._client.post('/organization/health/alert_rules', alert_rules_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Retrieve the current configuration of an organization-owned health alert rule.
+     *
+     * @example
+     * ```ts
+     * const healthAlertRule =
+     *   await client.admin.organization.health.alertRules.retrieve(
+     *     'alertrule_ecc2efdd09bd231a9ad9bd2aada37aa7',
+     *   );
+     * ```
+     */
+    retrieve(alertRuleID, options) {
+        return this._client.get(path_path `/organization/health/alert_rules/${alertRuleID}`, alert_rules_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Update an organization-owned health alert rule using its current version.
+     * Omitted fields are preserved.
+     *
+     * @example
+     * ```ts
+     * const healthAlertRule =
+     *   await client.admin.organization.health.alertRules.update(
+     *     'alertrule_ecc2efdd09bd231a9ad9bd2aada37aa7',
+     *     { expected_version: 1 },
+     *   );
+     * ```
+     */
+    update(alertRuleID, body, options) {
+        return this._client.post(path_path `/organization/health/alert_rules/${alertRuleID}`, alert_rules_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    list(query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['enabled', 'limit', 'page', 'type'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList('/organization/health/alert_rules', (pagination_TokenPage), alert_rules_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Delete an organization-owned health alert rule using its current version.
+     *
+     * @example
+     * ```ts
+     * const deletedHealthAlertRule =
+     *   await client.admin.organization.health.alertRules.delete(
+     *     'alertrule_ecc2efdd09bd231a9ad9bd2aada37aa7',
+     *     { expected_version: 1 },
+     *   );
+     * ```
+     */
+    delete(alertRuleID, query, options) {
+        return this._client.delete(path_path `/organization/health/alert_rules/${alertRuleID}`, alert_rules_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=alert-rules.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/health/alerts.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+function alerts_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class Alerts extends resource_APIResource {
+    /**
+     * Retrieve an immutable trigger or recovery snapshot, retained for 30 days.
+     *
+     * @example
+     * ```ts
+     * const healthAlert =
+     *   await client.admin.organization.health.alerts.retrieve(
+     *     'alert_id',
+     *   );
+     * ```
+     */
+    retrieve(alertID, options) {
+        return this._client.get(path_path `/organization/health/alerts/${alertID}`, alerts_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=alerts.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/health/health.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+
+class Health extends resource_APIResource {
+    constructor() {
+        super(...arguments);
+        this.alerts = new Alerts(this._client);
+        this.alertRules = new AlertRules(this._client);
+    }
+}
+Health.Alerts = Alerts;
+Health.AlertRules = AlertRules;
+//# sourceMappingURL=health.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/projects/api-keys.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
 
 
 
 function api_keys_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const api_keys_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function api_keys_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => api_keys_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !api_keys_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
-}
 class projects_api_keys_APIKeys extends resource_APIResource {
     /**
-     * Retrieves an API key in the project.
+     * Retrieves an API key's current retained metadata in the project.
+     *
+     * Set `include_disabled=true` to retrieve disabled or revoked keys, or active keys
+     * whose owners have lost project access. Revoked keys return `status: "inactive"`.
+     * Without this option, existing not-found responses are preserved. Keys whose
+     * owner or redacted value is no longer retained return `404` even when
+     * `include_disabled=true`.
      *
      * @example
      * ```ts
@@ -92782,15 +92605,28 @@ class projects_api_keys_APIKeys extends resource_APIResource {
      * ```
      */
     retrieve(apiKeyID, params, options) {
-        const { project_id } = params;
+        const { project_id, ...query } = params;
         return this._client.get(path_path `/organization/projects/${project_id}/api_keys/${apiKeyID}`, api_keys_resolveResourceRequestOptions(options, (options) => ({
+            query,
             ...options,
             __security: { adminAPIKeyAuth: true },
         })));
     }
     /**
-     * Updates the expiration of an existing API key in the project, including a
-     * service-account-owned key. Requires permission to write project API keys.
+     * Updates the scopes, expiration, or monthly hard spend limit of an existing
+     * project API key, including keys owned by service accounts. Requires permission
+     * to write project API keys.
+     *
+     * Provide at least one of `scopes`, `expires_in_seconds`, or `spend_limit`.
+     * Omitted fields stay unchanged. Set `spend_limit` to `null` to remove the limit.
+     *
+     * `scopes` replaces the key's scope restrictions using the same scope identifiers
+     * as the dashboard. An empty array means All permissions, subject to the owner's
+     * effective access; it does not mean no access. Use `["api.all.read"]` for
+     * read-only access or specific scopes such as `["api.files.read"]` for restricted
+     * access. This does not change user or service-account roles or grant admin
+     * permissions. Scope changes follow the same authentication-cache propagation as
+     * dashboard edits.
      *
      * Provide `expires_in_seconds` to set the expiration relative to this request. The
      * value must satisfy the organization's and project's expiry policies. Expired
@@ -92802,7 +92638,10 @@ class projects_api_keys_APIKeys extends resource_APIResource {
      * const projectAPIKey =
      *   await client.admin.organization.projects.apiKeys.update(
      *     'api_key_id',
-     *     { project_id: 'project_id', expires_in_seconds: 1 },
+     *     {
+     *       project_id: 'project_id',
+     *       scopes: ['api.all.read'],
+     *     },
      *   );
      * ```
      */
@@ -92815,9 +92654,9 @@ class projects_api_keys_APIKeys extends resource_APIResource {
         })));
     }
     list(projectID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = api_keys_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'owner_project_access'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'owner_project_access', 'status'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -92828,10 +92667,12 @@ class projects_api_keys_APIKeys extends resource_APIResource {
         })));
     }
     /**
-     * Deletes an API key from the project.
+     * Deletes an API key from the project, including keys owned by service accounts.
      *
-     * Returns confirmation of the key deletion, or an error if the key belonged to a
-     * service account.
+     * Requires permission to write project API keys. Deleting a service-account key
+     * does not delete the service account or its other keys.
+     *
+     * Returns confirmation of the key deletion.
      *
      * @example
      * ```ts
@@ -92856,66 +92697,15 @@ class projects_api_keys_APIKeys extends resource_APIResource {
 
 
 
+
 function projects_certificates_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const projects_certificates_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function projects_certificates_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => projects_certificates_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !projects_certificates_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
-}
 class projects_certificates_Certificates extends resource_APIResource {
     list(projectID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = projects_certificates_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -93133,66 +92923,15 @@ class ModelPermissions extends resource_APIResource {
 
 
 
+
 function rate_limits_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const rate_limits_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function rate_limits_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => rate_limits_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !rate_limits_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
-}
 class projects_rate_limits_RateLimits extends resource_APIResource {
     listRateLimits(projectID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = rate_limits_normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -93229,60 +92968,9 @@ class projects_rate_limits_RateLimits extends resource_APIResource {
 
 
 
+
 function projects_roles_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const projects_roles_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function projects_roles_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => projects_roles_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !projects_roles_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class projects_roles_Roles extends resource_APIResource {
     /**
@@ -93344,9 +93032,9 @@ class projects_roles_Roles extends resource_APIResource {
         })));
     }
     list(projectID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = projects_roles_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -93377,65 +93065,61 @@ class projects_roles_Roles extends resource_APIResource {
     }
 }
 //# sourceMappingURL=roles.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/projects/service-tier-settings.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+function projects_service_tier_settings_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class service_tier_settings_ServiceTierSettings extends resource_APIResource {
+    /**
+     * Retrieve the configured default and enabled service tiers for a project.
+     *
+     * @example
+     * ```ts
+     * const projectServiceTierSettings =
+     *   await client.admin.organization.projects.serviceTierSettings.retrieve(
+     *     'project_id',
+     *   );
+     * ```
+     */
+    retrieve(projectID, options) {
+        return this._client.get(path_path `/organization/projects/${projectID}/service_tier_settings`, projects_service_tier_settings_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Update the default or enabled service tiers atomically. Supply at least one
+     * field. Omitted fields keep their current values.
+     *
+     * @example
+     * ```ts
+     * const projectServiceTierSettings =
+     *   await client.admin.organization.projects.serviceTierSettings.update(
+     *     'project_id',
+     *     { default: 'standard' },
+     *   );
+     * ```
+     */
+    update(projectID, body, options) {
+        return this._client.post(path_path `/organization/projects/${projectID}/service_tier_settings`, projects_service_tier_settings_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=service-tier-settings.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/projects/spend-alerts.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
 
 
 
+
 function projects_spend_alerts_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const projects_spend_alerts_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function projects_spend_alerts_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => projects_spend_alerts_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !projects_spend_alerts_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class spend_alerts_SpendAlerts extends resource_APIResource {
     /**
@@ -93514,9 +93198,9 @@ class spend_alerts_SpendAlerts extends resource_APIResource {
         })));
     }
     list(projectID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = projects_spend_alerts_normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -93614,6 +93298,60 @@ class spend_limit_SpendLimit extends resource_APIResource {
     }
 }
 //# sourceMappingURL=spend-limit.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/projects/text-watermarking.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+function projects_text_watermarking_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class text_watermarking_TextWatermarking extends resource_APIResource {
+    /**
+     * Get a project's effective text watermarking model selection. Available only to
+     * organizations enabled for text watermarking. Otherwise, returns HTTP 403 with
+     * code text_watermarking_unavailable, even with a valid Admin API key.
+     *
+     * @example
+     * ```ts
+     * const projectTextWatermarking =
+     *   await client.admin.organization.projects.textWatermarking.retrieve(
+     *     'proj_123',
+     *   );
+     * ```
+     */
+    retrieve(projectID, options) {
+        return this._client.get(path_path `/organization/projects/${projectID}/text_watermarking`, projects_text_watermarking_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Replace a project's text watermarking selection or restore the organization
+     * default. Available only to organizations enabled for text watermarking.
+     * Otherwise, returns HTTP 403 with code text_watermarking_unavailable, even with a
+     * valid Admin API key.
+     *
+     * @example
+     * ```ts
+     * const projectTextWatermarking =
+     *   await client.admin.organization.projects.textWatermarking.update(
+     *     'proj_123',
+     *     {
+     *       enabled_model_ids: ['model-id'],
+     *       source: 'project_override',
+     *     },
+     *   );
+     * ```
+     */
+    update(projectID, body, options) {
+        return this._client.post(path_path `/organization/projects/${projectID}/text_watermarking`, projects_text_watermarking_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=text-watermarking.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/projects/groups/roles.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
 
@@ -93712,60 +93450,9 @@ class groups_roles_Roles extends resource_APIResource {
 
 
 
+
 function groups_groups_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const groups_groups_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function groups_groups_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => groups_groups_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !groups_groups_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class groups_Groups extends resource_APIResource {
     constructor() {
@@ -93812,9 +93499,9 @@ class groups_Groups extends resource_APIResource {
         })));
     }
     list(projectID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = groups_groups_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -93846,6 +93533,165 @@ class groups_Groups extends resource_APIResource {
 }
 groups_Groups.Roles = groups_roles_Roles;
 //# sourceMappingURL=groups.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/projects/health/alert-rules.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+function health_alert_rules_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class alert_rules_AlertRules extends resource_APIResource {
+    /**
+     * Create a project-owned health alert rule. Project filters are bound to the URL
+     * project.
+     *
+     * @example
+     * ```ts
+     * const healthAlertRule =
+     *   await client.admin.organization.projects.health.alertRules.create(
+     *     'x',
+     *     {
+     *       condition: {
+     *         threshold: 0,
+     *         window_seconds: 300,
+     *         type: 'error_rate',
+     *       },
+     *       name: 'x',
+     *     },
+     *   );
+     * ```
+     */
+    create(projectID, body, options) {
+        return this._client.post(path_path `/organization/projects/${projectID}/health/alert_rules`, health_alert_rules_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Retrieve the current configuration of a health alert rule owned by this project.
+     *
+     * @example
+     * ```ts
+     * const healthAlertRule =
+     *   await client.admin.organization.projects.health.alertRules.retrieve(
+     *     'alertrule_ecc2efdd09bd231a9ad9bd2aada37aa7',
+     *     { project_id: 'x' },
+     *   );
+     * ```
+     */
+    retrieve(alertRuleID, params, options) {
+        const { project_id } = params;
+        return this._client.get(path_path `/organization/projects/${project_id}/health/alert_rules/${alertRuleID}`, health_alert_rules_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Update a project-owned health alert rule using its current version. Omitted
+     * fields are preserved.
+     *
+     * @example
+     * ```ts
+     * const healthAlertRule =
+     *   await client.admin.organization.projects.health.alertRules.update(
+     *     'alertrule_ecc2efdd09bd231a9ad9bd2aada37aa7',
+     *     { project_id: 'x', expected_version: 1 },
+     *   );
+     * ```
+     */
+    update(alertRuleID, params, options) {
+        const { project_id, ...body } = params;
+        return this._client.post(path_path `/organization/projects/${project_id}/health/alert_rules/${alertRuleID}`, health_alert_rules_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    list(projectID, query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['enabled', 'limit', 'page', 'type'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList(path_path `/organization/projects/${projectID}/health/alert_rules`, (pagination_TokenPage), health_alert_rules_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Delete a project-owned health alert rule using its current version.
+     *
+     * @example
+     * ```ts
+     * const deletedHealthAlertRule =
+     *   await client.admin.organization.projects.health.alertRules.delete(
+     *     'alertrule_ecc2efdd09bd231a9ad9bd2aada37aa7',
+     *     { project_id: 'x', expected_version: 1 },
+     *   );
+     * ```
+     */
+    delete(alertRuleID, params, options) {
+        const { project_id, expected_version } = params;
+        return this._client.delete(path_path `/organization/projects/${project_id}/health/alert_rules/${alertRuleID}`, health_alert_rules_resolveResourceRequestOptions(options, (options) => ({
+            query: { expected_version },
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=alert-rules.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/projects/health/alerts.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+function health_alerts_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class alerts_Alerts extends resource_APIResource {
+    /**
+     * Retrieve a retained notification owned by this project using an organization
+     * Admin API key.
+     *
+     * @example
+     * ```ts
+     * const healthAlert =
+     *   await client.admin.organization.projects.health.alerts.retrieve(
+     *     'alert_id',
+     *     { project_id: 'x' },
+     *   );
+     * ```
+     */
+    retrieve(alertID, params, options) {
+        const { project_id } = params;
+        return this._client.get(path_path `/organization/projects/${project_id}/health/alerts/${alertID}`, health_alerts_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=alerts.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/projects/health/health.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+
+class health_Health extends resource_APIResource {
+    constructor() {
+        super(...arguments);
+        this.alerts = new alerts_Alerts(this._client);
+        this.alertRules = new alert_rules_AlertRules(this._client);
+    }
+}
+health_Health.Alerts = alerts_Alerts;
+health_Health.AlertRules = alert_rules_AlertRules;
+//# sourceMappingURL=health.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/projects/service-accounts/api-keys.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
 
@@ -93883,60 +93729,9 @@ class service_accounts_api_keys_APIKeys extends resource_APIResource {
 
 
 
+
 function service_accounts_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const service_accounts_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function service_accounts_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => service_accounts_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !service_accounts_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class projects_service_accounts_service_accounts_ServiceAccounts extends resource_APIResource {
     constructor() {
@@ -94003,9 +93798,9 @@ class projects_service_accounts_service_accounts_ServiceAccounts extends resourc
         })));
     }
     list(projectID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = service_accounts_normalizeRequestOptionsForQuery(query, ['after', 'limit'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -94138,60 +93933,9 @@ class users_roles_Roles extends resource_APIResource {
 
 
 
+
 function users_users_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const users_users_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function users_users_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => users_users_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !users_users_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class users_users_Users extends resource_APIResource {
     constructor() {
@@ -94258,9 +94002,9 @@ class users_users_Users extends resource_APIResource {
         })));
     }
     list(projectID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = users_users_normalizeRequestOptionsForQuery(query, ['after', 'limit'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -94324,60 +94068,15 @@ users_users_Users.Roles = users_roles_Roles;
 
 
 
+
+
+
+
+
+
+
 function projects_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const projects_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function projects_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => projects_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !projects_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class projects_Projects extends resource_APIResource {
     constructor() {
@@ -94387,6 +94086,7 @@ class projects_Projects extends resource_APIResource {
         this.apiKeys = new projects_api_keys_APIKeys(this._client);
         this.rateLimits = new projects_rate_limits_RateLimits(this._client);
         this.modelPermissions = new ModelPermissions(this._client);
+        this.serviceTierSettings = new service_tier_settings_ServiceTierSettings(this._client);
         this.hostedToolPermissions = new HostedToolPermissions(this._client);
         this.groups = new groups_Groups(this._client);
         this.roles = new projects_roles_Roles(this._client);
@@ -94394,6 +94094,8 @@ class projects_Projects extends resource_APIResource {
         this.spendLimit = new spend_limit_SpendLimit(this._client);
         this.spendAlerts = new spend_alerts_SpendAlerts(this._client);
         this.certificates = new projects_certificates_Certificates(this._client);
+        this.health = new health_Health(this._client);
+        this.textWatermarking = new text_watermarking_TextWatermarking(this._client);
     }
     /**
      * Create a new project in the organization. Projects can be created and archived,
@@ -94450,9 +94152,9 @@ class projects_Projects extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = projects_normalizeRequestOptionsForQuery(query, ['after', 'include_archived', 'limit'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'include_archived', 'limit'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -94486,6 +94188,7 @@ projects_Projects.ServiceAccounts = projects_service_accounts_service_accounts_S
 projects_Projects.APIKeys = projects_api_keys_APIKeys;
 projects_Projects.RateLimits = projects_rate_limits_RateLimits;
 projects_Projects.ModelPermissions = ModelPermissions;
+projects_Projects.ServiceTierSettings = service_tier_settings_ServiceTierSettings;
 projects_Projects.HostedToolPermissions = HostedToolPermissions;
 projects_Projects.Groups = groups_Groups;
 projects_Projects.Roles = projects_roles_Roles;
@@ -94493,66 +94196,17 @@ projects_Projects.DataRetention = data_retention_DataRetention;
 projects_Projects.SpendLimit = spend_limit_SpendLimit;
 projects_Projects.SpendAlerts = spend_alerts_SpendAlerts;
 projects_Projects.Certificates = projects_certificates_Certificates;
+projects_Projects.Health = health_Health;
+projects_Projects.TextWatermarking = text_watermarking_TextWatermarking;
 //# sourceMappingURL=projects.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/users/roles.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
 
 
 
+
 function organization_users_roles_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const users_roles_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function users_roles_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => users_roles_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !users_roles_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class organization_users_roles_Roles extends resource_APIResource {
     /**
@@ -94594,9 +94248,9 @@ class organization_users_roles_Roles extends resource_APIResource {
         })));
     }
     list(userID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = users_roles_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -94634,60 +94288,9 @@ class organization_users_roles_Roles extends resource_APIResource {
 
 
 
+
 function organization_users_users_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const organization_users_users_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function organization_users_users_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => organization_users_users_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !organization_users_users_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class organization_users_users_Users extends resource_APIResource {
     constructor() {
@@ -94726,9 +94329,9 @@ class organization_users_users_Users extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = organization_users_users_normalizeRequestOptionsForQuery(query, ['after', 'emails', 'limit'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'emails', 'limit'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -94757,6 +94360,219 @@ class organization_users_users_Users extends resource_APIResource {
 }
 organization_users_users_Users.Roles = organization_users_roles_Roles;
 //# sourceMappingURL=users.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/workload-identity-providers/federation-rules.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+function federation_rules_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class FederationRules extends resource_APIResource {
+    /**
+     * Bind verified token attributes to an existing project service account.
+     *
+     * @example
+     * ```ts
+     * const federationRule =
+     *   await client.admin.organization.workloadIdentityProviders.federationRules.create(
+     *     'x',
+     *     {
+     *       attribute_matchers: { foo: 'string' },
+     *       project_id: 'x',
+     *       service_account_id: 'x',
+     *     },
+     *   );
+     * ```
+     */
+    create(workloadIdentityProviderID, body, options) {
+        return this._client.post(path_path `/organization/workload_identity_providers/${workloadIdentityProviderID}/federation_rules`, federation_rules_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Retrieve a federation rule owned by the authenticated organization and provider.
+     *
+     * @example
+     * ```ts
+     * const federationRule =
+     *   await client.admin.organization.workloadIdentityProviders.federationRules.retrieve(
+     *     'x',
+     *     { workload_identity_provider_id: 'x' },
+     *   );
+     * ```
+     */
+    retrieve(workloadIdentityFederationRuleID, params, options) {
+        const { workload_identity_provider_id } = params;
+        return this._client.get(path_path `/organization/workload_identity_providers/${workload_identity_provider_id}/federation_rules/${workloadIdentityFederationRuleID}`, federation_rules_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Update supplied matcher, permission, metadata, or enabled fields.
+     *
+     * @example
+     * ```ts
+     * const federationRule =
+     *   await client.admin.organization.workloadIdentityProviders.federationRules.update(
+     *     'x',
+     *     { workload_identity_provider_id: 'x' },
+     *   );
+     * ```
+     */
+    update(workloadIdentityFederationRuleID, params, options) {
+        const { workload_identity_provider_id, ...body } = params;
+        return this._client.post(path_path `/organization/workload_identity_providers/${workload_identity_provider_id}/federation_rules/${workloadIdentityFederationRuleID}`, federation_rules_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    list(workloadIdentityProviderID, query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order', 'service_account_id'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList(path_path `/organization/workload_identity_providers/${workloadIdentityProviderID}/federation_rules`, (CursorPage), federation_rules_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Delete a federation rule to a project service account.
+     *
+     * @example
+     * ```ts
+     * const federationRuleDeleted =
+     *   await client.admin.organization.workloadIdentityProviders.federationRules.delete(
+     *     'x',
+     *     { workload_identity_provider_id: 'x' },
+     *   );
+     * ```
+     */
+    delete(workloadIdentityFederationRuleID, params, options) {
+        const { workload_identity_provider_id } = params;
+        return this._client.delete(path_path `/organization/workload_identity_providers/${workload_identity_provider_id}/federation_rules/${workloadIdentityFederationRuleID}`, federation_rules_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=federation-rules.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/workload-identity-providers/workload-identity-providers.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+
+
+function workload_identity_providers_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class WorkloadIdentityProviders extends resource_APIResource {
+    constructor() {
+        super(...arguments);
+        this.federationRules = new FederationRules(this._client);
+    }
+    /**
+     * Register an OIDC provider for keyless project service-account authentication.
+     *
+     * @example
+     * ```ts
+     * const workloadIdentityProvider =
+     *   await client.admin.organization.workloadIdentityProviders.create(
+     *     {
+     *       audience: 'x',
+     *       issuer: 'x',
+     *       name: 'x',
+     *       type: 'oidc',
+     *     },
+     *   );
+     * ```
+     */
+    create(body, options) {
+        return this._client.post('/organization/workload_identity_providers', workload_identity_providers_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Retrieve an OIDC provider in the authenticated organization.
+     *
+     * @example
+     * ```ts
+     * const workloadIdentityProvider =
+     *   await client.admin.organization.workloadIdentityProviders.retrieve(
+     *     'x',
+     *   );
+     * ```
+     */
+    retrieve(workloadIdentityProviderID, options) {
+        return this._client.get(path_path `/organization/workload_identity_providers/${workloadIdentityProviderID}`, workload_identity_providers_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Update supplied provider fields, preserving omitted fields.
+     *
+     * @example
+     * ```ts
+     * const workloadIdentityProvider =
+     *   await client.admin.organization.workloadIdentityProviders.update(
+     *     'x',
+     *   );
+     * ```
+     */
+    update(workloadIdentityProviderID, body = {}, options) {
+        return this._client.post(path_path `/organization/workload_identity_providers/${workloadIdentityProviderID}`, workload_identity_providers_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    list(query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList('/organization/workload_identity_providers', (CursorPage), workload_identity_providers_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Delete a provider after deleting all its federation rules.
+     *
+     * @example
+     * ```ts
+     * const workloadIdentityProviderDeleted =
+     *   await client.admin.organization.workloadIdentityProviders.delete(
+     *     'x',
+     *   );
+     * ```
+     */
+    delete(workloadIdentityProviderID, options) {
+        return this._client.delete(path_path `/organization/workload_identity_providers/${workloadIdentityProviderID}`, workload_identity_providers_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+}
+WorkloadIdentityProviders.FederationRules = FederationRules;
+//# sourceMappingURL=workload-identity-providers.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/organization/organization.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
 
@@ -94786,6 +94602,21 @@ organization_users_users_Users.Roles = organization_users_roles_Roles;
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+function organization_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
 class organization_organization_Organization extends resource_APIResource {
     constructor() {
         super(...arguments);
@@ -94797,11 +94628,49 @@ class organization_organization_Organization extends resource_APIResource {
         this.groups = new Groups(this._client);
         this.roles = new Roles(this._client);
         this.dataRetention = new DataRetention(this._client);
+        this.externalKeys = new organization_external_keys_ExternalKeys(this._client);
+        this.workloadIdentityProviders = new WorkloadIdentityProviders(this._client);
         this.externalStorage = new ExternalStorage(this._client);
         this.spendLimit = new SpendLimit(this._client);
         this.spendAlerts = new SpendAlerts(this._client);
         this.certificates = new certificates_Certificates(this._client);
         this.projects = new projects_Projects(this._client);
+        this.health = new Health(this._client);
+        this.serviceTierSettings = new ServiceTierSettings(this._client);
+        this.apiKeySettings = new APIKeySettings(this._client);
+        this.textWatermarking = new TextWatermarking(this._client);
+    }
+    /**
+     * Retrieve the organization bound to the Admin API key. Requires
+     * organization.read.
+     *
+     * @example
+     * ```ts
+     * const organizationProfile =
+     *   await client.admin.organization.retrieve();
+     * ```
+     */
+    retrieve(options) {
+        return this._client.get('/organization', organization_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
+    }
+    /**
+     * Update the organization bound to the Admin API key. Requires organization.write.
+     *
+     * @example
+     * ```ts
+     * const organizationProfile =
+     *   await client.admin.organization.update({ title: 'x' });
+     * ```
+     */
+    update(body, options) {
+        return this._client.post('/organization', organization_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            __security: { adminAPIKeyAuth: true },
+        })));
     }
 }
 organization_organization_Organization.AuditLogs = AuditLogs;
@@ -94812,11 +94681,17 @@ organization_organization_Organization.Users = organization_users_users_Users;
 organization_organization_Organization.Groups = Groups;
 organization_organization_Organization.Roles = Roles;
 organization_organization_Organization.DataRetention = DataRetention;
+organization_organization_Organization.ExternalKeys = organization_external_keys_ExternalKeys;
+organization_organization_Organization.WorkloadIdentityProviders = WorkloadIdentityProviders;
 organization_organization_Organization.ExternalStorage = ExternalStorage;
 organization_organization_Organization.SpendLimit = SpendLimit;
 organization_organization_Organization.SpendAlerts = SpendAlerts;
 organization_organization_Organization.Certificates = certificates_Certificates;
 organization_organization_Organization.Projects = projects_Projects;
+organization_organization_Organization.Health = Health;
+organization_organization_Organization.ServiceTierSettings = ServiceTierSettings;
+organization_organization_Organization.APIKeySettings = APIKeySettings;
+organization_organization_Organization.TextWatermarking = TextWatermarking;
 //# sourceMappingURL=organization.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/admin/admin.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
@@ -94846,6 +94721,14 @@ class Speech extends resource_APIResource {
      * Generates audio from the input text.
      *
      * Returns the audio file content, or a stream of audio events.
+     *
+     * The `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`, `gpt-4o-mini-tts-2025-03-20`, and
+     * `gpt-4o-mini-tts-2025-12-15` models are deprecated and scheduled to shut down on
+     * January 6, 2027. These examples use the existing Speech API; for new
+     * integrations, migrate to `gpt-realtime-2.1-mini` through the
+     * [Realtime API](https://developers.openai.com/api/docs/guides/realtime). See the
+     * [deprecation schedule](https://developers.openai.com/api/docs/deprecations) for
+     * migration details.
      *
      * @example
      * ```ts
@@ -94877,18 +94760,20 @@ class Speech extends resource_APIResource {
 function transcriptions_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
+function transcriptions_withBodyFinalization(options, finalization) {
+    return { ...options, __metadata: { ...options.__metadata, ...finalization } };
+}
 /**
  * Turn audio into text or text into audio.
  */
 class Transcriptions extends resource_APIResource {
     create(body, options) {
-        return this._client.post('/audio/transcriptions', transcriptions_resolveResourceRequestOptions(options, (options) => uploads_multipartFormRequestOptions({
+        return this._client.post('/audio/transcriptions', transcriptions_resolveResourceRequestOptions(options, (options) => uploads_multipartFormRequestOptions(transcriptions_withBodyFinalization(((request) => ({ ...request, __metadata: { model: body.model } }))({
             body,
             ...options,
             stream: body.stream ?? false,
-            __metadata: { model: body.model },
             __security: { bearerAuth: true },
-        }, this._client)));
+        }), { streamFromBody: true }), this._client)));
     }
 }
 //# sourceMappingURL=transcriptions.mjs.map
@@ -94904,12 +94789,105 @@ function translations_resolveResourceRequestOptions(options, buildOptions) {
  */
 class Translations extends resource_APIResource {
     create(body, options) {
-        return this._client.post('/audio/translations', translations_resolveResourceRequestOptions(options, (options) => uploads_multipartFormRequestOptions({ body, ...options, __metadata: { model: body.model }, __security: { bearerAuth: true } }, this._client)));
+        return this._client.post('/audio/translations', translations_resolveResourceRequestOptions(options, (options) => uploads_multipartFormRequestOptions(((request) => ({ ...request, __metadata: { model: body.model } }))({
+            body,
+            ...options,
+            __security: { bearerAuth: true },
+        }), this._client)));
     }
 }
 //# sourceMappingURL=translations.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/audio/voice-consents.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+
+function voice_consents_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+/**
+ * Turn audio into text or text into audio.
+ */
+class VoiceConsents extends resource_APIResource {
+    /**
+     * Upload a voice consent recording.
+     *
+     * @example
+     * ```ts
+     * const voiceConsent =
+     *   await client.audio.voiceConsents.create({
+     *     language: 'language',
+     *     name: 'name',
+     *     recording: fs.createReadStream('path/to/file'),
+     *   });
+     * ```
+     */
+    create(body, options) {
+        return this._client.post('/audio/voice_consents', voice_consents_resolveResourceRequestOptions(options, (options) => uploads_multipartFormRequestOptions({ body, ...options, __security: { bearerAuth: true } }, this._client)));
+    }
+    /**
+     * Retrieves a voice consent recording.
+     *
+     * @example
+     * ```ts
+     * const voiceConsent =
+     *   await client.audio.voiceConsents.retrieve('consent_id');
+     * ```
+     */
+    retrieve(consentID, options) {
+        return this._client.get(path_path `/audio/voice_consents/${consentID}`, voice_consents_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
+    }
+    /**
+     * Updates a voice consent recording (metadata only).
+     *
+     * @example
+     * ```ts
+     * const voiceConsent =
+     *   await client.audio.voiceConsents.update(
+     *     'consent_id',
+     *     { name: 'name' },
+     *   );
+     * ```
+     */
+    update(consentID, body, options) {
+        return this._client.post(path_path `/audio/voice_consents/${consentID}`, voice_consents_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            __security: { bearerAuth: true },
+        })));
+    }
+    list(query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList('/audio/voice_consents', (CursorPage), voice_consents_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            __security: { bearerAuth: true },
+        })));
+    }
+    /**
+     * Deletes a voice consent recording.
+     *
+     * @example
+     * ```ts
+     * const voiceConsentDeleted =
+     *   await client.audio.voiceConsents.delete('consent_id');
+     * ```
+     */
+    delete(consentID, options) {
+        return this._client.delete(path_path `/audio/voice_consents/${consentID}`, voice_consents_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
+    }
+}
+//# sourceMappingURL=voice-consents.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/audio/voices.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
 
 
 function voices_resolveResourceRequestOptions(options, buildOptions) {
@@ -94920,17 +94898,17 @@ function voices_resolveResourceRequestOptions(options, buildOptions) {
  */
 class Voices extends resource_APIResource {
     /**
-     * Create a custom voice you can use for audio output (for example, in
-     * Text-to-Speech and the Realtime API). This requires an audio sample and a
-     * previously uploaded consent recording.
+     * Creates a voice from a text prompt or from a consent recording and an audio
+     * sample.
      *
-     * Send `name`, `audio_sample`, and the `consent` recording ID as multipart form
-     * data. The optional `type` defaults to `audio_sample`.
+     * For prompt-based creation, send `type: "prompt"` with a `name` and `prompt` as
+     * JSON or multipart form data. For creation from an audio sample, send
+     * `type: "audio_sample"` with a `name`, `audio_sample`, and `consent` recording ID
+     * as multipart form data. The type defaults to `audio_sample` when omitted.
      *
-     * Returns the saved voice's metadata. See the
-     * [custom voices guide](https://developers.openai.com/api/docs/guides/text-to-speech#custom-voices)
-     * for requirements and best practices. Custom voices are limited to eligible
-     * customers.
+     * Returns the saved voice's metadata. Voices created from text prompts are
+     * supported only in Live, not in Realtime or the speech endpoint. The response
+     * does not include preview audio.
      *
      * @example
      * ```ts
@@ -94944,10 +94922,32 @@ class Voices extends resource_APIResource {
     create(body, options) {
         return this._client.post('/audio/voices', voices_resolveResourceRequestOptions(options, (options) => uploads_multipartFormRequestOptions({ body, ...options, __security: { bearerAuth: true } }, this._client)));
     }
+    /**
+     * Deletes a voice created from a text prompt or an audio sample.
+     *
+     * Requires voice write permission and access to the voice's project. Access to
+     * voices created from recordings is limited to eligible customers. See the
+     * [custom voices guide](https://developers.openai.com/api/docs/guides/custom-voices).
+     *
+     * Deleting a voice does not delete its consent recording. Deleting an already
+     * deleted voice returns a 404 error.
+     *
+     * @example
+     * ```ts
+     * const voiceDeleted = await client.audio.voices.delete(
+     *   'voice_id',
+     * );
+     * ```
+     */
+    delete(voiceID, options) {
+        return this._client.delete(path_path `/audio/voices/${voiceID}`, voices_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
+    }
 }
 //# sourceMappingURL=voices.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/audio/audio.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
 
 
 
@@ -94964,72 +94964,23 @@ class Audio extends resource_APIResource {
         this.translations = new Translations(this._client);
         this.speech = new Speech(this._client);
         this.voices = new Voices(this._client);
+        this.voiceConsents = new VoiceConsents(this._client);
     }
 }
 Audio.Transcriptions = Transcriptions;
 Audio.Translations = Translations;
 Audio.Speech = Speech;
 Audio.Voices = Voices;
+Audio.VoiceConsents = VoiceConsents;
 //# sourceMappingURL=audio.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/batches.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
 
 
 
+
 function batches_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const batches_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function batches_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => batches_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !batches_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 /**
  * Create large batches of API requests to run asynchronously.
@@ -95052,9 +95003,9 @@ class resources_batches_Batches extends resource_APIResource {
         return this._client.get(path_path `/batches/${batchID}`, batches_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = batches_normalizeRequestOptionsForQuery(query, ['after', 'limit'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -95080,60 +95031,9 @@ class resources_batches_Batches extends resource_APIResource {
 
 
 
+
 function assistants_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const assistants_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function assistants_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => assistants_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !assistants_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 /**
  * Build Assistants that can call models and use tools.
@@ -95178,9 +95078,9 @@ class Assistants extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = assistants_normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -95205,83 +95105,230 @@ class Assistants extends resource_APIResource {
     }
 }
 //# sourceMappingURL=assistants.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/realtime/sessions.mjs
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/automations/invocations.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
 
 
-class sessions_Sessions extends resource_APIResource {
+
+
+
+function invocations_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class Invocations extends resource_APIResource {
     /**
-     * Create an ephemeral API token for use in client-side applications with the
-     * Realtime API. Can be configured with the same session parameters as the
-     * `session.update` client event.
-     *
-     * It responds with a session object, plus a `client_secret` key which contains a
-     * usable ephemeral API token that can be used to authenticate browser clients for
-     * the Realtime API.
+     * Queues a manual delivery without changing the saved schedule.
      *
      * @example
      * ```ts
-     * const session =
-     *   await client.beta.realtime.sessions.create();
+     * const automationInvocation =
+     *   await client.beta.agents.automations.invocations.create(
+     *     'automation_id',
+     *   );
      * ```
      */
-    create(body, options) {
-        return this._client.post('/realtime/sessions', {
-            body,
+    create(automationID, options) {
+        return this._client.post(path_path `/agents/automations/${automationID}/invocations`, invocations_resolveResourceRequestOptions(options, (options) => ({
             ...options,
-            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'assistants=v2' }, options?.headers]),
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
             __security: { bearerAuth: true },
-        });
+        })));
     }
-}
-//# sourceMappingURL=sessions.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/realtime/transcription-sessions.mjs
-
-
-class TranscriptionSessions extends resource_APIResource {
     /**
-     * Create an ephemeral API token for use in client-side applications with the
-     * Realtime API specifically for realtime transcriptions. Can be configured with
-     * the same session parameters as the `transcription_session.update` client event.
-     *
-     * It responds with a session object, plus a `client_secret` key which contains a
-     * usable ephemeral API token that can be used to authenticate browser clients for
-     * the Realtime API.
+     * Retrieves a delivery record for a project-owned automation.
      *
      * @example
      * ```ts
-     * const transcriptionSession =
-     *   await client.beta.realtime.transcriptionSessions.create();
+     * const automationInvocation =
+     *   await client.beta.agents.automations.invocations.retrieve(
+     *     'invocation_id',
+     *     { automation_id: 'automation_id' },
+     *   );
      * ```
      */
-    create(body, options) {
-        return this._client.post('/realtime/transcription_sessions', {
-            body,
+    retrieve(invocationID, params, options) {
+        const { automation_id } = params;
+        return this._client.get(path_path `/agents/automations/${automation_id}/invocations/${invocationID}`, invocations_resolveResourceRequestOptions(options, (options) => ({
             ...options,
-            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'assistants=v2' }, options?.headers]),
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
             __security: { bearerAuth: true },
-        });
+        })));
+    }
+    list(automationID, query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList(path_path `/agents/automations/${automationID}/invocations`, (CursorPage), invocations_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
     }
 }
-//# sourceMappingURL=transcription-sessions.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/realtime/realtime.mjs
+//# sourceMappingURL=invocations.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/automations/automations.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
 
 
 
 
 
-/**
- * @deprecated Realtime has now launched and is generally available. The old beta API is now deprecated.
- */
-class Realtime extends resource_APIResource {
+
+
+function automations_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class Automations extends resource_APIResource {
     constructor() {
         super(...arguments);
-        this.sessions = new sessions_Sessions(this._client);
-        this.transcriptionSessions = new TranscriptionSessions(this._client);
+        this.invocations = new Invocations(this._client);
+    }
+    /**
+     * Saves an active automation without invoking it immediately.
+     *
+     * @example
+     * ```ts
+     * const automation =
+     *   await client.beta.agents.automations.create({
+     *     expression: 'x',
+     *     name: 'x',
+     *     target: {
+     *       environment: { type: 'none' },
+     *       input: [
+     *         {
+     *           content: [{ text: 'text', type: 'input_text' }],
+     *           role: 'user',
+     *         },
+     *       ],
+     *       type: 'new_session',
+     *     },
+     *     timezone: 'x',
+     *     type: 'periodic',
+     *   });
+     * ```
+     */
+    create(body, options) {
+        return this._client.post('/agents/automations', automations_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    /**
+     * Retrieves a project-owned automation.
+     *
+     * @example
+     * ```ts
+     * const automation =
+     *   await client.beta.agents.automations.retrieve(
+     *     'automation_id',
+     *   );
+     * ```
+     */
+    retrieve(automationID, options) {
+        return this._client.get(path_path `/agents/automations/${automationID}`, automations_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    /**
+     * Updates supplied fields; target and metadata replace the whole field.
+     *
+     * @example
+     * ```ts
+     * const automation =
+     *   await client.beta.agents.automations.update(
+     *     'automation_id',
+     *   );
+     * ```
+     */
+    update(automationID, body, options) {
+        return this._client.post(path_path `/agents/automations/${automationID}`, automations_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    list(query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order', 'session_id'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList('/agents/automations', (CursorPage), automations_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    /**
+     * Deletes the automation and prevents future invocations without deleting its
+     * target session.
+     *
+     * @example
+     * ```ts
+     * const automationDeleted =
+     *   await client.beta.agents.automations.delete(
+     *     'automation_id',
+     *   );
+     * ```
+     */
+    delete(automationID, options) {
+        return this._client.delete(path_path `/agents/automations/${automationID}`, automations_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    /**
+     * Pauses future scheduled delivery without stopping an active session.
+     *
+     * @example
+     * ```ts
+     * const automation =
+     *   await client.beta.agents.automations.pause(
+     *     'automation_id',
+     *   );
+     * ```
+     */
+    pause(automationID, options) {
+        return this._client.post(path_path `/agents/automations/${automationID}/pause`, automations_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    /**
+     * Resumes scheduled delivery; one-time automations without a pending invocation
+     * require a future run_at.
+     *
+     * @example
+     * ```ts
+     * const automation =
+     *   await client.beta.agents.automations.resume(
+     *     'automation_id',
+     *   );
+     * ```
+     */
+    resume(automationID, options) {
+        return this._client.post(path_path `/agents/automations/${automationID}/resume`, automations_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
     }
 }
-Realtime.Sessions = sessions_Sessions;
-Realtime.TranscriptionSessions = TranscriptionSessions;
-//# sourceMappingURL=realtime.mjs.map
+Automations.Invocations = Invocations;
+//# sourceMappingURL=automations.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/lib/beta/agents/files.mjs
 
 
@@ -95317,14 +95364,26 @@ function preflight(files, options) {
             (!headers.nulls.has('idempotency-key') && options?.idempotencyKey !== undefined))) {
         throw new error_OpenAIError('Do not reuse an Idempotency-Key across multiple file uploads');
     }
-    const paths = new Set(entries.map(([path]) => path));
+    const paths = { children: new Map() };
     for (const [path] of entries) {
         validateAgentFilePath(path);
-        for (let slash = path.lastIndexOf('/'); slash > 0; slash = path.lastIndexOf('/', slash - 1)) {
-            if (paths.has(path.slice(0, slash))) {
+        // Index components once instead of repeatedly hashing overlapping ancestor prefixes.
+        let node = paths;
+        for (const part of path.split('/')) {
+            if (node.file) {
                 throw new error_OpenAIError('Agent file destinations conflict');
             }
+            let child = node.children.get(part);
+            if (!child) {
+                child = { children: new Map() };
+                node.children.set(part, child);
+            }
+            node = child;
         }
+        if (node.children.size > 0) {
+            throw new error_OpenAIError('Agent file destinations conflict');
+        }
+        node.file = true;
     }
     return entries;
 }
@@ -95380,18 +95439,14 @@ function files_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
 class environments_files_Files extends resource_APIResource {
-    /** Beta: prepare initial hosted file references; uploaded Files API objects remain caller-owned. */
-    prepare(files, options) {
-        return prepareAgentFiles(this._client, files, options);
-    }
-    /** Beta: upload one local file and stage its reference in a live environment. */
-    upload(environmentID, params, options) {
-        return uploadAgentFile(this._client, this, environmentID, params, options);
-    }
     /**
-     * Copies inline bytes or a Files API file into a connected execution environment,
-     * replacing an existing regular file at the same path. Upload between turns and
-     * wait for success before starting the next turn. See
+     * Writes inline bytes or a Files API file, replacing an existing regular file at
+     * the same path. Uploading wakes a suspended session-owned sandbox that supports
+     * restore. Early in that restore, uploads can return success once their files are
+     * durably saved. Later uploads wait for the sandbox to connect. Upload between
+     * turns and wait for all uploads to succeed before sending input. The next turn
+     * waits for all accepted files to be installed. If installation fails after a
+     * successful upload, the session fails and its error identifies the file. See
      * [environment files](https://developers.openai.com/api/docs/guides/agents-api/environments/files).
      *
      * @example
@@ -95399,11 +95454,7 @@ class environments_files_Files extends resource_APIResource {
      * const environmentFile =
      *   await client.beta.agents.environments.files.create(
      *     'environment_id',
-     *     {
-     *       type: 'inline',
-     *       path: '/workspace/example.txt',
-     *       data: 'SGVsbG8K',
-     *     },
+     *     { file_id: 'x', path: 'x', type: 'file_id' },
      *   );
      * ```
      */
@@ -95438,6 +95489,14 @@ class environments_files_Files extends resource_APIResource {
             __security: { bearerAuth: true },
         })));
     }
+    /** Beta: prepare initial hosted file references; uploaded Files API objects remain caller-owned. */
+    prepare(files, options) {
+        return prepareAgentFiles(this._client, files, options);
+    }
+    /** Beta: upload one local file and stage its reference in a live environment. */
+    upload(environmentID, params, options) {
+        return uploadAgentFile(this._client, this, environmentID, params, options);
+    }
 }
 //# sourceMappingURL=files.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/environments/templates.mjs
@@ -95446,60 +95505,9 @@ class environments_files_Files extends resource_APIResource {
 
 
 
+
 function templates_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const templates_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function templates_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => templates_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !templates_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class Templates extends resource_APIResource {
     /**
@@ -95563,9 +95571,9 @@ class Templates extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = templates_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -95608,60 +95616,9 @@ class Templates extends resource_APIResource {
 
 
 
+
 function environments_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const environments_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function environments_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => environments_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !environments_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class environments_Environments extends resource_APIResource {
     constructor() {
@@ -95717,9 +95674,9 @@ class environments_Environments extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = environments_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order', 'type'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order', 'type'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -95742,6 +95699,960 @@ class EnvironmentInfosPage extends CursorPage {
 environments_Environments.Files = environments_files_Files;
 environments_Environments.Templates = Templates;
 //# sourceMappingURL=environments.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/history-stores/sessions.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+
+function sessions_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class sessions_Sessions extends resource_APIResource {
+    list(storeID, query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['limit', 'page'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList(path_path `/agents/history_stores/${storeID}/sessions`, (pagination_TokenPage), sessions_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=sessions.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/history-stores/history-stores.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+
+
+
+function history_stores_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class HistoryStores extends resource_APIResource {
+    constructor() {
+        super(...arguments);
+        this.sessions = new sessions_Sessions(this._client);
+    }
+    /**
+     * Create a history store.
+     *
+     * @example
+     * ```ts
+     * const historyStore =
+     *   await client.beta.agents.historyStores.create({
+     *     name: 'Customer support',
+     *   });
+     * ```
+     */
+    create(body, options) {
+        return this._client.post('/agents/history_stores', history_stores_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    /**
+     * Retrieve a history store.
+     *
+     * @example
+     * ```ts
+     * const historyStore =
+     *   await client.beta.agents.historyStores.retrieve(
+     *     'store_id',
+     *   );
+     * ```
+     */
+    retrieve(storeID, options) {
+        return this._client.get(path_path `/agents/history_stores/${storeID}`, history_stores_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    /**
+     * Update a history store name or metadata.
+     *
+     * @example
+     * ```ts
+     * const historyStore =
+     *   await client.beta.agents.historyStores.update(
+     *     'store_id',
+     *     { name: 'Customer support' },
+     *   );
+     * ```
+     */
+    update(storeID, body, options) {
+        return this._client.post(path_path `/agents/history_stores/${storeID}`, history_stores_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    list(query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['limit', 'page'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList('/agents/history_stores', (pagination_TokenPage), history_stores_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    /**
+     * Delete a history store without deleting its source sessions.
+     *
+     * @example
+     * ```ts
+     * const historyStoreDeleted =
+     *   await client.beta.agents.historyStores.delete('store_id');
+     * ```
+     */
+    delete(storeID, options) {
+        return this._client.delete(path_path `/agents/history_stores/${storeID}`, history_stores_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+}
+HistoryStores.Sessions = sessions_Sessions;
+//# sourceMappingURL=history-stores.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/memory-stores/notes.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+
+function notes_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class Notes extends resource_APIResource {
+    /**
+     * Create a memory note.
+     *
+     * @example
+     * ```ts
+     * const memoryNote =
+     *   await client.beta.agents.memoryStores.notes.create(
+     *     'store_id',
+     *     { content: 'content', path: 'path' },
+     *   );
+     * ```
+     */
+    create(storeID, body, options) {
+        return this._client.post(path_path `/agents/memory_stores/${storeID}/notes`, notes_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    /**
+     * Retrieve a memory note.
+     *
+     * @example
+     * ```ts
+     * const memoryNote =
+     *   await client.beta.agents.memoryStores.notes.retrieve(
+     *     'note_id',
+     *     { store_id: 'store_id' },
+     *   );
+     * ```
+     */
+    retrieve(noteID, params, options) {
+        const { store_id } = params;
+        return this._client.get(path_path `/agents/memory_stores/${store_id}/notes/${noteID}`, notes_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    /**
+     * Update a memory note.
+     *
+     * @example
+     * ```ts
+     * const memoryNote =
+     *   await client.beta.agents.memoryStores.notes.update(
+     *     'note_id',
+     *     {
+     *       store_id: 'store_id',
+     *       content: 'content',
+     *       expected_revision: 0,
+     *     },
+     *   );
+     * ```
+     */
+    update(noteID, params, options) {
+        const { store_id, ...body } = params;
+        return this._client.post(path_path `/agents/memory_stores/${store_id}/notes/${noteID}`, notes_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    list(storeID, query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList(path_path `/agents/memory_stores/${storeID}/notes`, (CursorPage), notes_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    /**
+     * Delete a memory note.
+     *
+     * @example
+     * ```ts
+     * const memoryNoteDeleted =
+     *   await client.beta.agents.memoryStores.notes.delete(
+     *     'note_id',
+     *     { store_id: 'store_id', expected_revision: 0 },
+     *   );
+     * ```
+     */
+    delete(noteID, params, options) {
+        const { store_id, expected_revision } = params;
+        return this._client.delete(path_path `/agents/memory_stores/${store_id}/notes/${noteID}`, notes_resolveResourceRequestOptions(options, (options) => ({
+            query: { expected_revision },
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=notes.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/memory-stores/memory-stores.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+
+
+
+function memory_stores_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class memory_stores_MemoryStores extends resource_APIResource {
+    constructor() {
+        super(...arguments);
+        this.notes = new Notes(this._client);
+    }
+    /**
+     * Create a memory store.
+     *
+     * @example
+     * ```ts
+     * const memoryStore =
+     *   await client.beta.agents.memoryStores.create({
+     *     name: 'Customer support',
+     *   });
+     * ```
+     */
+    create(body, options) {
+        return this._client.post('/agents/memory_stores', memory_stores_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    /**
+     * Retrieve a memory store.
+     *
+     * @example
+     * ```ts
+     * const memoryStore =
+     *   await client.beta.agents.memoryStores.retrieve(
+     *     'store_id',
+     *   );
+     * ```
+     */
+    retrieve(storeID, options) {
+        return this._client.get(path_path `/agents/memory_stores/${storeID}`, memory_stores_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    /**
+     * Update a memory store.
+     *
+     * @example
+     * ```ts
+     * const memoryStore =
+     *   await client.beta.agents.memoryStores.update('store_id', {
+     *     name: 'Customer support',
+     *   });
+     * ```
+     */
+    update(storeID, body, options) {
+        return this._client.post(path_path `/agents/memory_stores/${storeID}`, memory_stores_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    list(query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['limit', 'page'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList('/agents/memory_stores', (pagination_TokenPage), memory_stores_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+}
+memory_stores_MemoryStores.Notes = Notes;
+//# sourceMappingURL=memory-stores.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/lib/beta/agents/pages.mjs
+
+
+/** Retain server cursor metadata for legacy Agents items with nullable IDs.
+ * @internal
+ * @yields {T} Each item in server order, failing if pagination cannot advance.
+ */
+async function* agentItems(load) {
+    let after;
+    while (true) {
+        // oxlint-disable-next-line no-await-in-loop -- Each page determines the next cursor.
+        const page = await load(after);
+        yield* page.data;
+        if (!page.has_more) {
+            return;
+        }
+        // Internal SDK read: CursorPage keeps raw metadata but does not expose last_id.
+        // oxlint-disable-next-line prefer-destructuring -- Bracket access intentionally reads a protected internal field.
+        const body = page['body'];
+        // oxlint-disable-next-line unicorn/prefer-at -- Keep published source compatible with ES2020 declarations.
+        const last = page.data[page.data.length - 1];
+        // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Validate only the opaque cursor from response metadata.
+        const cursor = values_isObj(body) && typeof body['last_id'] === 'string' ? body['last_id'] : last?.id;
+        if (!cursor || cursor === after) {
+            throw new error_OpenAIError('Agent pagination cannot advance to the next page');
+        }
+        after = cursor;
+    }
+}
+//# sourceMappingURL=pages.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/lib/beta/agents/result-artifacts.mjs
+var _AgentResultArtifacts_resource, _AgentResultArtifacts_sessionID, _AgentResultArtifacts_turnID;
+
+
+
+/** Beta: artifacts from the exact session and turn represented by a result. */
+class AgentResultArtifacts {
+    constructor(resource, result) {
+        _AgentResultArtifacts_resource.set(this, void 0);
+        _AgentResultArtifacts_sessionID.set(this, void 0);
+        _AgentResultArtifacts_turnID.set(this, void 0);
+        __classPrivateFieldSet(this, _AgentResultArtifacts_resource, resource, "f");
+        __classPrivateFieldSet(this, _AgentResultArtifacts_sessionID, result.session_id, "f");
+        __classPrivateFieldSet(this, _AgentResultArtifacts_turnID, result.turn_id, "f");
+    }
+    /** Find one immutable artifact by its exact hosted path, across all pages. */
+    async retrieve(path, options) {
+        let selected;
+        for await (const artifact of agentItems((after) => __classPrivateFieldGet(this, _AgentResultArtifacts_resource, "f").list(__classPrivateFieldGet(this, _AgentResultArtifacts_sessionID, "f"), {}, { ...options, query: { ...options?.query, after, environment_id: undefined } }))) {
+            if (artifact.session_id === __classPrivateFieldGet(this, _AgentResultArtifacts_sessionID, "f") &&
+                artifact.turn_id === __classPrivateFieldGet(this, _AgentResultArtifacts_turnID, "f") &&
+                artifact.path === path) {
+                if (selected) {
+                    throw new error_OpenAIError('Multiple artifacts match this result and path');
+                }
+                selected = artifact;
+            }
+        }
+        if (!selected) {
+            throw new error_OpenAIError('No artifact matches this result and path');
+        }
+        return selected;
+    }
+    /** Return the native binary response for this result's exact artifact path. */
+    async content(path, options) {
+        const artifact = await this.retrieve(path, options);
+        return __classPrivateFieldGet(this, _AgentResultArtifacts_resource, "f").content(artifact.id, { session_id: __classPrivateFieldGet(this, _AgentResultArtifacts_sessionID, "f") }, options);
+    }
+    /** Stream bytes to a caller-chosen destination; the hosted path never selects a local path. */
+    async download(params, options) {
+        const { path, to } = params;
+        const artifact = await this.retrieve(path, options);
+        const response = await __classPrivateFieldGet(this, _AgentResultArtifacts_resource, "f").content(artifact.id, { session_id: __classPrivateFieldGet(this, _AgentResultArtifacts_sessionID, "f") }, options);
+        if (!response.body) {
+            throw new error_OpenAIError('Artifact response has no content stream');
+        }
+        try {
+            await response.body.pipeTo(to, options?.signal ? { signal: options.signal } : {});
+        }
+        catch (error) {
+            // pipeTo can reject before acquiring a reader, for example when the destination is locked.
+            try {
+                await response.body.cancel();
+            }
+            catch {
+                /* already cancelled or owned by pipeTo */
+            }
+            throw error;
+        }
+        return artifact;
+    }
+}
+_AgentResultArtifacts_resource = new WeakMap(), _AgentResultArtifacts_sessionID = new WeakMap(), _AgentResultArtifacts_turnID = new WeakMap();
+//# sourceMappingURL=result-artifacts.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/artifacts.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+
+
+function artifacts_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class artifacts_Artifacts extends resource_APIResource {
+    /**
+     * Retrieves immutable metadata for one durable session artifact. See
+     * [session artifacts](https://developers.openai.com/api/docs/guides/agents-api/environments/files#openai-hosted-artifacts).
+     *
+     * @example
+     * ```ts
+     * const sessionArtifact =
+     *   await client.beta.agents.sessions.artifacts.retrieve(
+     *     'artifact_id',
+     *     { session_id: 'session_id' },
+     *   );
+     * ```
+     */
+    retrieve(artifactID, params, options) {
+        const { session_id } = params;
+        return this._client.get(path_path `/agents/sessions/${session_id}/artifacts/${artifactID}`, artifacts_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    list(sessionID, query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'environment_id', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList(path_path `/agents/sessions/${sessionID}/artifacts`, (CursorPage), artifacts_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    /**
+     * Deletes an immutable session artifact without deleting its live environment file
+     * or original Files API object. See
+     * [session artifacts](https://developers.openai.com/api/docs/guides/agents-api/environments/files#openai-hosted-artifacts).
+     *
+     * @example
+     * ```ts
+     * const sessionArtifactDeleted =
+     *   await client.beta.agents.sessions.artifacts.delete(
+     *     'artifact_id',
+     *     { session_id: 'session_id' },
+     *   );
+     * ```
+     */
+    delete(artifactID, params, options) {
+        const { session_id } = params;
+        return this._client.delete(path_path `/agents/sessions/${session_id}/artifacts/${artifactID}`, artifacts_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    /**
+     * Downloads immutable session artifact bytes after the execution environment
+     * expires. See
+     * [session artifacts](https://developers.openai.com/api/docs/guides/agents-api/environments/files#openai-hosted-artifacts).
+     *
+     * @example
+     * ```ts
+     * const response =
+     *   await client.beta.agents.sessions.artifacts.content(
+     *     'artifact_id',
+     *     { session_id: 'session_id' },
+     *   );
+     *
+     * const content = await response.blob();
+     * console.log(content);
+     * ```
+     */
+    content(artifactID, params, options) {
+        const { session_id } = params;
+        return this._client.get(path_path `/agents/sessions/${session_id}/artifacts/${artifactID}/content`, artifacts_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            headers: internal_headers_buildHeaders([
+                { 'OpenAI-Beta': 'agents=v1', Accept: 'application/octet-stream' },
+                options?.headers,
+            ]),
+            __security: { bearerAuth: true },
+            __binaryResponse: true,
+        })));
+    }
+    /** Beta: bind artifact lookup and downloads to a completed result's exact session and turn. */
+    forResult(result) {
+        return new AgentResultArtifacts(this, result);
+    }
+}
+//# sourceMappingURL=artifacts.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/events.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+function events_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class sessions_events_Events extends resource_APIResource {
+    /**
+     * Submits message, cancellation, tool-result, or computer-use approval-response
+     * events to a managed agent session. Cancellation can recover a still-open turn
+     * whose backend execution has ended by marking it cancelled and abandoning
+     * unpublished outputs. Saved results, published files, and existing terminal
+     * outcomes are preserved. HTTP 202 confirms acceptance, not durable completion.
+     * See
+     * [session events](https://developers.openai.com/api/docs/guides/agents-api/sessions/events).
+     *
+     * @example
+     * ```ts
+     * await client.beta.agents.sessions.events.create(
+     *   'session_id',
+     *   {
+     *     events: [
+     *       {
+     *         request_id: 'request_id',
+     *         response: {
+     *           decision: 'approve',
+     *           type: 'mcp_tool_call',
+     *         },
+     *         type:
+     *           'agent.session.input.mcp_approval_request_result',
+     *       },
+     *     ],
+     *   },
+     * );
+     * ```
+     */
+    create(sessionID, params, options) {
+        const { 'Idempotency-Key': idempotencyKey, ...body } = params;
+        return this._client.post(path_path `/agents/sessions/${sessionID}/events`, events_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            headers: internal_headers_buildHeaders([
+                {
+                    'OpenAI-Beta': 'agents=v1',
+                    Accept: '*/*',
+                    ...(idempotencyKey != null ? { 'Idempotency-Key': idempotencyKey } : undefined),
+                },
+                options?.headers,
+            ]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    stream(sessionID, query = {}, options) {
+        if (arguments.length < 3) {
+            options = query;
+            query = {};
+        }
+        query = query;
+        return this._client.get(path_path `/agents/sessions/${sessionID}/events`, events_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            headers: internal_headers_buildHeaders([
+                { 'OpenAI-Beta': 'agents=v1', Accept: 'text/event-stream' },
+                options?.headers,
+            ]),
+            stream: true,
+            __streamMode: 'events',
+            __security: { bearerAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=events.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/items.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+
+function items_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class Items extends resource_APIResource {
+    list(sessionID, query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList(path_path `/agents/sessions/${sessionID}/items`, (CursorPage), items_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=items.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/traces.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+
+function traces_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class Traces extends resource_APIResource {
+    list(sessionID, query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList(path_path `/agents/sessions/${sessionID}/traces`, (CursorPage), traces_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=traces.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/subagents/items.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+function subagents_items_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class items_Items extends resource_APIResource {
+    /**
+     * Lists this subagent's own items across all of its turns. See
+     * [subagent workflows](https://developers.openai.com/api/docs/guides/agents-api/multi-agent).
+     *
+     * @example
+     * ```ts
+     * // Automatically fetches more pages as needed.
+     * for await (const agentSessionItem of client.beta.agents.sessions.subagents.items.list(
+     *   'subagent_id',
+     *   { session_id: 'session_id' },
+     * )) {
+     *   // ...
+     * }
+     * ```
+     */
+    list(subagentID, params, options) {
+        const { session_id, ...query } = params;
+        return this._client.getAPIList(path_path `/agents/sessions/${session_id}/subagents/${subagentID}/items`, (CursorPage), subagents_items_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=items.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/subagents/turns/items.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+function turns_items_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class turns_items_Items extends resource_APIResource {
+    /**
+     * Lists items belonging to one turn of this subagent. See
+     * [subagent workflows](https://developers.openai.com/api/docs/guides/agents-api/multi-agent).
+     *
+     * @example
+     * ```ts
+     * // Automatically fetches more pages as needed.
+     * for await (const agentSessionItem of client.beta.agents.sessions.subagents.turns.items.list(
+     *   'turn_id',
+     *   { session_id: 'session_id', subagent_id: 'subagent_id' },
+     * )) {
+     *   // ...
+     * }
+     * ```
+     */
+    list(turnID, params, options) {
+        const { session_id, subagent_id, ...query } = params;
+        return this._client.getAPIList(path_path `/agents/sessions/${session_id}/subagents/${subagent_id}/turns/${turnID}/items`, (CursorPage), turns_items_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=items.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/subagents/turns/turns.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+
+
+function turns_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class Turns extends resource_APIResource {
+    constructor() {
+        super(...arguments);
+        this.items = new turns_items_Items(this._client);
+    }
+    /**
+     * Retrieves a turn belonging to this subagent. See
+     * [subagent workflows](https://developers.openai.com/api/docs/guides/agents-api/multi-agent).
+     *
+     * @example
+     * ```ts
+     * const turn =
+     *   await client.beta.agents.sessions.subagents.turns.retrieve(
+     *     'turn_id',
+     *     {
+     *       session_id: 'session_id',
+     *       subagent_id: 'subagent_id',
+     *     },
+     *   );
+     * ```
+     */
+    retrieve(turnID, params, options) {
+        const { session_id, subagent_id } = params;
+        return this._client.get(path_path `/agents/sessions/${session_id}/subagents/${subagent_id}/turns/${turnID}`, turns_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    /**
+     * Lists all turns of this subagent, including turns after a resume. See
+     * [subagent workflows](https://developers.openai.com/api/docs/guides/agents-api/multi-agent).
+     *
+     * @example
+     * ```ts
+     * // Automatically fetches more pages as needed.
+     * for await (const turn of client.beta.agents.sessions.subagents.turns.list(
+     *   'subagent_id',
+     *   { session_id: 'session_id' },
+     * )) {
+     *   // ...
+     * }
+     * ```
+     */
+    list(subagentID, params, options) {
+        const { session_id, ...query } = params;
+        return this._client.getAPIList(path_path `/agents/sessions/${session_id}/subagents/${subagentID}/turns`, (CursorPage), turns_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+}
+Turns.Items = turns_items_Items;
+//# sourceMappingURL=turns.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/subagents/subagents.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+
+
+
+
+
+function subagents_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class Subagents extends resource_APIResource {
+    constructor() {
+        super(...arguments);
+        this.items = new items_Items(this._client);
+        this.turns = new Turns(this._client);
+    }
+    /**
+     * Retrieves a subagent belonging to this session. See
+     * [subagent workflows](https://developers.openai.com/api/docs/guides/agents-api/multi-agent).
+     *
+     * @example
+     * ```ts
+     * const subagent =
+     *   await client.beta.agents.sessions.subagents.retrieve(
+     *     'subagent_id',
+     *     { session_id: 'session_id' },
+     *   );
+     * ```
+     */
+    retrieve(subagentID, params, options) {
+        const { session_id } = params;
+        return this._client.get(path_path `/agents/sessions/${session_id}/subagents/${subagentID}`, subagents_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    list(sessionID, query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList(path_path `/agents/sessions/${sessionID}/subagents`, (CursorPage), subagents_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+}
+Subagents.Items = items_Items;
+Subagents.Turns = Turns;
+//# sourceMappingURL=subagents.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/turns/items.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+function sessions_turns_items_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class sessions_turns_items_Items extends resource_APIResource {
+    /**
+     * Lists items belonging to one root-agent turn, including its interactions with
+     * subagents. See
+     * [inspecting agent output](https://developers.openai.com/api/docs/guides/agents-api/observability).
+     *
+     * @example
+     * ```ts
+     * // Automatically fetches more pages as needed.
+     * for await (const agentSessionItem of client.beta.agents.sessions.turns.items.list(
+     *   'turn_id',
+     *   { session_id: 'session_id' },
+     * )) {
+     *   // ...
+     * }
+     * ```
+     */
+    list(turnID, params, options) {
+        const { session_id, ...query } = params;
+        return this._client.getAPIList(path_path `/agents/sessions/${session_id}/turns/${turnID}/items`, (ConversationCursorPage), sessions_turns_items_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=items.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/turns/turns.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+
+
+
+function turns_turns_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class turns_Turns extends resource_APIResource {
+    constructor() {
+        super(...arguments);
+        this.items = new sessions_turns_items_Items(this._client);
+    }
+    /**
+     * Retrieves a turn's current status, timestamps, usage, and error. Returns 404 if
+     * the turn does not belong to the session. See
+     * [session turns](https://developers.openai.com/api/docs/guides/agents-api/sessions/manage#inspect-session-turns).
+     *
+     * @example
+     * ```ts
+     * const turn =
+     *   await client.beta.agents.sessions.turns.retrieve(
+     *     'turn_id',
+     *     { session_id: 'session_id' },
+     *   );
+     * ```
+     */
+    retrieve(turnID, params, options) {
+        const { session_id } = params;
+        return this._client.get(path_path `/agents/sessions/${session_id}/turns/${turnID}`, turns_turns_resolveResourceRequestOptions(options, (options) => ({
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+    list(sessionID, query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList(path_path `/agents/sessions/${sessionID}/turns`, (CursorPage), turns_turns_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
+            __security: { bearerAuth: true },
+        })));
+    }
+}
+turns_Turns.Items = sessions_turns_items_Items;
+//# sourceMappingURL=turns.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/lib/agents/turn-state.mjs
 var _TurnState_turnID, _TurnState_turnEnded, _TurnState_eventIDs, _TurnState_calls;
 
@@ -95782,8 +96693,15 @@ class TurnState {
         return true;
     }
     /** Checks session termination after updating the selected turn state. */
-    terminal(event) {
-        return event.type === 'agent.session.failed' || (event.type === 'agent.session.idle' && __classPrivateFieldGet(this, _TurnState_turnEnded, "f"));
+    terminal(event, sessionID) {
+        const type = event.type;
+        return (event.type === 'agent.session.failed' ||
+            (event.type === 'agent.session.expired' && event.session.id === sessionID) ||
+            (type === 'agent.session.budget_reached' &&
+                'session' in event &&
+                event.session?.id === sessionID &&
+                (__classPrivateFieldGet(this, _TurnState_turnID, "f") === undefined || __classPrivateFieldGet(this, _TurnState_turnEnded, "f"))) ||
+            (event.type === 'agent.session.idle' && __classPrivateFieldGet(this, _TurnState_turnEnded, "f")));
     }
     /** Returns each tool call once for the full invocation, including subagent turns. */
     call(event) {
@@ -95824,10 +96742,26 @@ function isInputContent(value) {
     }
     return values_hasOwn(content, 'type') && values_hasOwn(content, field) && typeof content[field] === 'string';
 }
+/** Distinguish explicit failures from ordinary JSON across ESM and CJS imports. @internal */
+const failureReason = Symbol.for('openai.beta.agents.toolFailure');
+/**
+ * Return this value from a local Agents tool to submit a failed call.
+ * The model receives the message verbatim. Only include information safe to share.
+ * Throw unexpected errors instead to keep their details local.
+ */
+function toolFailure(message) {
+    return Object.freeze({ [failureReason]: message });
+}
 //# sourceMappingURL=tool-output.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/lib/beta/agents/tool-stages.mjs
 /** @internal */
 const toolStages = Symbol.for('openai.beta.agents.toolStages');
+/** Opt in to receiving call identity without changing existing callbacks' arguments. @internal */
+const toolContext = Symbol.for('openai.beta.agents.toolContext');
+/** @internal */
+function acceptsToolContext(handler) {
+    return Object.getOwnPropertyDescriptor(handler, toolContext)?.value === true;
+}
 //# sourceMappingURL=tool-stages.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/lib/beta/agents/tool-dispatcher.mjs
 var _AgentToolDispatcher_instances, _AgentToolDispatcher_handlers, _AgentToolDispatcher_options, _AgentToolDispatcher_sessions, _AgentToolDispatcher_controller, _AgentToolDispatcher_onToolError, _AgentToolDispatcher_result, _AgentToolDispatcher_checkAbort, _AgentToolDispatcher_abortError, _AgentToolDispatcher_wait, _AgentToolDispatcher_submit;
@@ -95847,8 +96781,26 @@ function normalizedOutput(value) {
     }
     throw new error_OpenAIError('Tool output must be text, content, a JSON object, or null');
 }
+function failedToolResult(call, error) {
+    return {
+        type: 'agent.session.input.tool_result',
+        turn_id: call.turn_id,
+        call_id: call.call_id,
+        success: false,
+        error,
+    };
+}
 // oxlint-disable-next-line anti-slop/no-object-parameters -- The public AgentToolOutput contract accepts arbitrary JSON-serializable object results.
 function toolResult(call, value) {
+    const failure = values_isObj(value) && Object.getOwnPropertyDescriptor(value, failureReason);
+    if (failure) {
+        const message = failure.value;
+        // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Only a literal string from the handler may cross the model-visible error boundary.
+        if (typeof message !== 'string') {
+            throw new error_OpenAIError('A tool failure message must be a string');
+        }
+        return failedToolResult(call, message);
+    }
     const output = values_isObj(value) ? JSON.stringify(value) : value;
     // Detect unserializable callback results inside the redacted failure boundary.
     const serialized = JSON.stringify(output);
@@ -95904,6 +96856,12 @@ class AgentToolDispatcher {
     }
 }
 _AgentToolDispatcher_handlers = new WeakMap(), _AgentToolDispatcher_options = new WeakMap(), _AgentToolDispatcher_sessions = new WeakMap(), _AgentToolDispatcher_controller = new WeakMap(), _AgentToolDispatcher_onToolError = new WeakMap(), _AgentToolDispatcher_instances = new WeakSet(), _AgentToolDispatcher_result = async function _AgentToolDispatcher_result(call, handler, sessionID) {
+    const context = Object.freeze({
+        tool_name: call.name,
+        session_id: sessionID,
+        turn_id: call.turn_id,
+        call_id: call.call_id,
+    });
     let stage = 'arguments';
     try {
         const args = typeof call.arguments === 'string' ? JSON.parse(call.arguments) : call.arguments;
@@ -95913,25 +96871,24 @@ _AgentToolDispatcher_handlers = new WeakMap(), _AgentToolDispatcher_options = ne
         stage = 'execution';
         // SAFETY: Arguments were parsed as JSON and checked to be a non-null non-array object before invoking the handler.
         const arguments_ = args;
-        const output = await __classPrivateFieldGet(this, _AgentToolDispatcher_instances, "m", _AgentToolDispatcher_wait).call(this, () => __classPrivateFieldGet(this, _AgentToolDispatcher_onToolError, "f") && handler[toolStages]
-            ? handler(arguments_, (value) => {
-                stage = value;
-            })
-            : handler(arguments_));
+        const output = await __classPrivateFieldGet(this, _AgentToolDispatcher_instances, "m", _AgentToolDispatcher_wait).call(this, () => {
+            if (acceptsToolContext(handler)) {
+                return handler(arguments_, context);
+            }
+            if (__classPrivateFieldGet(this, _AgentToolDispatcher_onToolError, "f") && handler[toolStages]) {
+                return handler(arguments_, (value) => {
+                    stage = value;
+                });
+            }
+            return handler(arguments_);
+        });
         stage = 'output';
         return toolResult(call, output);
     }
     catch (error) {
         __classPrivateFieldGet(this, _AgentToolDispatcher_instances, "m", _AgentToolDispatcher_checkAbort).call(this);
         if (__classPrivateFieldGet(this, _AgentToolDispatcher_onToolError, "f")) {
-            const failure = Object.freeze({
-                error,
-                stage,
-                tool_name: call.name,
-                session_id: sessionID,
-                turn_id: call.turn_id,
-                call_id: call.call_id,
-            });
+            const failure = Object.freeze({ ...context, error, stage });
             try {
                 await __classPrivateFieldGet(this, _AgentToolDispatcher_instances, "m", _AgentToolDispatcher_wait).call(this, () => __classPrivateFieldGet(this, _AgentToolDispatcher_onToolError, "f")?.call(this, failure));
             }
@@ -95940,13 +96897,7 @@ _AgentToolDispatcher_handlers = new WeakMap(), _AgentToolDispatcher_options = ne
                 __classPrivateFieldGet(this, _AgentToolDispatcher_instances, "m", _AgentToolDispatcher_checkAbort).call(this);
             }
         }
-        return {
-            type: 'agent.session.input.tool_result',
-            turn_id: call.turn_id,
-            call_id: call.call_id,
-            success: false,
-            error: 'Tool handler failed.',
-        };
+        return failedToolResult(call, 'Tool handler failed.');
     }
 }, _AgentToolDispatcher_checkAbort = function _AgentToolDispatcher_checkAbort() {
     if (__classPrivateFieldGet(this, _AgentToolDispatcher_controller, "f").signal.aborted) {
@@ -96197,7 +97148,7 @@ class AgentTurnResultError extends error_OpenAIError {
 }
 //# sourceMappingURL=agent-turn-result-error.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/lib/beta/agents/agent-turn-result-collector.mjs
-var _AgentTurnResultCollector_instances, _AgentTurnResultCollector_sessionID, _AgentTurnResultCollector_turn, _AgentTurnResultCollector_messages, _AgentTurnResultCollector_requiredActions, _AgentTurnResultCollector_sessionFailed, _AgentTurnResultCollector_terminal, _AgentTurnResultCollector_idle, _AgentTurnResultCollector_acceptTurn, _AgentTurnResultCollector_acceptOutput, _AgentTurnResultCollector_finalMessages;
+var _AgentTurnResultCollector_instances, _AgentTurnResultCollector_sessionID, _AgentTurnResultCollector_turn, _AgentTurnResultCollector_messages, _AgentTurnResultCollector_requiredActions, _AgentTurnResultCollector_checkedActionsFor, _AgentTurnResultCollector_sessionFailed, _AgentTurnResultCollector_terminal, _AgentTurnResultCollector_idle, _AgentTurnResultCollector_acceptTurn, _AgentTurnResultCollector_acceptOutput, _AgentTurnResultCollector_finalMessages;
 
 
 
@@ -96211,6 +97162,7 @@ class AgentTurnResultCollector {
         _AgentTurnResultCollector_turn.set(this, void 0);
         _AgentTurnResultCollector_messages.set(this, new Map());
         _AgentTurnResultCollector_requiredActions.set(this, []);
+        _AgentTurnResultCollector_checkedActionsFor.set(this, void 0);
         _AgentTurnResultCollector_sessionFailed.set(this, false);
         _AgentTurnResultCollector_terminal.set(this, false);
         _AgentTurnResultCollector_idle.set(this, false);
@@ -96220,11 +97172,16 @@ class AgentTurnResultCollector {
         if (this.ready) {
             return;
         }
-        if ('session' in event) {
+        if ('session' in event && event.session) {
             __classPrivateFieldSet(this, _AgentTurnResultCollector_sessionID, __classPrivateFieldGet(this, _AgentTurnResultCollector_sessionID, "f") ?? event.session.id, "f");
             __classPrivateFieldSet(this, _AgentTurnResultCollector_requiredActions, structuredClone(event.session.required_actions ?? []), "f");
+            __classPrivateFieldSet(this, _AgentTurnResultCollector_checkedActionsFor, undefined, "f");
             __classPrivateFieldSet(this, _AgentTurnResultCollector_sessionFailed, __classPrivateFieldGet(this, _AgentTurnResultCollector_sessionFailed, "f") || event.type === 'agent.session.failed', "f");
-            __classPrivateFieldSet(this, _AgentTurnResultCollector_idle, __classPrivateFieldGet(this, _AgentTurnResultCollector_idle, "f") || event.type === 'agent.session.idle' && __classPrivateFieldGet(this, _AgentTurnResultCollector_terminal, "f"), "f");
+            const type = event.type;
+            __classPrivateFieldSet(this, _AgentTurnResultCollector_idle, __classPrivateFieldGet(this, _AgentTurnResultCollector_idle, "f") || ((event.type === 'agent.session.idle' && __classPrivateFieldGet(this, _AgentTurnResultCollector_terminal, "f")) ||
+                (type === 'agent.session.budget_reached' &&
+                    event.session.id === __classPrivateFieldGet(this, _AgentTurnResultCollector_sessionID, "f") &&
+                    (!__classPrivateFieldGet(this, _AgentTurnResultCollector_turn, "f") || __classPrivateFieldGet(this, _AgentTurnResultCollector_terminal, "f")))), "f");
         }
         if (event.type === 'agent.session.turn.created' && event.turn.subagent_id === null && !__classPrivateFieldGet(this, _AgentTurnResultCollector_turn, "f")) {
             __classPrivateFieldSet(this, _AgentTurnResultCollector_turn, structuredClone(event.turn), "f");
@@ -96249,16 +97206,22 @@ class AgentTurnResultCollector {
         if (__classPrivateFieldGet(this, _AgentTurnResultCollector_turn, "f")?.status === 'cancelled') {
             throw this.error('cancelled');
         }
+        // Handler registries are fixed for a stream; recheck only when the snapshot or predicate changes.
+        if (__classPrivateFieldGet(this, _AgentTurnResultCollector_checkedActionsFor, "f") === canHandle) {
+            return;
+        }
         if (__classPrivateFieldGet(this, _AgentTurnResultCollector_requiredActions, "f").some((action) => action.type !== 'function_call' || !canHandle(action.name))) {
             throw this.error('requires_action');
         }
+        __classPrivateFieldSet(this, _AgentTurnResultCollector_checkedActionsFor, canHandle, "f");
     }
     get ready() {
-        return __classPrivateFieldGet(this, _AgentTurnResultCollector_terminal, "f") && __classPrivateFieldGet(this, _AgentTurnResultCollector_idle, "f");
+        return __classPrivateFieldGet(this, _AgentTurnResultCollector_idle, "f");
     }
     release() {
         __classPrivateFieldGet(this, _AgentTurnResultCollector_messages, "f").clear();
         __classPrivateFieldSet(this, _AgentTurnResultCollector_requiredActions, [], "f");
+        __classPrivateFieldSet(this, _AgentTurnResultCollector_checkedActionsFor, undefined, "f");
     }
     finish() {
         this.checkAction(() => this.ready);
@@ -96268,7 +97231,7 @@ class AgentTurnResultCollector {
         return new AgentTurnResult(__classPrivateFieldGet(this, _AgentTurnResultCollector_turn, "f"), __classPrivateFieldGet(this, _AgentTurnResultCollector_instances, "m", _AgentTurnResultCollector_finalMessages).call(this));
     }
 }
-_AgentTurnResultCollector_sessionID = new WeakMap(), _AgentTurnResultCollector_turn = new WeakMap(), _AgentTurnResultCollector_messages = new WeakMap(), _AgentTurnResultCollector_requiredActions = new WeakMap(), _AgentTurnResultCollector_sessionFailed = new WeakMap(), _AgentTurnResultCollector_terminal = new WeakMap(), _AgentTurnResultCollector_idle = new WeakMap(), _AgentTurnResultCollector_instances = new WeakSet(), _AgentTurnResultCollector_acceptTurn = function _AgentTurnResultCollector_acceptTurn(event) {
+_AgentTurnResultCollector_sessionID = new WeakMap(), _AgentTurnResultCollector_turn = new WeakMap(), _AgentTurnResultCollector_messages = new WeakMap(), _AgentTurnResultCollector_requiredActions = new WeakMap(), _AgentTurnResultCollector_checkedActionsFor = new WeakMap(), _AgentTurnResultCollector_sessionFailed = new WeakMap(), _AgentTurnResultCollector_terminal = new WeakMap(), _AgentTurnResultCollector_idle = new WeakMap(), _AgentTurnResultCollector_instances = new WeakSet(), _AgentTurnResultCollector_acceptTurn = function _AgentTurnResultCollector_acceptTurn(event) {
     if ('turn' in event) {
         __classPrivateFieldSet(this, _AgentTurnResultCollector_turn, structuredClone(event.turn), "f");
         __classPrivateFieldSet(this, _AgentTurnResultCollector_terminal, __classPrivateFieldGet(this, _AgentTurnResultCollector_terminal, "f") || (event.type === 'agent.session.turn.completed' ||
@@ -96400,7 +97363,7 @@ _ResultCollection_iterator = new WeakMap(), _ResultCollection_ended = new WeakMa
 };
 //# sourceMappingURL=result-collection.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/lib/agents/agent-session-stream.mjs
-var _AgentSessionStream_instances, _AgentSessionStream_consumed, _AgentSessionStream_format, _AgentSessionStream_parsedResult, _AgentSessionStream_collection, _AgentSessionStream_stream, _AgentSessionStream_response, _AgentSessionStream_reading, _AgentSessionStream_sessions, _AgentSessionStream_sessionID, _AgentSessionStream_input, _AgentSessionStream_dispatcher, _AgentSessionStream_inputKey, _AgentSessionStream_options, _AgentSessionStream_iterate, _AgentSessionStream_checkAbort, _AgentSessionStream_abortError;
+var _AgentSessionStream_instances, _AgentSessionStream_consumed, _AgentSessionStream_format, _AgentSessionStream_parsedResult, _AgentSessionStream_collection, _AgentSessionStream_stream, _AgentSessionStream_response, _AgentSessionStream_reading, _AgentSessionStream_sessions, _AgentSessionStream_sessionID, _AgentSessionStream_input, _AgentSessionStream_dispatcher, _AgentSessionStream_inputKey, _AgentSessionStream_assumeIdle, _AgentSessionStream_options, _AgentSessionStream_iterate, _AgentSessionStream_checkAbort, _AgentSessionStream_abortError;
 
 
 
@@ -96448,6 +97411,7 @@ class AgentSessionStream {
         _AgentSessionStream_input.set(this, void 0);
         _AgentSessionStream_dispatcher.set(this, void 0);
         _AgentSessionStream_inputKey.set(this, void 0);
+        _AgentSessionStream_assumeIdle.set(this, void 0);
         _AgentSessionStream_options.set(this, void 0);
         const input = typeof params.input === 'string'
             ? [{ role: 'user', content: [{ type: 'input_text', text: params.input }] }]
@@ -96461,6 +97425,7 @@ class AgentSessionStream {
         }
         __classPrivateFieldSet(this, _AgentSessionStream_sessions, sessions, "f");
         __classPrivateFieldSet(this, _AgentSessionStream_sessionID, sessionID, "f");
+        __classPrivateFieldSet(this, _AgentSessionStream_assumeIdle, params.assumeIdle === true, "f");
         __classPrivateFieldSet(this, _AgentSessionStream_input, { type: 'agent.session.input.message', input }, "f");
         const headers = internal_headers_buildHeaders([options?.headers]);
         __classPrivateFieldSet(this, _AgentSessionStream_inputKey, headers.nulls.has('idempotency-key')
@@ -96485,7 +97450,7 @@ class AgentSessionStream {
         }
     }
     /** Starts iteration once; use for await to ensure early exits close the connection. */
-    [(_AgentSessionStream_consumed = new WeakMap(), _AgentSessionStream_format = new WeakMap(), _AgentSessionStream_parsedResult = new WeakMap(), _AgentSessionStream_collection = new WeakMap(), _AgentSessionStream_stream = new WeakMap(), _AgentSessionStream_response = new WeakMap(), _AgentSessionStream_reading = new WeakMap(), _AgentSessionStream_sessions = new WeakMap(), _AgentSessionStream_sessionID = new WeakMap(), _AgentSessionStream_input = new WeakMap(), _AgentSessionStream_dispatcher = new WeakMap(), _AgentSessionStream_inputKey = new WeakMap(), _AgentSessionStream_options = new WeakMap(), _AgentSessionStream_instances = new WeakSet(), Symbol.asyncIterator)]() {
+    [(_AgentSessionStream_consumed = new WeakMap(), _AgentSessionStream_format = new WeakMap(), _AgentSessionStream_parsedResult = new WeakMap(), _AgentSessionStream_collection = new WeakMap(), _AgentSessionStream_stream = new WeakMap(), _AgentSessionStream_response = new WeakMap(), _AgentSessionStream_reading = new WeakMap(), _AgentSessionStream_sessions = new WeakMap(), _AgentSessionStream_sessionID = new WeakMap(), _AgentSessionStream_input = new WeakMap(), _AgentSessionStream_dispatcher = new WeakMap(), _AgentSessionStream_inputKey = new WeakMap(), _AgentSessionStream_assumeIdle = new WeakMap(), _AgentSessionStream_options = new WeakMap(), _AgentSessionStream_instances = new WeakSet(), Symbol.asyncIterator)]() {
         if (__classPrivateFieldGet(this, _AgentSessionStream_consumed, "f")) {
             throw new error_OpenAIError('An AgentSessionStream can only be consumed once');
         }
@@ -96514,11 +97479,13 @@ _AgentSessionStream_iterate = async function* _AgentSessionStream_iterate() {
             this.abort(externalSignal.reason);
         }
         __classPrivateFieldGet(this, _AgentSessionStream_instances, "m", _AgentSessionStream_checkAbort).call(this);
-        const session = await __classPrivateFieldGet(this, _AgentSessionStream_sessions, "f").retrieve(__classPrivateFieldGet(this, _AgentSessionStream_sessionID, "f"), options);
-        if (session.status !== 'idle') {
-            throw new error_OpenAIError('sessions.stream requires an idle session; use sessions.events.stream for active sessions');
+        if (!__classPrivateFieldGet(this, _AgentSessionStream_assumeIdle, "f")) {
+            const session = await __classPrivateFieldGet(this, _AgentSessionStream_sessions, "f").retrieve(__classPrivateFieldGet(this, _AgentSessionStream_sessionID, "f"), options);
+            if (session.status !== 'idle') {
+                throw new error_OpenAIError('sessions.stream requires an idle session; use sessions.events.stream for active sessions');
+            }
         }
-        const subscription = await __classPrivateFieldGet(this, _AgentSessionStream_sessions, "f").events.stream(__classPrivateFieldGet(this, _AgentSessionStream_sessionID, "f"), options).withResponse();
+        const subscription = await __classPrivateFieldGet(this, _AgentSessionStream_sessions, "f").events.stream(__classPrivateFieldGet(this, _AgentSessionStream_sessionID, "f"), {}, options).withResponse();
         __classPrivateFieldSet(this, _AgentSessionStream_stream, subscription.data, "f");
         __classPrivateFieldSet(this, _AgentSessionStream_response, subscription.response, "f");
         __classPrivateFieldGet(this, _AgentSessionStream_instances, "m", _AgentSessionStream_checkAbort).call(this);
@@ -96537,7 +97504,7 @@ _AgentSessionStream_iterate = async function* _AgentSessionStream_iterate() {
             if (!state.accept(event)) {
                 continue;
             }
-            const terminal = state.terminal(event);
+            const terminal = state.terminal(event, __classPrivateFieldGet(this, _AgentSessionStream_sessionID, "f"));
             const dispatch = __classPrivateFieldGet(this, _AgentSessionStream_dispatcher, "f").prepare(state.call(event), __classPrivateFieldGet(this, _AgentSessionStream_sessionID, "f"));
             if (terminal) {
                 __classPrivateFieldGet(this, _AgentSessionStream_stream, "f").controller.abort();
@@ -96661,886 +97628,6 @@ function captureCreationTools(body, options) {
     };
 }
 //# sourceMappingURL=agent-session-create-stream.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/lib/beta/agents/pages.mjs
-
-
-/** Retain server cursor metadata for legacy Agents items with nullable IDs.
- * @internal
- * @yields {T} Each item in server order, failing if pagination cannot advance.
- */
-async function* agentItems(load) {
-    let after;
-    while (true) {
-        // oxlint-disable-next-line no-await-in-loop -- Each page determines the next cursor.
-        const page = await load(after);
-        yield* page.data;
-        if (!page.has_more) {
-            return;
-        }
-        // Internal SDK read: CursorPage keeps raw metadata but does not expose last_id.
-        // oxlint-disable-next-line prefer-destructuring -- Bracket access intentionally reads a protected internal field.
-        const body = page['body'];
-        // oxlint-disable-next-line unicorn/prefer-at -- Keep published source compatible with ES2020 declarations.
-        const last = page.data[page.data.length - 1];
-        // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Validate only the opaque cursor from response metadata.
-        const cursor = values_isObj(body) && typeof body['last_id'] === 'string' ? body['last_id'] : last?.id;
-        if (!cursor || cursor === after) {
-            throw new error_OpenAIError('Agent pagination cannot advance to the next page');
-        }
-        after = cursor;
-    }
-}
-//# sourceMappingURL=pages.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/lib/beta/agents/result-artifacts.mjs
-var _AgentResultArtifacts_resource, _AgentResultArtifacts_sessionID, _AgentResultArtifacts_turnID;
-
-
-
-/** Beta: artifacts from the exact session and turn represented by a result. */
-class AgentResultArtifacts {
-    constructor(resource, result) {
-        _AgentResultArtifacts_resource.set(this, void 0);
-        _AgentResultArtifacts_sessionID.set(this, void 0);
-        _AgentResultArtifacts_turnID.set(this, void 0);
-        __classPrivateFieldSet(this, _AgentResultArtifacts_resource, resource, "f");
-        __classPrivateFieldSet(this, _AgentResultArtifacts_sessionID, result.session_id, "f");
-        __classPrivateFieldSet(this, _AgentResultArtifacts_turnID, result.turn_id, "f");
-    }
-    /** Find one immutable artifact by its exact hosted path, across all pages. */
-    async retrieve(path, options) {
-        let selected;
-        for await (const artifact of agentItems((after) => __classPrivateFieldGet(this, _AgentResultArtifacts_resource, "f").list(__classPrivateFieldGet(this, _AgentResultArtifacts_sessionID, "f"), {}, { ...options, query: { ...options?.query, after, environment_id: undefined } }))) {
-            if (artifact.session_id === __classPrivateFieldGet(this, _AgentResultArtifacts_sessionID, "f") &&
-                artifact.turn_id === __classPrivateFieldGet(this, _AgentResultArtifacts_turnID, "f") &&
-                artifact.path === path) {
-                if (selected) {
-                    throw new error_OpenAIError('Multiple artifacts match this result and path');
-                }
-                selected = artifact;
-            }
-        }
-        if (!selected) {
-            throw new error_OpenAIError('No artifact matches this result and path');
-        }
-        return selected;
-    }
-    /** Return the native binary response for this result's exact artifact path. */
-    async content(path, options) {
-        const artifact = await this.retrieve(path, options);
-        return __classPrivateFieldGet(this, _AgentResultArtifacts_resource, "f").content(artifact.id, { session_id: __classPrivateFieldGet(this, _AgentResultArtifacts_sessionID, "f") }, options);
-    }
-    /** Stream bytes to a caller-chosen destination; the hosted path never selects a local path. */
-    async download(params, options) {
-        const { path, to } = params;
-        const artifact = await this.retrieve(path, options);
-        const response = await __classPrivateFieldGet(this, _AgentResultArtifacts_resource, "f").content(artifact.id, { session_id: __classPrivateFieldGet(this, _AgentResultArtifacts_sessionID, "f") }, options);
-        if (!response.body) {
-            throw new error_OpenAIError('Artifact response has no content stream');
-        }
-        try {
-            await response.body.pipeTo(to, options?.signal ? { signal: options.signal } : {});
-        }
-        catch (error) {
-            // pipeTo can reject before acquiring a reader, for example when the destination is locked.
-            try {
-                await response.body.cancel();
-            }
-            catch {
-                /* already cancelled or owned by pipeTo */
-            }
-            throw error;
-        }
-        return artifact;
-    }
-}
-_AgentResultArtifacts_resource = new WeakMap(), _AgentResultArtifacts_sessionID = new WeakMap(), _AgentResultArtifacts_turnID = new WeakMap();
-//# sourceMappingURL=result-artifacts.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/artifacts.mjs
-// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
-
-
-
-
-
-function artifacts_resolveResourceRequestOptions(options, buildOptions) {
-    return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const artifacts_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function artifacts_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => artifacts_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !artifacts_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
-}
-class artifacts_Artifacts extends resource_APIResource {
-    /** Beta: bind artifact lookup and downloads to a completed result's exact session and turn. */
-    forResult(result) {
-        return new AgentResultArtifacts(this, result);
-    }
-    /**
-     * Retrieves immutable metadata for one durable session artifact. See
-     * [session artifacts](https://developers.openai.com/api/docs/guides/agents-api/environments/files#openai-hosted-artifacts).
-     *
-     * @example
-     * ```ts
-     * const sessionArtifact =
-     *   await client.beta.agents.sessions.artifacts.retrieve(
-     *     'artifact_id',
-     *     { session_id: 'session_id' },
-     *   );
-     * ```
-     */
-    retrieve(artifactID, params, options) {
-        const { session_id } = params;
-        return this._client.get(path_path `/agents/sessions/${session_id}/artifacts/${artifactID}`, artifacts_resolveResourceRequestOptions(options, (options) => ({
-            ...options,
-            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
-            __security: { bearerAuth: true },
-        })));
-    }
-    list(sessionID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = artifacts_normalizeRequestOptionsForQuery(query, ['after', 'environment_id', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
-            query = {};
-        }
-        query = query;
-        return this._client.getAPIList(path_path `/agents/sessions/${sessionID}/artifacts`, (CursorPage), artifacts_resolveResourceRequestOptions(options, (options) => ({
-            query,
-            ...options,
-            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
-            __security: { bearerAuth: true },
-        })));
-    }
-    /**
-     * Deletes an immutable session artifact without deleting its live environment file
-     * or original Files API object. See
-     * [session artifacts](https://developers.openai.com/api/docs/guides/agents-api/environments/files#openai-hosted-artifacts).
-     *
-     * @example
-     * ```ts
-     * const sessionArtifactDeleted =
-     *   await client.beta.agents.sessions.artifacts.delete(
-     *     'artifact_id',
-     *     { session_id: 'session_id' },
-     *   );
-     * ```
-     */
-    delete(artifactID, params, options) {
-        const { session_id } = params;
-        return this._client.delete(path_path `/agents/sessions/${session_id}/artifacts/${artifactID}`, artifacts_resolveResourceRequestOptions(options, (options) => ({
-            ...options,
-            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
-            __security: { bearerAuth: true },
-        })));
-    }
-    /**
-     * Downloads immutable session artifact bytes after the execution environment
-     * expires. See
-     * [session artifacts](https://developers.openai.com/api/docs/guides/agents-api/environments/files#openai-hosted-artifacts).
-     *
-     * @example
-     * ```ts
-     * const response =
-     *   await client.beta.agents.sessions.artifacts.content(
-     *     'artifact_id',
-     *     { session_id: 'session_id' },
-     *   );
-     *
-     * const content = await response.blob();
-     * console.log(content);
-     * ```
-     */
-    content(artifactID, params, options) {
-        const { session_id } = params;
-        return this._client.get(path_path `/agents/sessions/${session_id}/artifacts/${artifactID}/content`, artifacts_resolveResourceRequestOptions(options, (options) => ({
-            ...options,
-            headers: internal_headers_buildHeaders([
-                { 'OpenAI-Beta': 'agents=v1', Accept: 'application/octet-stream' },
-                options?.headers,
-            ]),
-            __security: { bearerAuth: true },
-            __binaryResponse: true,
-        })));
-    }
-}
-//# sourceMappingURL=artifacts.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/events.mjs
-// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
-
-
-
-function events_resolveResourceRequestOptions(options, buildOptions) {
-    return Promise.resolve(options).then(buildOptions);
-}
-class sessions_events_Events extends resource_APIResource {
-    /**
-     * Submits message, cancellation, tool-result, or computer-use approval-response
-     * events to a managed agent session. Cancellation can recover a still-open turn
-     * whose backend execution has ended by marking it cancelled and abandoning
-     * unpublished outputs. Saved results, published files, and existing terminal
-     * outcomes are preserved. HTTP 202 confirms acceptance, not durable completion.
-     * See
-     * [session events](https://developers.openai.com/api/docs/guides/agents-api/sessions/events).
-     *
-     * @example
-     * ```ts
-     * await client.beta.agents.sessions.events.create(
-     *   'session_id',
-     *   {
-     *     events: [
-     *       {
-     *         request_id: 'request_id',
-     *         response: {
-     *           action: 'submit',
-     *           fields: [
-     *             { field_id: 'field_id', value: 'value' },
-     *           ],
-     *           type: 'browser_authentication',
-     *         },
-     *         type:
-     *           'agent.session.input.computer_use_approval_request_result',
-     *       },
-     *     ],
-     *   },
-     * );
-     * ```
-     */
-    create(sessionID, params, options) {
-        const { 'Idempotency-Key': idempotencyKey, ...body } = params;
-        return this._client.post(path_path `/agents/sessions/${sessionID}/events`, events_resolveResourceRequestOptions(options, (options) => ({
-            body,
-            ...options,
-            headers: internal_headers_buildHeaders([
-                {
-                    'OpenAI-Beta': 'agents=v1',
-                    Accept: '*/*',
-                    ...(idempotencyKey != null ? { 'Idempotency-Key': idempotencyKey } : undefined),
-                },
-                options?.headers,
-            ]),
-            __security: { bearerAuth: true },
-        })));
-    }
-    /**
-     * Streams live events for an agent session. See
-     * [session events](https://developers.openai.com/api/docs/guides/agents-api/sessions/events).
-     *
-     * @example
-     * ```ts
-     * const agentSessionEvent =
-     *   await client.beta.agents.sessions.events.stream(
-     *     'session_id',
-     *   );
-     * ```
-     */
-    stream(sessionID, options) {
-        return this._client.get(path_path `/agents/sessions/${sessionID}/events`, events_resolveResourceRequestOptions(options, (options) => ({
-            ...options,
-            headers: internal_headers_buildHeaders([
-                { 'OpenAI-Beta': 'agents=v1', Accept: 'text/event-stream' },
-                options?.headers,
-            ]),
-            stream: true,
-            __security: { bearerAuth: true },
-        })));
-    }
-}
-//# sourceMappingURL=events.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/items.mjs
-// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
-
-
-
-
-function items_resolveResourceRequestOptions(options, buildOptions) {
-    return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const items_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function items_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => items_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !items_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
-}
-class Items extends resource_APIResource {
-    list(sessionID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = items_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
-            query = {};
-        }
-        query = query;
-        return this._client.getAPIList(path_path `/agents/sessions/${sessionID}/items`, (CursorPage), items_resolveResourceRequestOptions(options, (options) => ({
-            query,
-            ...options,
-            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
-            __security: { bearerAuth: true },
-        })));
-    }
-}
-//# sourceMappingURL=items.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/traces.mjs
-// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
-
-
-
-
-function traces_resolveResourceRequestOptions(options, buildOptions) {
-    return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const traces_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function traces_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => traces_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !traces_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
-}
-class Traces extends resource_APIResource {
-    list(sessionID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = traces_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
-            query = {};
-        }
-        query = query;
-        return this._client.getAPIList(path_path `/agents/sessions/${sessionID}/traces`, (CursorPage), traces_resolveResourceRequestOptions(options, (options) => ({
-            query,
-            ...options,
-            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
-            __security: { bearerAuth: true },
-        })));
-    }
-}
-//# sourceMappingURL=traces.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/subagents/items.mjs
-// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
-
-
-
-
-function subagents_items_resolveResourceRequestOptions(options, buildOptions) {
-    return Promise.resolve(options).then(buildOptions);
-}
-class items_Items extends resource_APIResource {
-    /**
-     * Lists this subagent's own items across all of its turns. See
-     * [subagent workflows](https://developers.openai.com/api/docs/guides/agents-api/multi-agent).
-     *
-     * @example
-     * ```ts
-     * // Automatically fetches more pages as needed.
-     * for await (const agentSessionItem of client.beta.agents.sessions.subagents.items.list(
-     *   'subagent_id',
-     *   { session_id: 'session_id' },
-     * )) {
-     *   // ...
-     * }
-     * ```
-     */
-    list(subagentID, params, options) {
-        const { session_id, ...query } = params;
-        return this._client.getAPIList(path_path `/agents/sessions/${session_id}/subagents/${subagentID}/items`, (CursorPage), subagents_items_resolveResourceRequestOptions(options, (options) => ({
-            query,
-            ...options,
-            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
-            __security: { bearerAuth: true },
-        })));
-    }
-}
-//# sourceMappingURL=items.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/subagents/turns/items.mjs
-// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
-
-
-
-
-function turns_items_resolveResourceRequestOptions(options, buildOptions) {
-    return Promise.resolve(options).then(buildOptions);
-}
-class turns_items_Items extends resource_APIResource {
-    /**
-     * Lists items belonging to one turn of this subagent. See
-     * [subagent workflows](https://developers.openai.com/api/docs/guides/agents-api/multi-agent).
-     *
-     * @example
-     * ```ts
-     * // Automatically fetches more pages as needed.
-     * for await (const agentSessionItem of client.beta.agents.sessions.subagents.turns.items.list(
-     *   'turn_id',
-     *   { session_id: 'session_id', subagent_id: 'subagent_id' },
-     * )) {
-     *   // ...
-     * }
-     * ```
-     */
-    list(turnID, params, options) {
-        const { session_id, subagent_id, ...query } = params;
-        return this._client.getAPIList(path_path `/agents/sessions/${session_id}/subagents/${subagent_id}/turns/${turnID}/items`, (CursorPage), turns_items_resolveResourceRequestOptions(options, (options) => ({
-            query,
-            ...options,
-            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
-            __security: { bearerAuth: true },
-        })));
-    }
-}
-//# sourceMappingURL=items.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/subagents/turns/turns.mjs
-// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
-
-
-
-
-
-
-function turns_resolveResourceRequestOptions(options, buildOptions) {
-    return Promise.resolve(options).then(buildOptions);
-}
-class Turns extends resource_APIResource {
-    constructor() {
-        super(...arguments);
-        this.items = new turns_items_Items(this._client);
-    }
-    /**
-     * Retrieves a turn belonging to this subagent. See
-     * [subagent workflows](https://developers.openai.com/api/docs/guides/agents-api/multi-agent).
-     *
-     * @example
-     * ```ts
-     * const turn =
-     *   await client.beta.agents.sessions.subagents.turns.retrieve(
-     *     'turn_id',
-     *     {
-     *       session_id: 'session_id',
-     *       subagent_id: 'subagent_id',
-     *     },
-     *   );
-     * ```
-     */
-    retrieve(turnID, params, options) {
-        const { session_id, subagent_id } = params;
-        return this._client.get(path_path `/agents/sessions/${session_id}/subagents/${subagent_id}/turns/${turnID}`, turns_resolveResourceRequestOptions(options, (options) => ({
-            ...options,
-            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
-            __security: { bearerAuth: true },
-        })));
-    }
-    /**
-     * Lists all turns of this subagent, including turns after a resume. See
-     * [subagent workflows](https://developers.openai.com/api/docs/guides/agents-api/multi-agent).
-     *
-     * @example
-     * ```ts
-     * // Automatically fetches more pages as needed.
-     * for await (const turn of client.beta.agents.sessions.subagents.turns.list(
-     *   'subagent_id',
-     *   { session_id: 'session_id' },
-     * )) {
-     *   // ...
-     * }
-     * ```
-     */
-    list(subagentID, params, options) {
-        const { session_id, ...query } = params;
-        return this._client.getAPIList(path_path `/agents/sessions/${session_id}/subagents/${subagentID}/turns`, (CursorPage), turns_resolveResourceRequestOptions(options, (options) => ({
-            query,
-            ...options,
-            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
-            __security: { bearerAuth: true },
-        })));
-    }
-}
-Turns.Items = turns_items_Items;
-//# sourceMappingURL=turns.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/subagents/subagents.mjs
-// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
-
-
-
-
-
-
-
-
-function subagents_resolveResourceRequestOptions(options, buildOptions) {
-    return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const subagents_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function subagents_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => subagents_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !subagents_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
-}
-class Subagents extends resource_APIResource {
-    constructor() {
-        super(...arguments);
-        this.items = new items_Items(this._client);
-        this.turns = new Turns(this._client);
-    }
-    /**
-     * Retrieves a subagent belonging to this session. See
-     * [subagent workflows](https://developers.openai.com/api/docs/guides/agents-api/multi-agent).
-     *
-     * @example
-     * ```ts
-     * const subagent =
-     *   await client.beta.agents.sessions.subagents.retrieve(
-     *     'subagent_id',
-     *     { session_id: 'session_id' },
-     *   );
-     * ```
-     */
-    retrieve(subagentID, params, options) {
-        const { session_id } = params;
-        return this._client.get(path_path `/agents/sessions/${session_id}/subagents/${subagentID}`, subagents_resolveResourceRequestOptions(options, (options) => ({
-            ...options,
-            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
-            __security: { bearerAuth: true },
-        })));
-    }
-    list(sessionID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = subagents_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
-            query = {};
-        }
-        query = query;
-        return this._client.getAPIList(path_path `/agents/sessions/${sessionID}/subagents`, (CursorPage), subagents_resolveResourceRequestOptions(options, (options) => ({
-            query,
-            ...options,
-            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
-            __security: { bearerAuth: true },
-        })));
-    }
-}
-Subagents.Items = items_Items;
-Subagents.Turns = Turns;
-//# sourceMappingURL=subagents.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/turns/items.mjs
-// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
-
-
-
-
-function sessions_turns_items_resolveResourceRequestOptions(options, buildOptions) {
-    return Promise.resolve(options).then(buildOptions);
-}
-class sessions_turns_items_Items extends resource_APIResource {
-    /**
-     * Lists items belonging to one root-agent turn, including its interactions with
-     * subagents. See
-     * [inspecting agent output](https://developers.openai.com/api/docs/guides/agents-api/observability).
-     *
-     * @example
-     * ```ts
-     * // Automatically fetches more pages as needed.
-     * for await (const agentSessionItem of client.beta.agents.sessions.turns.items.list(
-     *   'turn_id',
-     *   { session_id: 'session_id' },
-     * )) {
-     *   // ...
-     * }
-     * ```
-     */
-    list(turnID, params, options) {
-        const { session_id, ...query } = params;
-        return this._client.getAPIList(path_path `/agents/sessions/${session_id}/turns/${turnID}/items`, (ConversationCursorPage), sessions_turns_items_resolveResourceRequestOptions(options, (options) => ({
-            query,
-            ...options,
-            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
-            __security: { bearerAuth: true },
-        })));
-    }
-}
-//# sourceMappingURL=items.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/turns/turns.mjs
-// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
-
-
-
-
-
-
-function turns_turns_resolveResourceRequestOptions(options, buildOptions) {
-    return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const turns_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function turns_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => turns_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !turns_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
-}
-class turns_Turns extends resource_APIResource {
-    constructor() {
-        super(...arguments);
-        this.items = new sessions_turns_items_Items(this._client);
-    }
-    /**
-     * Retrieves a turn's current status, timestamps, usage, and error. Returns 404 if
-     * the turn does not belong to the session. See
-     * [session turns](https://developers.openai.com/api/docs/guides/agents-api/sessions/manage#inspect-session-turns).
-     *
-     * @example
-     * ```ts
-     * const turn =
-     *   await client.beta.agents.sessions.turns.retrieve(
-     *     'turn_id',
-     *     { session_id: 'session_id' },
-     *   );
-     * ```
-     */
-    retrieve(turnID, params, options) {
-        const { session_id } = params;
-        return this._client.get(path_path `/agents/sessions/${session_id}/turns/${turnID}`, turns_turns_resolveResourceRequestOptions(options, (options) => ({
-            ...options,
-            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
-            __security: { bearerAuth: true },
-        })));
-    }
-    list(sessionID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = turns_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
-            query = {};
-        }
-        query = query;
-        return this._client.getAPIList(path_path `/agents/sessions/${sessionID}/turns`, (CursorPage), turns_turns_resolveResourceRequestOptions(options, (options) => ({
-            query,
-            ...options,
-            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
-            __security: { bearerAuth: true },
-        })));
-    }
-}
-turns_Turns.Items = sessions_turns_items_Items;
-//# sourceMappingURL=turns.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/agents/sessions/sessions.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
 
@@ -97562,60 +97649,12 @@ turns_Turns.Items = sessions_turns_items_Items;
 
 
 
-function sessions_resolveResourceRequestOptions(options, buildOptions) {
+
+function sessions_sessions_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const sessions_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function sessions_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => sessions_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !sessions_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
+function sessions_withBodyFinalization(options, finalization) {
+    return { ...options, __metadata: { ...options.__metadata, ...finalization } };
 }
 class sessions_sessions_Sessions extends resource_APIResource {
     constructor() {
@@ -97627,22 +97666,18 @@ class sessions_sessions_Sessions extends resource_APIResource {
         this.traces = new Traces(this._client);
         this.turns = new turns_Turns(this._client);
     }
-    /** Stream one turn on an idle session with a single input writer. See AgentSessionStream for lifecycle and tool handling. */
-    stream(sessionID, params, options) {
-        return new AgentSessionStream(this, sessionID, params, options);
-    }
     create(body, options) {
         const creation = captureCreationTools(body, options);
         const output = captureAgentOutput(creation.body, creation.options);
-        return this._client
-            .post('/agents/sessions', sessions_resolveResourceRequestOptions(output.options, (options) => ({
-            body: output.body,
+        const request = (body, options) => this._client.post('/agents/sessions', sessions_sessions_resolveResourceRequestOptions(options, (options) => sessions_withBodyFinalization({
+            body,
             ...options,
             headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
-            stream: output.body.stream ?? false,
+            stream: body.stream ?? false,
+            __streamMode: 'events',
             __security: { bearerAuth: true },
-        })))
-            ._thenUnwrap((data, { options }) => 
+        }, { streamFromBody: true })));
+        return request(output.body, output.options)._thenUnwrap((data, { options }) => 
         // SAFETY: defaultParseResponse uses this same resolved flag to return the configured stream instance.
         options.stream
             ? withAgentTurnResult(data, output.format, creation.handlers
@@ -97661,15 +97696,16 @@ class sessions_sessions_Sessions extends resource_APIResource {
      * ```
      */
     retrieve(sessionID, options) {
-        return this._client.get(path_path `/agents/sessions/${sessionID}`, sessions_resolveResourceRequestOptions(options, (options) => ({
+        return this._client.get(path_path `/agents/sessions/${sessionID}`, sessions_sessions_resolveResourceRequestOptions(options, (options) => ({
             ...options,
             headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
             __security: { bearerAuth: true },
         })));
     }
     /**
-     * Updates session metadata, model, reasoning effort, or service tier. Model
-     * settings apply to subsequent turns. Omitted fields are unchanged. See
+     * Updates session tools, vaults, metadata, model, reasoning effort, service tier,
+     * or the default prompt cache lifetime. Model settings apply to subsequent turns.
+     * Omitted fields are unchanged. See
      * [managing sessions](https://developers.openai.com/api/docs/guides/agents-api/sessions/manage).
      *
      * @example
@@ -97679,7 +97715,7 @@ class sessions_sessions_Sessions extends resource_APIResource {
      * ```
      */
     update(sessionID, body = {}, options) {
-        return this._client.post(path_path `/agents/sessions/${sessionID}`, sessions_resolveResourceRequestOptions(options, (options) => ({
+        return this._client.post(path_path `/agents/sessions/${sessionID}`, sessions_sessions_resolveResourceRequestOptions(options, (options) => ({
             body,
             ...options,
             headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
@@ -97687,13 +97723,13 @@ class sessions_sessions_Sessions extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = sessions_normalizeRequestOptionsForQuery(query, ['after', 'agent_id', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'agent_id', 'limit', 'metadata', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
-        return this._client.getAPIList('/agents/sessions', (CursorPage), sessions_resolveResourceRequestOptions(options, (options) => ({
+        return this._client.getAPIList('/agents/sessions', (CursorPage), sessions_sessions_resolveResourceRequestOptions(options, (options) => ({
             query,
             ...options,
             headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
@@ -97703,8 +97739,9 @@ class sessions_sessions_Sessions extends resource_APIResource {
     /**
      * Removes a managed agent session from the public API and returns a deletion
      * confirmation. If backend execution has ended, deletion can cancel a still-open
-     * public turn and abandon unpublished outputs. Running execution must be cancelled
-     * first. Physical cleanup may continue asynchronously. See
+     * public turn and abandon unpublished outputs. Deletion may stop an active turn.
+     * If an active turn prevents deletion, cancel it or wait for it to finish, then
+     * retry. Physical cleanup may continue asynchronously. See
      * [managing sessions](https://developers.openai.com/api/docs/guides/agents-api/sessions/manage).
      *
      * @example
@@ -97714,11 +97751,15 @@ class sessions_sessions_Sessions extends resource_APIResource {
      * ```
      */
     delete(sessionID, options) {
-        return this._client.delete(path_path `/agents/sessions/${sessionID}`, sessions_resolveResourceRequestOptions(options, (options) => ({
+        return this._client.delete(path_path `/agents/sessions/${sessionID}`, sessions_sessions_resolveResourceRequestOptions(options, (options) => ({
             ...options,
             headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'agents=v1' }, options?.headers]),
             __security: { bearerAuth: true },
         })));
+    }
+    /** Stream one turn on an idle session with a single input writer. See AgentSessionStream for lifecycle and tool handling. */
+    stream(sessionID, params, options) {
+        return new AgentSessionStream(this, sessionID, params, options);
     }
 }
 sessions_sessions_Sessions.Subagents = Subagents;
@@ -97734,60 +97775,9 @@ sessions_sessions_Sessions.Turns = turns_Turns;
 
 
 
+
 function credentials_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const credentials_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function credentials_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => credentials_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !credentials_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class credentials_Credentials extends resource_APIResource {
     /**
@@ -97849,7 +97839,10 @@ class credentials_Credentials extends resource_APIResource {
      * const credential =
      *   await client.beta.agents.vaults.credentials.update(
      *     'credential_id',
-     *     { vault_id: 'vault_id', metadata: {} },
+     *     {
+     *       vault_id: 'vault_id',
+     *       metadata: { environment: 'staging' },
+     *     },
      *   );
      * ```
      */
@@ -97863,9 +97856,9 @@ class credentials_Credentials extends resource_APIResource {
         })));
     }
     list(vaultID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = credentials_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'metadata', 'order', 'status'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'metadata', 'order', 'status'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -97907,60 +97900,9 @@ class credentials_Credentials extends resource_APIResource {
 
 
 
+
 function vaults_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const vaults_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function vaults_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => vaults_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !vaults_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class vaults_Vaults extends resource_APIResource {
     constructor() {
@@ -98024,9 +97966,9 @@ class vaults_Vaults extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = vaults_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'metadata', 'order', 'status'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'metadata', 'order', 'status'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -98070,67 +98012,25 @@ vaults_Vaults.Credentials = credentials_Credentials;
 
 
 
+
+
+
+
+
+
+
 function agents_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const agents_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function agents_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => agents_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !agents_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class agents_Agents extends resource_APIResource {
     constructor() {
         super(...arguments);
+        this.automations = new Automations(this._client);
         this.environments = new environments_Environments(this._client);
         this.vaults = new vaults_Vaults(this._client);
         this.sessions = new sessions_sessions_Sessions(this._client);
+        this.historyStores = new HistoryStores(this._client);
+        this.memoryStores = new memory_stores_MemoryStores(this._client);
     }
     /**
      * Creates a reusable agent without storing credentials. See
@@ -98185,9 +98085,9 @@ class agents_Agents extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = agents_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -98217,9 +98117,12 @@ class agents_Agents extends resource_APIResource {
         })));
     }
 }
+agents_Agents.Automations = Automations;
 agents_Agents.Environments = environments_Environments;
 agents_Agents.Vaults = vaults_Vaults;
 agents_Agents.Sessions = sessions_sessions_Sessions;
+agents_Agents.HistoryStores = HistoryStores;
+agents_Agents.MemoryStores = memory_stores_MemoryStores;
 //# sourceMappingURL=agents.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/chatkit/sessions.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
@@ -98276,60 +98179,9 @@ class chatkit_sessions_Sessions extends resource_APIResource {
 
 
 
+
 function threads_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const threads_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function threads_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => threads_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !threads_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class threads_Threads extends resource_APIResource {
     /**
@@ -98349,9 +98201,9 @@ class threads_Threads extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = threads_normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit', 'order', 'user'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit', 'order', 'user'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -98380,9 +98232,9 @@ class threads_Threads extends resource_APIResource {
         })));
     }
     listItems(threadID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = threads_normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -98418,69 +98270,18 @@ ChatKit.Threads = threads_Threads;
 
 
 
+
 function input_items_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const input_items_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function input_items_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => input_items_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !input_items_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 /**
  * Create and manage model responses.
  */
 class InputItems extends resource_APIResource {
     list(responseID, params = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = input_items_normalizeRequestOptionsForQuery(params, ['after', 'betas', 'include', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(params, ['after', 'betas', 'include', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             params = {};
         }
         params = params;
@@ -98543,60 +98344,12 @@ class InputTokens extends resource_APIResource {
 
 
 
+
 function responses_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const responses_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function responses_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => responses_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !responses_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
+function responses_withBodyFinalization(options, finalization) {
+    return { ...options, __metadata: { ...options.__metadata, ...finalization } };
 }
 /**
  * Create and manage model responses.
@@ -98609,7 +98362,7 @@ class Responses extends resource_APIResource {
     }
     create(params, options) {
         const { betas, ...body } = params;
-        return this._client.post('/responses?beta=true', responses_resolveResourceRequestOptions(options, (options) => ({
+        return this._client.post('/responses?beta=true', responses_resolveResourceRequestOptions(options, (options) => responses_withBodyFinalization({
             body,
             ...options,
             headers: internal_headers_buildHeaders([
@@ -98618,12 +98371,12 @@ class Responses extends resource_APIResource {
             ]),
             stream: params.stream ?? false,
             __security: { bearerAuth: true },
-        })));
+        }, { streamFromBody: true })));
     }
     retrieve(responseID, params = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = responses_normalizeRequestOptionsForQuery(params, ['betas', 'include', 'include_obfuscation', 'starting_after', 'stream'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(params, ['betas', 'include', 'include_obfuscation', 'starting_after', 'stream'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             params = {};
         }
         params = params;
@@ -98698,7 +98451,7 @@ class Responses extends resource_APIResource {
      * ```ts
      * const betaCompactedResponse =
      *   await client.beta.responses.compact({
-     *     model: 'gpt-6-astra',
+     *     model: 'gpt-6.2-sol',
      *   });
      * ```
      */
@@ -98724,60 +98477,9 @@ Responses.InputTokens = InputTokens;
 
 
 
+
 function messages_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const messages_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function messages_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => messages_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !messages_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 /**
  * Build Assistants that can call models and use tools.
@@ -98826,9 +98528,9 @@ class threads_messages_Messages extends resource_APIResource {
         })));
     }
     list(threadID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = messages_normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit', 'order', 'run_id'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit', 'order', 'run_id'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -98899,6 +98601,152 @@ class Steps extends resource_APIResource {
     }
 }
 //# sourceMappingURL=steps.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/lib/polling.mjs
+
+
+
+/** @internal */
+function sleepUntilAborted(milliseconds, signal) {
+    // oxlint-disable-next-line promise/avoid-new -- Timer and abort callbacks need a portable Promise bridge.
+    return new Promise((resolve, reject) => {
+        let timer;
+        let registered;
+        let settled = false;
+        const removeAbortListener = (listener) => {
+            try {
+                signal.removeEventListener('abort', listener);
+            }
+            catch {
+                // Caller-controlled cleanup must never prevent the polling promise from settling.
+            }
+        };
+        const cleanup = () => {
+            if (timer !== undefined) {
+                clearTimeout(timer);
+                timer = undefined;
+            }
+            if (registered) {
+                const listener = registered;
+                registered = undefined;
+                removeAbortListener(listener);
+            }
+        };
+        const abort = () => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            cleanup();
+            try {
+                const error = new APIUserAbortError();
+                Object.defineProperty(error, 'cause', {
+                    value: signal.reason,
+                    writable: true,
+                    configurable: true,
+                });
+                reject(error);
+            }
+            catch (error) {
+                reject(error);
+            }
+        };
+        if (signal.aborted) {
+            abort();
+            return;
+        }
+        timer = setTimeout(() => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            cleanup();
+            resolve();
+        }, milliseconds);
+        registered = abort;
+        try {
+            signal.addEventListener('abort', abort, { once: true });
+            if (settled) {
+                removeAbortListener(abort);
+            }
+            else if (signal.aborted) {
+                abort();
+            }
+        }
+        catch (error) {
+            if (settled) {
+                removeAbortListener(abort);
+            }
+            else {
+                settled = true;
+                cleanup();
+                reject(error);
+            }
+        }
+    });
+}
+/**
+ * Repeatedly retrieves a lifecycle resource using the existing polling-helper
+ * headers. Intermediate states wait for the explicit interval (including zero),
+ * a server interval in the timer range (0 through 2,147,483,647 ms), or the
+ * five-second default. Terminal states return the same parsed object.
+ * The caller's signal interrupts intermediate waits, unknown states retry
+ * immediately, and retrieval errors propagate unchanged.
+ *
+ * @internal
+ */
+async function pollWithResponse(retrieve, intermediateStatuses, terminalStatuses, options) {
+    const headers = internal_headers_buildHeaders([
+        options?.headers,
+        {
+            'X-Stainless-Poll-Helper': 'true',
+            'X-Stainless-Custom-Poll-Interval': options?.pollIntervalMs?.toString() ?? undefined,
+        },
+    ]);
+    while (true) {
+        // oxlint-disable-next-line no-await-in-loop -- Each poll depends on the previous response.
+        const { data, response } = await retrieve(headers).withResponse();
+        const { status } = data;
+        if (intermediateStatuses.includes(status)) {
+            let sleepInterval = 5000;
+            const pollIntervalMs = options?.pollIntervalMs;
+            if (pollIntervalMs || pollIntervalMs === 0) {
+                sleepInterval = pollIntervalMs;
+            }
+            else {
+                const headerInterval = response.headers.get('openai-poll-after-ms');
+                if (headerInterval) {
+                    // oxlint-disable-next-line radix -- Preserve the existing decimal and hexadecimal header parsing.
+                    const headerIntervalMs = Number.parseInt(headerInterval);
+                    if (headerIntervalMs >= 0 && headerIntervalMs <= 2147483647) {
+                        sleepInterval = headerIntervalMs;
+                    }
+                }
+            }
+            const signal = options && Object.prototype.propertyIsEnumerable.call(options, 'signal') ? options.signal : undefined;
+            // oxlint-disable-next-line no-await-in-loop -- Each poll waits or aborts before the next request.
+            await (signal ? sleepUntilAborted(sleepInterval, signal) : sleep_sleep(sleepInterval));
+        }
+        else if (terminalStatuses.includes(status)) {
+            return data;
+        }
+    }
+}
+//# sourceMappingURL=polling.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/lib/assistant-run-polling.mjs
+
+/**
+ * Polls an assistant run through the resource's retrieve method, preserving the
+ * original params object, request-header merge, and terminal run states.
+ *
+ * @internal
+ */
+function pollAssistantRun(resource, runID, params, options) {
+    return pollWithResponse((headers) => resource.retrieve(runID, params, {
+        ...options,
+        headers: { ...options?.headers, ...headers },
+    }), ['queued', 'in_progress', 'cancelling'], ['requires_action', 'incomplete', 'cancelled', 'completed', 'failed', 'expired'], options);
+}
+//# sourceMappingURL=assistant-run-polling.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/internal/utils/base64.mjs
 
 
@@ -100019,152 +99867,9 @@ function AssistantStream_assertNever(_x) {
     return _x;
 }
 //# sourceMappingURL=AssistantStream.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/lib/polling.mjs
-
-
-
-function sleepUntilAborted(milliseconds, signal) {
-    // oxlint-disable-next-line promise/avoid-new -- Timer and abort callbacks need a portable Promise bridge.
-    return new Promise((resolve, reject) => {
-        let timer;
-        let registered;
-        let settled = false;
-        const removeAbortListener = (listener) => {
-            try {
-                signal.removeEventListener('abort', listener);
-            }
-            catch {
-                // Caller-controlled cleanup must never prevent the polling promise from settling.
-            }
-        };
-        const cleanup = () => {
-            if (timer !== undefined) {
-                clearTimeout(timer);
-                timer = undefined;
-            }
-            if (registered) {
-                const listener = registered;
-                registered = undefined;
-                removeAbortListener(listener);
-            }
-        };
-        const abort = () => {
-            if (settled) {
-                return;
-            }
-            settled = true;
-            cleanup();
-            try {
-                const error = new APIUserAbortError();
-                Object.defineProperty(error, 'cause', {
-                    value: signal.reason,
-                    writable: true,
-                    configurable: true,
-                });
-                reject(error);
-            }
-            catch (error) {
-                reject(error);
-            }
-        };
-        if (signal.aborted) {
-            abort();
-            return;
-        }
-        timer = setTimeout(() => {
-            if (settled) {
-                return;
-            }
-            settled = true;
-            cleanup();
-            resolve();
-        }, milliseconds);
-        registered = abort;
-        try {
-            signal.addEventListener('abort', abort, { once: true });
-            if (settled) {
-                removeAbortListener(abort);
-            }
-            else if (signal.aborted) {
-                abort();
-            }
-        }
-        catch (error) {
-            if (settled) {
-                removeAbortListener(abort);
-            }
-            else {
-                settled = true;
-                cleanup();
-                reject(error);
-            }
-        }
-    });
-}
-/**
- * Repeatedly retrieves a lifecycle resource using the existing polling-helper
- * headers. Intermediate states wait for the explicit interval (including zero),
- * the server interval, or five-second default; terminal states return the same parsed object.
- * The caller's signal interrupts intermediate waits, unknown states retry
- * immediately, and retrieval errors propagate unchanged.
- *
- * @internal
- */
-async function pollWithResponse(retrieve, intermediateStatuses, terminalStatuses, options) {
-    const headers = internal_headers_buildHeaders([
-        options?.headers,
-        {
-            'X-Stainless-Poll-Helper': 'true',
-            'X-Stainless-Custom-Poll-Interval': options?.pollIntervalMs?.toString() ?? undefined,
-        },
-    ]);
-    while (true) {
-        // oxlint-disable-next-line no-await-in-loop -- Each poll depends on the previous response.
-        const { data, response } = await retrieve(headers).withResponse();
-        const { status } = data;
-        if (intermediateStatuses.includes(status)) {
-            let sleepInterval = 5000;
-            const pollIntervalMs = options?.pollIntervalMs;
-            if (pollIntervalMs || pollIntervalMs === 0) {
-                sleepInterval = pollIntervalMs;
-            }
-            else {
-                const headerInterval = response.headers.get('openai-poll-after-ms');
-                if (headerInterval) {
-                    // oxlint-disable-next-line radix -- Preserve the existing decimal and hexadecimal header parsing.
-                    const headerIntervalMs = Number.parseInt(headerInterval);
-                    if (!Number.isNaN(headerIntervalMs)) {
-                        sleepInterval = headerIntervalMs;
-                    }
-                }
-            }
-            const signal = options && Object.prototype.propertyIsEnumerable.call(options, 'signal') ? options.signal : undefined;
-            // oxlint-disable-next-line no-await-in-loop -- Each poll waits or aborts before the next request.
-            await (signal ? sleepUntilAborted(sleepInterval, signal) : sleep_sleep(sleepInterval));
-        }
-        else if (terminalStatuses.includes(status)) {
-            return data;
-        }
-    }
-}
-//# sourceMappingURL=polling.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/lib/assistant-run-polling.mjs
-
-/**
- * Polls an assistant run through the resource's retrieve method, preserving the
- * original params object, request-header merge, and terminal run states.
- *
- * @internal
- */
-function pollAssistantRun(resource, runID, params, options) {
-    return pollWithResponse((headers) => resource.retrieve(runID, params, {
-        ...options,
-        headers: { ...options?.headers, ...headers },
-    }), ['queued', 'in_progress', 'cancelling'], ['requires_action', 'incomplete', 'cancelled', 'completed', 'failed', 'expired'], options);
-}
-//# sourceMappingURL=assistant-run-polling.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/threads/runs/runs.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
 
 
 
@@ -100176,57 +99881,8 @@ function pollAssistantRun(resource, runID, params, options) {
 function runs_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const runs_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function runs_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => runs_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !runs_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
+function runs_withBodyFinalization(options, finalization) {
+    return { ...options, __metadata: { ...options.__metadata, ...finalization } };
 }
 /**
  * Build Assistants that can call models and use tools.
@@ -100240,7 +99896,7 @@ class Runs extends resource_APIResource {
     }
     create(threadID, params, options) {
         const { include, ...body } = params;
-        return this._client.post(path_path `/threads/${threadID}/runs`, runs_resolveResourceRequestOptions(options, (options) => ({
+        return this._client.post(path_path `/threads/${threadID}/runs`, runs_resolveResourceRequestOptions(options, (options) => runs_withBodyFinalization({
             query: { include },
             body,
             ...options,
@@ -100248,7 +99904,22 @@ class Runs extends resource_APIResource {
             stream: params.stream ?? false,
             __synthesizeEventData: true,
             __security: { bearerAuth: true },
-        })));
+        }, { streamFromBody: true })));
+    }
+    /**
+     * A helper to create a run and poll until it reaches a terminal state.
+     */
+    async createAndPoll(threadId, body, options) {
+        const created = await this.create(threadId, body, options);
+        return await this.poll(created.id, { thread_id: threadId }, options);
+    }
+    /**
+     * Create a Run stream
+     *
+     * @deprecated use `stream` instead
+     */
+    createAndStream(threadId, body, options) {
+        return AssistantStream.createAssistantStream(threadId, this._client.beta.threads.runs, body, options);
     }
     /**
      * Retrieves a run.
@@ -100278,9 +99949,9 @@ class Runs extends resource_APIResource {
         })));
     }
     list(threadID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = runs_normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -100305,23 +99976,6 @@ class Runs extends resource_APIResource {
         })));
     }
     /**
-     * A helper to create a run an poll for a terminal state. More information on Run
-     * lifecycles can be found here:
-     * https://platform.openai.com/docs/assistants/how-it-works/runs-and-run-steps
-     */
-    async createAndPoll(threadId, body, options) {
-        const run = await this.create(threadId, body, options);
-        return await this.poll(run.id, { thread_id: threadId }, options);
-    }
-    /**
-     * Create a Run stream
-     *
-     * @deprecated use `stream` instead
-     */
-    createAndStream(threadId, body, options) {
-        return AssistantStream.createAssistantStream(threadId, this._client.beta.threads.runs, body, options);
-    }
-    /**
      * A helper to poll a run status until it reaches a terminal state. More
      * information on Run lifecycles can be found here:
      * https://platform.openai.com/docs/assistants/how-it-works/runs-and-run-steps
@@ -100337,23 +99991,21 @@ class Runs extends resource_APIResource {
     }
     submitToolOutputs(runID, params, options) {
         const { thread_id, ...body } = params;
-        return this._client.post(path_path `/threads/${thread_id}/runs/${runID}/submit_tool_outputs`, runs_resolveResourceRequestOptions(options, (options) => ({
+        return this._client.post(path_path `/threads/${thread_id}/runs/${runID}/submit_tool_outputs`, runs_resolveResourceRequestOptions(options, (options) => runs_withBodyFinalization({
             body,
             ...options,
             headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'assistants=v2' }, options?.headers]),
             stream: params.stream ?? false,
             __synthesizeEventData: true,
             __security: { bearerAuth: true },
-        })));
+        }, { streamFromBody: true })));
     }
     /**
-     * A helper to submit a tool output to a run and poll for a terminal run state.
-     * More information on Run lifecycles can be found here:
-     * https://platform.openai.com/docs/assistants/how-it-works/runs-and-run-steps
+     * A helper to submit tool outputs and poll the run to a terminal state.
      */
     async submitToolOutputsAndPoll(runId, params, options) {
-        const run = await this.submitToolOutputs(runId, params, options);
-        return await this.poll(run.id, params, options);
+        const completed = await this.submitToolOutputs(runId, params, options);
+        return await this.poll(completed.id, params, options);
     }
     /**
      * Submit the tool outputs from a previous run and stream the run to a terminal
@@ -100378,6 +100030,9 @@ Runs.Steps = Steps;
 
 function threads_threads_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
+}
+function threads_withBodyFinalization(options, finalization) {
+    return { ...options, __metadata: { ...options.__metadata, ...finalization } };
 }
 /**
  * Build Assistants that can call models and use tools.
@@ -100441,14 +100096,14 @@ class threads_threads_Threads extends resource_APIResource {
         })));
     }
     createAndRun(body, options) {
-        return this._client.post('/threads/runs', threads_threads_resolveResourceRequestOptions(options, (options) => ({
+        return this._client.post('/threads/runs', threads_threads_resolveResourceRequestOptions(options, (options) => threads_withBodyFinalization({
             body,
             ...options,
             headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'assistants=v2' }, options?.headers]),
             stream: body.stream ?? false,
             __synthesizeEventData: true,
             __security: { bearerAuth: true },
-        })));
+        }, { streamFromBody: true })));
     }
     /**
      * A helper to create a thread, start a run and then poll for a terminal state.
@@ -100469,6 +100124,83 @@ class threads_threads_Threads extends resource_APIResource {
 threads_threads_Threads.Runs = Runs;
 threads_threads_Threads.Messages = threads_messages_Messages;
 //# sourceMappingURL=threads.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/realtime/sessions.mjs
+
+
+class realtime_sessions_Sessions extends resource_APIResource {
+    /**
+     * Create an ephemeral API token for use in client-side applications with the
+     * Realtime API. Can be configured with the same session parameters as the
+     * `session.update` client event.
+     *
+     * It responds with a session object, plus a `client_secret` key which contains a
+     * usable ephemeral API token that can be used to authenticate browser clients for
+     * the Realtime API.
+     *
+     * @example
+     * ```ts
+     * const session =
+     *   await client.beta.realtime.sessions.create();
+     * ```
+     */
+    create(body, options) {
+        return this._client.post('/realtime/sessions', {
+            body,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'assistants=v2' }, options?.headers]),
+            __security: { bearerAuth: true },
+        });
+    }
+}
+//# sourceMappingURL=sessions.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/realtime/transcription-sessions.mjs
+
+
+class TranscriptionSessions extends resource_APIResource {
+    /**
+     * Create an ephemeral API token for use in client-side applications with the
+     * Realtime API specifically for realtime transcriptions. Can be configured with
+     * the same session parameters as the `transcription_session.update` client event.
+     *
+     * It responds with a session object, plus a `client_secret` key which contains a
+     * usable ephemeral API token that can be used to authenticate browser clients for
+     * the Realtime API.
+     *
+     * @example
+     * ```ts
+     * const transcriptionSession =
+     *   await client.beta.realtime.transcriptionSessions.create();
+     * ```
+     */
+    create(body, options) {
+        return this._client.post('/realtime/transcription_sessions', {
+            body,
+            ...options,
+            headers: internal_headers_buildHeaders([{ 'OpenAI-Beta': 'assistants=v2' }, options?.headers]),
+            __security: { bearerAuth: true },
+        });
+    }
+}
+//# sourceMappingURL=transcription-sessions.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/realtime/realtime.mjs
+
+
+
+
+
+/**
+ * @deprecated Realtime has now launched and is generally available. The old beta API is now deprecated.
+ */
+class Realtime extends resource_APIResource {
+    constructor() {
+        super(...arguments);
+        this.sessions = new realtime_sessions_Sessions(this._client);
+        this.transcriptionSessions = new TranscriptionSessions(this._client);
+    }
+}
+Realtime.Sessions = realtime_sessions_Sessions;
+Realtime.TranscriptionSessions = TranscriptionSessions;
+//# sourceMappingURL=realtime.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/beta/beta.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
 
@@ -100495,6 +100227,7 @@ class beta_Beta extends resource_APIResource {
         this.threads = new threads_threads_Threads(this._client);
     }
 }
+// Frozen legacy SDK namespace contract; the model definitions remain at their existing owner.
 beta_Beta.Realtime = Realtime;
 beta_Beta.Agents = agents_Agents;
 beta_Beta.Responses = Responses;
@@ -100508,17 +100241,15 @@ beta_Beta.Threads = threads_threads_Threads;
 function resources_completions_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
+function completions_withBodyFinalization(options, finalization) {
+    return { ...options, __metadata: { ...options.__metadata, ...finalization } };
+}
 /**
  * Given a prompt, the model will return one or more predicted completions, and can also return the probabilities of alternative tokens at each position.
  */
 class resources_completions_Completions extends resource_APIResource {
     create(body, options) {
-        return this._client.post('/completions', resources_completions_resolveResourceRequestOptions(options, (options) => ({
-            body,
-            ...options,
-            stream: body.stream ?? false,
-            __security: { bearerAuth: true },
-        })));
+        return this._client.post('/completions', resources_completions_resolveResourceRequestOptions(options, (options) => completions_withBodyFinalization({ body, ...options, stream: body.stream ?? false, __security: { bearerAuth: true } }, { streamFromBody: true })));
     }
 }
 //# sourceMappingURL=completions.mjs.map
@@ -100554,60 +100285,12 @@ class Content extends resource_APIResource {
 
 
 
+
 function files_files_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const files_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function files_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => files_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !files_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
+function files_withBodyFinalization(options, finalization) {
+    return { ...options, __metadata: { ...options.__metadata, ...finalization } };
 }
 class files_files_Files extends resource_APIResource {
     constructor() {
@@ -100621,7 +100304,7 @@ class files_files_Files extends resource_APIResource {
      * a JSON request with a file ID.
      */
     create(containerID, body, options) {
-        return this._client.post(path_path `/containers/${containerID}/files`, files_files_resolveResourceRequestOptions(options, (options) => uploads_maybeMultipartFormRequestOptions({ body, ...options, __security: { bearerAuth: true } }, this._client)));
+        return this._client.post(path_path `/containers/${containerID}/files`, files_files_resolveResourceRequestOptions(options, (options) => uploads_maybeMultipartFormRequestOptions(files_withBodyFinalization({ body, ...options, __security: { bearerAuth: true } }, { finalizeMultipart: true }), this._client)));
     }
     /**
      * Retrieve Container File
@@ -100631,9 +100314,9 @@ class files_files_Files extends resource_APIResource {
         return this._client.get(path_path `/containers/${container_id}/files/${fileID}`, files_files_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
     }
     list(containerID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = files_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -100665,60 +100348,9 @@ files_files_Files.Content = Content;
 
 
 
+
 function containers_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const containers_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function containers_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => containers_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !containers_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class Containers extends resource_APIResource {
     constructor() {
@@ -100742,9 +100374,9 @@ class Containers extends resource_APIResource {
         return this._client.get(path_path `/containers/${containerID}`, containers_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = containers_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'name', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'name', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -100796,60 +100428,9 @@ class ContentProvenanceChecks extends resource_APIResource {
 
 
 
+
 function conversations_items_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const conversations_items_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function conversations_items_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => conversations_items_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !conversations_items_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 /**
  * Manage conversations and conversation items.
@@ -100879,9 +100460,9 @@ class conversations_items_Items extends resource_APIResource {
         })));
     }
     list(conversationID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = conversations_items_normalizeRequestOptionsForQuery(query, ['after', 'include', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'include', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -101051,10 +100632,18 @@ function output_items_resolveResourceRequestOptions(options, buildOptions) {
 }
 /**
  * Manage and run evals in the OpenAI platform.
+ *
+ * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
  */
 class OutputItems extends resource_APIResource {
     /**
      * Get an evaluation run output item by ID.
+     *
+     * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+     * 2026.
+     * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+     *
+     * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
      */
     retrieve(outputItemID, params, options) {
         const { eval_id, run_id } = params;
@@ -101062,6 +100651,12 @@ class OutputItems extends resource_APIResource {
     }
     /**
      * Get a list of output items for an evaluation run.
+     *
+     * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+     * 2026.
+     * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+     *
+     * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
      */
     list(runID, params, options) {
         const { eval_id, ...query } = params;
@@ -101080,63 +100675,14 @@ class OutputItems extends resource_APIResource {
 
 
 
+
 function runs_runs_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const runs_runs_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function runs_runs_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => runs_runs_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !runs_runs_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
-}
 /**
  * Manage and run evals in the OpenAI platform.
+ *
+ * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
  */
 class runs_Runs extends resource_APIResource {
     constructor() {
@@ -101147,6 +100693,12 @@ class runs_Runs extends resource_APIResource {
      * Kicks off a new run for a given evaluation, specifying the data source, and what
      * model configuration to use to test. The datasource will be validated against the
      * schema specified in the config of the evaluation.
+     *
+     * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+     * 2026.
+     * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+     *
+     * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
      */
     create(evalID, body, options) {
         return this._client.post(path_path `/evals/${evalID}/runs`, runs_runs_resolveResourceRequestOptions(options, (options) => ({
@@ -101157,15 +100709,21 @@ class runs_Runs extends resource_APIResource {
     }
     /**
      * Get an evaluation run by ID.
+     *
+     * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+     * 2026.
+     * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+     *
+     * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
      */
     retrieve(runID, params, options) {
         const { eval_id } = params;
         return this._client.get(path_path `/evals/${eval_id}/runs/${runID}`, runs_runs_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
     }
     list(evalID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = runs_runs_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order', 'status'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order', 'status'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -101177,6 +100735,12 @@ class runs_Runs extends resource_APIResource {
     }
     /**
      * Delete an eval run.
+     *
+     * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+     * 2026.
+     * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+     *
+     * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
      */
     delete(runID, params, options) {
         const { eval_id } = params;
@@ -101184,6 +100748,12 @@ class runs_Runs extends resource_APIResource {
     }
     /**
      * Cancel an ongoing evaluation run.
+     *
+     * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+     * 2026.
+     * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+     *
+     * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
      */
     cancel(runID, params, options) {
         const { eval_id } = params;
@@ -101199,63 +100769,14 @@ runs_Runs.OutputItems = OutputItems;
 
 
 
+
 function evals_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const evals_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function evals_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => evals_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !evals_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
-}
 /**
  * Manage and run evals in the OpenAI platform.
+ *
+ * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
  */
 class Evals extends resource_APIResource {
     constructor() {
@@ -101269,6 +100790,12 @@ class Evals extends resource_APIResource {
      * creating an evaluation, you can run it on different models and model parameters.
      * We support several types of graders and datasources. For more information, see
      * the [Evals guide](https://developers.openai.com/api/docs/guides/evals).
+     *
+     * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+     * 2026.
+     * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+     *
+     * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
      */
     create(body, options) {
         return this._client.post('/evals', evals_resolveResourceRequestOptions(options, (options) => ({
@@ -101279,12 +100806,24 @@ class Evals extends resource_APIResource {
     }
     /**
      * Get an evaluation by ID.
+     *
+     * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+     * 2026.
+     * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+     *
+     * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
      */
     retrieve(evalID, options) {
         return this._client.get(path_path `/evals/${evalID}`, evals_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
     }
     /**
      * Update certain properties of an evaluation.
+     *
+     * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+     * 2026.
+     * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+     *
+     * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
      */
     update(evalID, body, options) {
         return this._client.post(path_path `/evals/${evalID}`, evals_resolveResourceRequestOptions(options, (options) => ({
@@ -101294,9 +100833,9 @@ class Evals extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = evals_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order', 'order_by'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order', 'order_by'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -101308,6 +100847,12 @@ class Evals extends resource_APIResource {
     }
     /**
      * Delete an evaluation.
+     *
+     * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+     * 2026.
+     * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+     *
+     * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
      */
     delete(evalID, options) {
         return this._client.delete(path_path `/evals/${evalID}`, evals_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
@@ -101336,7 +100881,7 @@ async function waitForFileProcessing(resource, id, pollInterval, maxWait) {
         // oxlint-disable-next-line no-await-in-loop -- The timeout and next iteration depend on this response.
         file = await resource.retrieve(id);
         if (performance.now() - start > maxWait) {
-            throw new APIConnectionTimeoutError({
+            throw new error_APIConnectionTimeoutError({
                 message: `Giving up on waiting for file ${id} to finish processing after ${maxWait} milliseconds.`,
             });
         }
@@ -101352,60 +100897,9 @@ async function waitForFileProcessing(resource, id, pollInterval, maxWait) {
 
 
 
+
 function resources_files_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const resources_files_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function resources_files_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => resources_files_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !resources_files_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 /**
  * Files are used to upload documents that can be used with features like Assistants and Fine-tuning.
@@ -101450,9 +100944,9 @@ class resources_files_Files extends resource_APIResource {
         return this._client.get(path_path `/files/${fileID}`, resources_files_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = resources_files_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order', 'purpose'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order', 'purpose'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -101571,60 +101065,9 @@ Alpha.Graders = Graders;
 
 
 
+
 function permissions_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const permissions_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function permissions_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => permissions_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !permissions_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 /**
  * Manage fine-tuning jobs to tailor a model to your specific training data.
@@ -101641,7 +101084,7 @@ class permissions_Permissions extends resource_APIResource {
      * ```ts
      * // Automatically fetches more pages as needed.
      * for await (const permissionCreateResponse of client.fineTuning.checkpoints.permissions.create(
-     *   'ft:gpt-4o-mini-2024-07-18:org:weather:B7R9VjQd',
+     *   'ft:gpt-4.1-mini-2025-04-14:org:weather:B7R9VjQd',
      *   { project_ids: ['string'] },
      * )) {
      *   // ...
@@ -101657,9 +101100,9 @@ class permissions_Permissions extends resource_APIResource {
         })));
     }
     retrieve(fineTunedModelCheckpoint, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = permissions_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order', 'project_id'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order', 'project_id'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -101670,9 +101113,9 @@ class permissions_Permissions extends resource_APIResource {
         })));
     }
     list(fineTunedModelCheckpoint, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = permissions_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order', 'project_id'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order', 'project_id'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -101696,7 +101139,7 @@ class permissions_Permissions extends resource_APIResource {
      *     'cp_zc4Q7MP6XxulcVzj4MZdwsAB',
      *     {
      *       fine_tuned_model_checkpoint:
-     *         'ft:gpt-4o-mini-2024-07-18:org:weather:B7R9VjQd',
+     *         'ft:gpt-4.1-mini-2025-04-14:org:weather:B7R9VjQd',
      *     },
      *   );
      * ```
@@ -101728,69 +101171,18 @@ Checkpoints.Permissions = permissions_Permissions;
 
 
 
+
 function checkpoints_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const checkpoints_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function checkpoints_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => checkpoints_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !checkpoints_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 /**
  * Manage fine-tuning jobs to tailor a model to your specific training data.
  */
 class checkpoints_Checkpoints extends resource_APIResource {
     list(fineTuningJobID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = checkpoints_normalizeRequestOptionsForQuery(query, ['after', 'limit'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -101809,60 +101201,9 @@ class checkpoints_Checkpoints extends resource_APIResource {
 
 
 
+
 function jobs_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const jobs_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function jobs_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => jobs_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !jobs_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 /**
  * Manage fine-tuning jobs to tailor a model to your specific training data.
@@ -101884,7 +101225,7 @@ class Jobs extends resource_APIResource {
      * @example
      * ```ts
      * const fineTuningJob = await client.fineTuning.jobs.create({
-     *   model: 'gpt-4o-mini',
+     *   model: 'gpt-4.1-mini-2025-04-14',
      *   training_file: 'file-abc123',
      * });
      * ```
@@ -101912,9 +101253,9 @@ class Jobs extends resource_APIResource {
         return this._client.get(path_path `/fine_tuning/jobs/${fineTuningJobID}`, jobs_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = jobs_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'metadata'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'metadata'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -101938,9 +101279,9 @@ class Jobs extends resource_APIResource {
         return this._client.post(path_path `/fine_tuning/jobs/${fineTuningJobID}/cancel`, jobs_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
     }
     listEvents(fineTuningJobID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = jobs_normalizeRequestOptionsForQuery(query, ['after', 'limit'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -102030,6 +101371,9 @@ graders_Graders.GraderModels = GraderModels;
 function images_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
+function images_withBodyFinalization(options, finalization) {
+    return { ...options, __metadata: { ...options.__metadata, ...finalization } };
+}
 /**
  * Given a prompt and/or an input image, the model will generate a new image.
  */
@@ -102045,21 +101389,39 @@ class Images extends resource_APIResource {
         return this._client.post('/images/variations', images_resolveResourceRequestOptions(options, (options) => uploads_multipartFormRequestOptions({ body, ...options, __security: { bearerAuth: true } }, this._client)));
     }
     edit(body, options) {
-        return this._client.post('/images/edits', images_resolveResourceRequestOptions(options, (options) => uploads_multipartFormRequestOptions({
+        return this._client.post('/images/edits', images_resolveResourceRequestOptions(options, (options) => uploads_multipartFormRequestOptions(images_withBodyFinalization(((requestOptions) => {
+            const omitNulls = (value, paths) => {
+                if (value === null || typeof value !== 'object' || Array.isArray(value))
+                    return value;
+                return Object.fromEntries(Object.entries(value).map(([key, field]) => {
+                    const selected = paths.filter((path) => path[0] === key);
+                    if (field === null && selected.some((path) => path.length === 1))
+                        return [key, undefined];
+                    const children = selected.filter((path) => path.length > 1).map((path) => path.slice(1));
+                    return [key, children.length === 0 ? field : omitNulls(field, children)];
+                }));
+            };
+            return {
+                ...requestOptions,
+                body: omitNulls(requestOptions.body ?? {}, [
+                    ['safety_identifier'],
+                    ['complexity'],
+                    ['frame_count'],
+                    ['frame_duration_ms'],
+                    ['svg'],
+                    ['svg', 'reasoning'],
+                ]),
+            };
+        })({
             body,
             ...options,
             stream: body.stream ?? false,
             __metadata: { ...options?.__metadata, ...(body.model == null ? {} : { model: body.model }) },
             __security: { bearerAuth: true },
-        }, this._client)));
+        }), { streamFromBody: true }), this._client)));
     }
     generate(body, options) {
-        return this._client.post('/images/generations', images_resolveResourceRequestOptions(options, (options) => ({
-            body,
-            ...options,
-            stream: body.stream ?? false,
-            __security: { bearerAuth: true },
-        })));
+        return this._client.post('/images/generations', images_resolveResourceRequestOptions(options, (options) => images_withBodyFinalization({ body, ...options, stream: body.stream ?? false, __security: { bearerAuth: true } }, { streamFromBody: true })));
     }
 }
 //# sourceMappingURL=images.mjs.map
@@ -102082,7 +101444,7 @@ class live_sessions_Sessions extends resource_APIResource {
      * @example
      * ```ts
      * await client.live.sessions.accept('session_id', {
-     *   session: { model: 'gpt-live-1', type: 'live' },
+     *   session: { model: 'gpt-live-1.1', type: 'live' },
      * });
      * ```
      */
@@ -102225,7 +101587,7 @@ class Live extends resource_APIResource {
      * @example
      * ```ts
      * const live = await client.live.create({
-     *   session: { model: 'gpt-live-1' },
+     *   session: { model: 'gpt-live-1.1' },
      *   transport: { sdp: 'x', type: 'webrtc' },
      * });
      * ```
@@ -102562,15 +101924,138 @@ realtime_Realtime.ClientSecrets = ClientSecrets;
 realtime_Realtime.Calls = Calls;
 realtime_Realtime.Translations = translations_Translations;
 //# sourceMappingURL=realtime.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/responses/input-items.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+
+
+
+function responses_input_items_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+/**
+ * Create and manage model responses.
+ */
+class input_items_InputItems extends resource_APIResource {
+    list(responseID, query = {}, options) {
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'include', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
+            query = {};
+        }
+        query = query;
+        return this._client.getAPIList(path_path `/responses/${responseID}/input_items`, (CursorPage), responses_input_items_resolveResourceRequestOptions(options, (options) => ({
+            query,
+            ...options,
+            __security: { bearerAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=input-items.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/responses/input-tokens.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+function responses_input_tokens_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+/**
+ * Create and manage model responses.
+ */
+class input_tokens_InputTokens extends resource_APIResource {
+    /**
+     * Returns input token counts of the request.
+     *
+     * Returns an object with `object` set to `response.input_tokens` and an
+     * `input_tokens` count.
+     *
+     * @example
+     * ```ts
+     * const response = await client.responses.inputTokens.count();
+     * ```
+     */
+    count(body = {}, options) {
+        return this._client.post('/responses/input_tokens', responses_input_tokens_resolveResourceRequestOptions(options, (options) => ({
+            body,
+            ...options,
+            __security: { bearerAuth: true },
+        })));
+    }
+}
+//# sourceMappingURL=input-tokens.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/lib/ResponsesParser.mjs
 
 
+
+function isTextFormat(value) {
+    return values_isObj(value) && typeof value['type'] === 'string';
+}
+/** Select the last visible update to the text format, independently of reasoning updates. */
+function effectiveTextFormat({ body }, parseAs) {
+    if (parseAs === null || !values_isObj(body)) {
+        return parseAs ?? null;
+    }
+    const { input } = body;
+    if (Array.isArray(input)) {
+        for (let index = input.length - 1; index >= 0; index -= 1) {
+            const item = input[index];
+            if (!values_isObj(item) || item['type'] !== 'configuration_update') {
+                continue;
+            }
+            const { text } = item;
+            if (!values_isObj(text)) {
+                continue;
+            }
+            const { format } = text;
+            if (!isTextFormat(format)) {
+                continue;
+            }
+            if (format.type === 'text' && parseAs !== undefined) {
+                throw new error_OpenAIError('Cannot use parseAs with a plain-text format update.');
+            }
+            return parseAs ?? format;
+        }
+    }
+    const { text } = body;
+    const format = values_isObj(text) ? text['format'] : null;
+    return parseAs ?? (isTextFormat(format) ? format : null);
+}
+/** Strip local options before sending and resolve the format against the prepared request body. */
+function resolveResponseParseOptions(params, options) {
+    const parseAs = options && values_hasOwn(options, 'parseAs') ? options.parseAs : undefined;
+    // Reject a visible plain-text reset before making the request.
+    if (parseAs != null) {
+        effectiveTextFormat({ body: params }, parseAs);
+    }
+    const requestOptions = { ...options };
+    delete requestOptions.parseAs;
+    // Undefined means no body was serialized (e.g. a custom stream transport).
+    // Null means this particular request intentionally has no text parser.
+    let captured;
+    requestOptions.__metadata = {
+        ...options?.__metadata,
+        captureResponseParser(prepared) {
+            const format = effectiveTextFormat(prepared, parseAs);
+            const selector = format === null
+                ? null
+                : {
+                    type: format.type,
+                    $brand: '$brand' in format ? format.$brand : undefined,
+                    $parseRaw: '$parseRaw' in format ? format.$parseRaw : undefined,
+                };
+            captured = selector;
+        },
+    };
+    return {
+        getTextFormat: (prepared) => captured === undefined ? effectiveTextFormat(prepared, parseAs) : captured,
+        requestOptions,
+    };
+}
 /**
  * Adds parsed-output fields to a response, invoking parsers only when its request
  * includes an auto-parseable text format or strict function tool.
  */
-function maybeParseResponse(response, params) {
-    if (!params || !ResponsesParser_hasAutoParseableInput(params)) {
+function maybeParseResponse(response, params, format = params && effectiveTextFormat({ body: params })) {
+    if (!params || !ResponsesParser_hasAutoParseableInput(params, format)) {
         const parsed = {
             ...response,
             output_parsed: null,
@@ -102599,7 +102084,7 @@ function maybeParseResponse(response, params) {
         }
         return parsed;
     }
-    return parseResponse(response, params);
+    return parseResponse(response, params, format);
 }
 /**
  * Parses completed response text and strict function-tool arguments, matching
@@ -102608,7 +102093,7 @@ function maybeParseResponse(response, params) {
  * Incomplete responses and messages with an explicit non-final phase stay unparsed.
  * `output_parsed` returns the first successfully parsed output-text item.
  */
-function parseResponse(response, params) {
+function parseResponse(response, params, format = effectiveTextFormat({ body: params })) {
     const shouldParse = !response.status || response.status === 'completed';
     const output = response.output.map((item) => {
         if (item.type === 'function_call') {
@@ -102620,7 +102105,7 @@ function parseResponse(response, params) {
                     return {
                         ...content,
                         parsed: shouldParse && (item.phase == null || item.phase === 'final_answer')
-                            ? parseTextFormat(params, content.text)
+                            ? parseResponseFormatContent(format, content.text)
                             : null,
                     };
                 }
@@ -102656,12 +102141,9 @@ function parseResponse(response, params) {
     // SAFETY: The output_parsed getter was installed immediately above and returns the first parsed content or null.
     return parsed;
 }
-function parseTextFormat(params, content) {
-    return parseResponseFormatContent(params.text?.format, content);
-}
 /** Returns whether the request includes an auto-parseable text format or strict function tool. */
-function ResponsesParser_hasAutoParseableInput(params) {
-    if (isParseableResponseFormat(params.text?.format)) {
+function ResponsesParser_hasAutoParseableInput(params, format = effectiveTextFormat({ body: params })) {
+    if (isParseableResponseFormat(format)) {
         return true;
     }
     return (Array.isArray(params.tools) &&
@@ -103130,6 +102612,15 @@ function getExpectedOutputItemType(event) {
     }
     return expectedOutputItemTypes[event.type];
 }
+// Web search can cite text in function arguments. Emit the citation without attaching it to the call.
+function isFunctionCallCitation(event, output) {
+    if (event.type !== 'response.output_text.annotation.added' ||
+        Object.getOwnPropertyDescriptor(output, 'type')?.value !== 'function_call') {
+        return false;
+    }
+    const annotation = Object.getOwnPropertyDescriptor(event, 'annotation')?.value;
+    return values_isObj(annotation) && Object.getOwnPropertyDescriptor(annotation, 'type')?.value === 'url_citation';
+}
 function validateResponseOutputItemIdentity(output, replacement, eventType) {
     getOutputItemIdentityKeys(output, eventType);
     getOutputItemIdentityKeys(replacement, eventType);
@@ -103180,7 +102671,7 @@ function validateOutputItemIdentity(event, snapshot, rejectInvalidShellTargets) 
         throw new error_OpenAIError(`expected item_id '${outputID}', got '${itemEvent.item_id}'`);
     }
     const expectedType = getExpectedOutputItemType(itemEvent);
-    if (output.type !== expectedType) {
+    if (output.type !== expectedType && !isFunctionCallCitation(itemEvent, output)) {
         throw new error_OpenAIError(`expected output item type '${expectedType}', got '${output.type}'`);
     }
 }
@@ -104010,6 +103501,8 @@ var _ResponseStream_instances, _ResponseStream_params, _ResponseStream_currentRe
 
 
 
+
+
 // Require every generated native event field here. Unknown hidden transport members remain private.
 const nativeEventFields = {
     annotation: true,
@@ -104069,12 +103562,12 @@ class ResponseStream extends EventStream {
     }
     /** Starts a new response stream or replays an existing response by its identifier. */
     static createResponse(client, params, options) {
-        // SAFETY: The runner's request path forces stream: true; the constructor retains the same caller parameters for parsing metadata.
-        const runner = new ResponseStream(params);
+        const { getTextFormat, requestOptions } = resolveResponseParseOptions(params, options);
+        const runner = new ResponseStream(Array.isArray(params.tools) ? { tools: params.tools } : {});
         runner._run(() => runner._createOrRetrieveResponse(client, params, {
-            ...options,
-            __metadata: { ...options?.__metadata, helperMethod: 'stream' },
-        }));
+            ...requestOptions,
+            __metadata: { ...requestOptions?.__metadata, helperMethod: 'stream' },
+        }, getTextFormat));
         return runner;
     }
     /** Consumes serialized response events from a readable stream in another runtime. */
@@ -104083,19 +103576,43 @@ class ResponseStream extends EventStream {
         runner._run(() => runner._fromReadableStream(stream));
         return runner;
     }
-    async _createOrRetrieveResponse(client, params, options) {
+    async _createOrRetrieveResponse(client, params, options, getTextFormat = resolveResponseParseOptions(params).getTextFormat) {
         this._listenForAbort(options?.signal);
         __classPrivateFieldGet(this, _ResponseStream_instances, "m", _ResponseStream_beginRequest).call(this);
         let stream;
+        let format;
         let starting_after = null;
         if ('response_id' in params) {
+            format = getTextFormat({ body: params });
             // Keep the full replay so that `accumulateResponse()` sees `response.created` and can build
             // complete snapshots before locally filtering events at `starting_after`.
             stream = await client.responses.retrieve(params.response_id, { stream: true }, { ...options, signal: this.controller.signal, stream: true });
             starting_after = params.starting_after ?? null;
         }
         else {
-            stream = await client.responses.create({ ...params, stream: true }, { ...options, signal: this.controller.signal });
+            const body = { ...params, stream: true };
+            let prepared = { body };
+            let responseBody = null;
+            let request = client.responses.create(body, { ...options, signal: this.controller.signal });
+            // Custom transports can return a plain promise without the prepared request metadata.
+            if (request instanceof api_promise_APIPromise) {
+                request = request._thenUnwrap((events, props) => {
+                    prepared = props.options;
+                    responseBody = props.response.body;
+                    return events;
+                });
+            }
+            stream = await request;
+            try {
+                format = getTextFormat(prepared);
+            }
+            catch (error) {
+                // Validation precedes iteration, so close the open response here.
+                this.abort();
+                stream.controller.abort();
+                void cancelUnconsumedBody(responseBody);
+                throw error;
+            }
         }
         this._connected();
         for await (const event of stream) {
@@ -104104,7 +103621,7 @@ class ResponseStream extends EventStream {
         if (stream.controller.signal?.aborted) {
             throw this._userAbortError();
         }
-        return __classPrivateFieldGet(this, _ResponseStream_instances, "m", _ResponseStream_endRequest).call(this);
+        return __classPrivateFieldGet(this, _ResponseStream_instances, "m", _ResponseStream_endRequest).call(this, format);
     }
     async _fromReadableStream(readableStream, options) {
         this._listenForAbort(options?.signal);
@@ -104471,7 +103988,7 @@ class ResponseStream extends EventStream {
                 break;
             }
         }
-    }, _ResponseStream_endRequest = function _ResponseStream_endRequest() {
+    }, _ResponseStream_endRequest = function _ResponseStream_endRequest(format) {
         if (this.ended) {
             throw new error_OpenAIError(`stream has ended, this shouldn't happen`);
         }
@@ -104487,7 +104004,7 @@ class ResponseStream extends EventStream {
         __classPrivateFieldSet(this, _ResponseStream_interimOrderDirty, false, "f");
         __classPrivateFieldGet(this, _ResponseStream_completedOutput, "f").clear();
         __classPrivateFieldGet(this, _ResponseStream_unfinishedOutput, "f").clear();
-        const parsedResponse = finalizeResponse(snapshot, __classPrivateFieldGet(this, _ResponseStream_params, "f"));
+        const parsedResponse = finalizeResponse(snapshot, __classPrivateFieldGet(this, _ResponseStream_params, "f"), format);
         __classPrivateFieldSet(this, _ResponseStream_finalResponse, parsedResponse, "f");
         return parsedResponse;
     }, Symbol.asyncIterator)]() {
@@ -104512,6 +104029,14 @@ class ResponseStream extends EventStream {
         return response;
     }
 }
+async function cancelUnconsumedBody(body) {
+    try {
+        await shims_CancelReadableStream(body);
+    }
+    catch {
+        // The fetch abort may already have closed the response body.
+    }
+}
 function outputIdentity(item) {
     return JSON.stringify([
         item.type,
@@ -104519,121 +104044,13 @@ function outputIdentity(item) {
         values_hasOwn(item, 'call_id') && 'call_id' in item ? item.call_id : null,
     ]);
 }
-function finalizeResponse(snapshot, params) {
-    return maybeParseResponse(snapshot, params);
+function finalizeResponse(snapshot, params, format) {
+    return maybeParseResponse(snapshot, params, format);
 }
 //# sourceMappingURL=ResponseStream.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/resources/responses/input-items.mjs
-// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
-
-
-
-function responses_input_items_resolveResourceRequestOptions(options, buildOptions) {
-    return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const responses_input_items_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function responses_input_items_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => responses_input_items_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !responses_input_items_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
-}
-/**
- * Create and manage model responses.
- */
-class input_items_InputItems extends resource_APIResource {
-    list(responseID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = responses_input_items_normalizeRequestOptionsForQuery(query, ['after', 'include', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
-            query = {};
-        }
-        query = query;
-        return this._client.getAPIList(path_path `/responses/${responseID}/input_items`, (CursorPage), responses_input_items_resolveResourceRequestOptions(options, (options) => ({
-            query,
-            ...options,
-            __security: { bearerAuth: true },
-        })));
-    }
-}
-//# sourceMappingURL=input-items.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/resources/responses/input-tokens.mjs
-// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
-
-function responses_input_tokens_resolveResourceRequestOptions(options, buildOptions) {
-    return Promise.resolve(options).then(buildOptions);
-}
-/**
- * Create and manage model responses.
- */
-class input_tokens_InputTokens extends resource_APIResource {
-    /**
-     * Returns input token counts of the request.
-     *
-     * Returns an object with `object` set to `response.input_tokens` and an
-     * `input_tokens` count.
-     *
-     * @example
-     * ```ts
-     * const response = await client.responses.inputTokens.count();
-     * ```
-     */
-    count(body = {}, options) {
-        return this._client.post('/responses/input_tokens', responses_input_tokens_resolveResourceRequestOptions(options, (options) => ({
-            body,
-            ...options,
-            __security: { bearerAuth: true },
-        })));
-    }
-}
-//# sourceMappingURL=input-tokens.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/responses/responses.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
 
 
 
@@ -104646,57 +104063,8 @@ class input_tokens_InputTokens extends resource_APIResource {
 function responses_responses_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const responses_responses_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function responses_responses_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => responses_responses_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !responses_responses_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
+function responses_responses_withBodyFinalization(options, finalization) {
+    return { ...options, __metadata: { ...options.__metadata, ...finalization } };
 }
 /**
  * Create and manage model responses.
@@ -104708,12 +104076,7 @@ class responses_Responses extends resource_APIResource {
         this.inputTokens = new input_tokens_InputTokens(this._client);
     }
     create(body, options) {
-        return this._client.post('/responses', responses_responses_resolveResourceRequestOptions(options, (options) => ({
-            body,
-            ...options,
-            stream: body.stream ?? false,
-            __security: { bearerAuth: true },
-        })))._thenUnwrap((rsp) => {
+        return this._client.post('/responses', responses_responses_resolveResourceRequestOptions(options, (options) => responses_responses_withBodyFinalization({ body, ...options, stream: body.stream ?? false, __security: { bearerAuth: true } }, { streamFromBody: true })))._thenUnwrap((rsp) => {
             if ('object' in rsp && rsp.object === 'response') {
                 addOutputText(rsp);
             }
@@ -104721,9 +104084,9 @@ class responses_Responses extends resource_APIResource {
         });
     }
     retrieve(responseID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = responses_responses_normalizeRequestOptionsForQuery(query, ['include', 'include_obfuscation', 'starting_after', 'stream'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['include', 'include_obfuscation', 'starting_after', 'stream'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -104756,17 +104119,6 @@ class responses_Responses extends resource_APIResource {
             __security: { bearerAuth: true },
         })));
     }
-    parse(body, options) {
-        return this._client.responses
-            .create(body, options)
-            ._thenUnwrap((response) => parseResponse(response, body));
-    }
-    /**
-     * Creates a model response stream
-     */
-    stream(body, options) {
-        return ResponseStream.createResponse(this._client, body, options);
-    }
     /**
      * Cancels a model response with the given ID. Only responses created with the
      * `background` parameter set to `true` can be cancelled.
@@ -104793,7 +104145,7 @@ class responses_Responses extends resource_APIResource {
      * @example
      * ```ts
      * const compactedResponse = await client.responses.compact({
-     *   model: 'gpt-6-astra',
+     *   model: 'gpt-6.2-sol',
      * });
      * ```
      */
@@ -104804,6 +104156,17 @@ class responses_Responses extends resource_APIResource {
             __security: { bearerAuth: true },
         })));
     }
+    /** Parses completed text using the last format update or the local `parseAs` option. */
+    parse(body, options) {
+        const { getTextFormat, requestOptions } = resolveResponseParseOptions(body, options);
+        return this._client.responses
+            .create(body, requestOptions)
+            ._thenUnwrap((response, { options: prepared }) => parseResponse(response, body, getTextFormat(prepared)));
+    }
+    /** Creates a response stream with the same local parsing options as `parse()`. */
+    stream(body, options) {
+        return ResponseStream.createResponse(this._client, body, options);
+    }
 }
 responses_Responses.InputItems = input_items_InputItems;
 responses_Responses.InputTokens = input_tokens_InputTokens;
@@ -104812,15 +104175,15 @@ responses_Responses.InputTokens = input_tokens_InputTokens;
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
 
 
-function alerts_resolveResourceRequestOptions(options, buildOptions) {
+function safety_alerts_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
-class Alerts extends resource_APIResource {
+class safety_alerts_Alerts extends resource_APIResource {
     /**
      * Get a safety alert belonging to the authenticated API project.
      */
     retrieve(id, options) {
-        return this._client.get(path_path `/safety/alerts/${id}`, alerts_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
+        return this._client.get(path_path `/safety/alerts/${id}`, safety_alerts_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
     }
 }
 //# sourceMappingURL=alerts.mjs.map
@@ -104851,11 +104214,11 @@ class Safety extends resource_APIResource {
     constructor() {
         super(...arguments);
         this.cases = new Cases(this._client);
-        this.alerts = new Alerts(this._client);
+        this.alerts = new safety_alerts_Alerts(this._client);
     }
 }
 Safety.Cases = Cases;
-Safety.Alerts = Alerts;
+Safety.Alerts = safety_alerts_Alerts;
 //# sourceMappingURL=safety.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/skills/content.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
@@ -104910,60 +104273,12 @@ class versions_content_Content extends resource_APIResource {
 
 
 
+
 function versions_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const versions_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function versions_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => versions_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !versions_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
+function versions_withBodyFinalization(options, finalization) {
+    return { ...options, __metadata: { ...options.__metadata, ...finalization } };
 }
 class versions_versions_Versions extends resource_APIResource {
     constructor() {
@@ -104974,9 +104289,7 @@ class versions_versions_Versions extends resource_APIResource {
      * Create a new immutable skill version.
      */
     create(skillID, body = {}, options) {
-        return this._client.post(path_path `/skills/${skillID}/versions`, uploads_maybeMultipartFormRequestOptions({ body, ...options, __security: { bearerAuth: true } }, this._client, {
-            stripFilenames: false,
-        }));
+        return this._client.post(path_path `/skills/${skillID}/versions`, uploads_maybeMultipartFormRequestOptions(versions_withBodyFinalization({ body, ...options, __security: { bearerAuth: true } }, { finalizeMultipart: true }), this._client, { stripFilenames: false }));
     }
     /**
      * Get a specific skill version.
@@ -104986,9 +104299,9 @@ class versions_versions_Versions extends resource_APIResource {
         return this._client.get(path_path `/skills/${skill_id}/versions/${version}`, versions_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
     }
     list(skillID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = versions_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -105018,60 +104331,12 @@ versions_versions_Versions.Content = versions_content_Content;
 
 
 
+
 function skills_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const skills_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function skills_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => skills_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !skills_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
+function skills_withBodyFinalization(options, finalization) {
+    return { ...options, __metadata: { ...options.__metadata, ...finalization } };
 }
 class resources_skills_skills_Skills extends resource_APIResource {
     constructor() {
@@ -105083,9 +104348,7 @@ class resources_skills_skills_Skills extends resource_APIResource {
      * Create a new skill.
      */
     create(body = {}, options) {
-        return this._client.post('/skills', uploads_maybeMultipartFormRequestOptions({ body, ...options, __security: { bearerAuth: true } }, this._client, {
-            stripFilenames: false,
-        }));
+        return this._client.post('/skills', uploads_maybeMultipartFormRequestOptions(skills_withBodyFinalization({ body, ...options, __security: { bearerAuth: true } }, { finalizeMultipart: true }), this._client, { stripFilenames: false }));
     }
     /**
      * Get a skill by its ID.
@@ -105104,9 +104367,9 @@ class resources_skills_skills_Skills extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = skills_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -105375,8 +104638,8 @@ class FileBatches extends resource_APIResource {
      * Create a vector store batch and poll until all files have been processed.
      */
     async createAndPoll(vectorStoreId, body, options) {
-        const batch = await this.create(vectorStoreId, body, options);
-        return await this.poll(vectorStoreId, batch.id, options);
+        const created = await this.create(vectorStoreId, body, options);
+        return await this.poll(vectorStoreId, created.id, options);
     }
     /**
      * Returns a list of vector store files in a batch.
@@ -105416,60 +104679,9 @@ class FileBatches extends resource_APIResource {
 
 
 
+
 function vector_stores_files_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const vector_stores_files_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function vector_stores_files_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => vector_stores_files_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !vector_stores_files_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class vector_stores_files_Files extends resource_APIResource {
     /**
@@ -105509,9 +104721,9 @@ class vector_stores_files_Files extends resource_APIResource {
         })));
     }
     list(vectorStoreID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = vector_stores_files_normalizeRequestOptionsForQuery(query, ['after', 'before', 'filter', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'before', 'filter', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -105540,8 +104752,8 @@ class vector_stores_files_Files extends resource_APIResource {
      * Attach a file to the given vector store and wait for it to be processed.
      */
     async createAndPoll(vectorStoreId, body, options) {
-        const file = await this.create(vectorStoreId, body, options);
-        return await this.poll(vectorStoreId, file.id, options);
+        const created = await this.create(vectorStoreId, body, options);
+        return await this.poll(vectorStoreId, created.id, options);
     }
     /**
      * Wait for the vector store file to finish processing.
@@ -105592,60 +104804,9 @@ class vector_stores_files_Files extends resource_APIResource {
 
 
 
+
 function vector_stores_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const vector_stores_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function vector_stores_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => vector_stores_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !vector_stores_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class VectorStores extends resource_APIResource {
     constructor() {
@@ -105686,9 +104847,9 @@ class VectorStores extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = vector_stores_normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'before', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -105733,60 +104894,12 @@ VectorStores.FileBatches = FileBatches;
 
 
 
+
 function videos_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
 }
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const videos_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function videos_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => videos_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !videos_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
+function videos_withBodyFinalization(options, finalization) {
+    return { ...options, __metadata: { ...options.__metadata, ...finalization } };
 }
 /**
  * @deprecated The Sora API is scheduled to permanently shut down on September 24, 2026.
@@ -105809,9 +104922,9 @@ class Videos extends resource_APIResource {
         return this._client.get(path_path `/videos/${videoID}`, videos_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = videos_normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit', 'order'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -105838,9 +104951,9 @@ class Videos extends resource_APIResource {
         return this._client.post('/videos/characters', videos_resolveResourceRequestOptions(options, (options) => uploads_multipartFormRequestOptions({ body, ...options, __security: { bearerAuth: true } }, this._client)));
     }
     downloadContent(videoID, query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = videos_normalizeRequestOptionsForQuery(query, ['variant'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['variant'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -105883,10 +104996,31 @@ class Videos extends resource_APIResource {
      * @deprecated The Sora API is scheduled to permanently shut down on September 24, 2026.
      */
     remix(videoID, body, options) {
-        return this._client.post(path_path `/videos/${videoID}/remix`, videos_resolveResourceRequestOptions(options, (options) => uploads_maybeMultipartFormRequestOptions({ body, ...options, __security: { bearerAuth: true } }, this._client)));
+        return this._client.post(path_path `/videos/${videoID}/remix`, videos_resolveResourceRequestOptions(options, (options) => uploads_maybeMultipartFormRequestOptions(videos_withBodyFinalization({ body, ...options, __security: { bearerAuth: true } }, { finalizeMultipart: true }), this._client)));
     }
 }
 //# sourceMappingURL=videos.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/resources/webhooks/event-types.mjs
+// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
+
+function event_types_resolveResourceRequestOptions(options, buildOptions) {
+    return Promise.resolve(options).then(buildOptions);
+}
+class EventTypes extends resource_APIResource {
+    /**
+     * Returns webhook event types visible to the authenticated project.
+     *
+     * @example
+     * ```ts
+     * const webhookEventTypeList =
+     *   await client.webhooks.eventTypes.list();
+     * ```
+     */
+    list(options) {
+        return this._client.get('/webhook_event_types', event_types_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
+    }
+}
+//# sourceMappingURL=event-types.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/lib/webhook-signature.mjs
 
 
@@ -106009,27 +105143,6 @@ async function verifyWebhookSignature(payload, signatureHeader, timestamp, webho
     throw new InvalidWebhookSignatureError('The given webhook signature does not match the expected signature');
 }
 //# sourceMappingURL=webhook-signature.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/resources/webhooks/event-types.mjs
-// File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
-
-function event_types_resolveResourceRequestOptions(options, buildOptions) {
-    return Promise.resolve(options).then(buildOptions);
-}
-class EventTypes extends resource_APIResource {
-    /**
-     * Returns webhook event types visible to the authenticated project.
-     *
-     * @example
-     * ```ts
-     * const webhookEventTypeList =
-     *   await client.webhooks.eventTypes.list();
-     * ```
-     */
-    list(options) {
-        return this._client.get('/webhook_event_types', event_types_resolveResourceRequestOptions(options, (options) => ({ ...options, __security: { bearerAuth: true } })));
-    }
-}
-//# sourceMappingURL=event-types.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/resources/webhooks/webhooks.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
 var _Webhooks_instances, _Webhooks_validateSecret, _Webhooks_getRequiredHeader;
@@ -106041,60 +105154,9 @@ var _Webhooks_instances, _Webhooks_validateSecret, _Webhooks_getRequiredHeader;
 
 
 
+
 function webhooks_resolveResourceRequestOptions(options, buildOptions) {
     return Promise.resolve(options).then(buildOptions);
-}
-// Recognizable options across SDK runtime versions. Keep this independent of
-// private RequestOptions fields so older handwritten runtimes still compile.
-const webhooks_normalizeRequestOptionsForQueryKeys = new Set([
-    'method',
-    'path',
-    'query',
-    'body',
-    'headers',
-    'maxRetries',
-    'stream',
-    'timeout',
-    'httpAgent',
-    'fetchOptions',
-    'signal',
-    'idempotencyKey',
-    'defaultBaseURL',
-    '__metadata',
-    '__binaryRequest',
-    '__binaryResponse',
-    '__streamClass',
-    '__security',
-    '__synthesizeEventData',
-]);
-function webhooks_normalizeRequestOptionsForQuery(value, queryKeys, options) {
-    if (typeof value !== 'object' || value === null)
-        return undefined;
-    // Optional never fields can still be explicitly undefined unless consumers
-    // enable exactOptionalPropertyTypes. Snapshot data without invoking getters.
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(([, descriptor]) => descriptor.enumerable && (!('value' in descriptor) || descriptor.value !== undefined));
-    const keys = entries.map(([key]) => key);
-    const requestOnly = keys.some((key) => webhooks_normalizeRequestOptionsForQueryKeys.has(key) && !queryKeys.includes(key));
-    if (!requestOnly)
-        return undefined;
-    // Declared query fields, including stream, must use the query argument.
-    // Mixing them with request-only options is ambiguous and could change the return type.
-    if (options !== undefined ||
-        keys.some((key) => !webhooks_normalizeRequestOptionsForQueryKeys.has(key) || queryKeys.includes(key))) {
-        throw new TypeError('Query parameters and request options must be passed as separate arguments.');
-    }
-    // The query position must not gain authority to change the request destination
-    // or transport. Those overrides require the explicit request options argument.
-    if (keys.some((key) => !['headers', 'maxRetries', 'timeout', 'signal', 'idempotencyKey', 'query'].includes(key))) {
-        throw new TypeError('Pass transport overrides in the explicit request options argument.');
-    }
-    // Copy only the validated fields. Spreading value would reintroduce undefined
-    // transport overrides, and deleting them would mutate the caller's object.
-    return Object.fromEntries(entries.map(([key, descriptor]) => {
-        if ('value' in descriptor)
-            return [key, descriptor.value];
-        return [key, descriptor.get ? Reflect.apply(descriptor.get, value, []) : undefined];
-    }));
 }
 class webhooks_Webhooks extends resource_APIResource {
     constructor() {
@@ -106109,7 +105171,7 @@ class webhooks_Webhooks extends resource_APIResource {
      * ```ts
      * const webhookEndpointWithSecret =
      *   await client.webhooks.create({
-     *     event_types: ['batch.completed'],
+     *     event_types: ['health.alert.triggered'],
      *     name: 'x',
      *     url: 'https://',
      *   });
@@ -106151,9 +105213,9 @@ class webhooks_Webhooks extends resource_APIResource {
         })));
     }
     list(query = {}, options) {
-        const normalizeRequestOptionsForQueryOptions = webhooks_normalizeRequestOptionsForQuery(query, ['after', 'limit'], options);
-        if (normalizeRequestOptionsForQueryOptions !== undefined) {
-            options = normalizeRequestOptionsForQueryOptions;
+        const normalizedOptions = normalizeRequestOptionsForQuery(query, ['after', 'limit'], options);
+        if (normalizedOptions !== undefined) {
+            options = normalizedOptions;
             query = {};
         }
         query = query;
@@ -106199,7 +105261,7 @@ class webhooks_Webhooks extends resource_APIResource {
      * ```ts
      * const webhookEndpointTestResult =
      *   await client.webhooks.test('whe_123', {
-     *     event_type: 'batch.completed',
+     *     event_type: 'health.alert.triggered',
      *   });
      * ```
      */
@@ -106716,68 +105778,8 @@ function resolveBedrockBearerAuth(options, { allowEnvironment = true, } = {}) {
     return { factory: undefined, explicit: false };
 }
 //# sourceMappingURL=bedrock.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/internal/realtime-credentials.mjs
-
-// Only the key crosses module formats: the context belongs to each participating client.
-const realtimeCacheContext = Symbol.for('openai.realtimeAPIKeyCacheContext');
-let cacheContext;
-/** Installs the Node transport's invocation context without loading Node in the base client. @internal */
-function setRealtimeAPIKeyCacheContext(context) {
-    cacheContext = context;
-}
-/** Reserves a deferred commit when the base hook is entered for this invocation. @internal */
-function getDeferredRealtimeAPIKeyCache(client) {
-    const deferred = client[realtimeCacheContext]?.getStore();
-    return deferred?.client === client ? deferred : undefined;
-}
-/** Applies the Bedrock getter's validation when a captured credential does not enter the cache. @internal */
-function validateCapturedAPIKey(client, credential) {
-    if (credential !== null && brand_privateBedrockClient in client) {
-        assertValidBedrockBearerCredential(credential);
-    }
-    return credential;
-}
-/** Selects a captured credential without treating an explicit null as absent. @internal */
-function getRealtimeAPIKey(client, captured) {
-    return captured === undefined ? client?.apiKey : captured;
-}
-/**
- * Captures the key belonging to this request or factory invocation while retaining the
- * existing boolean credential-hook contract. Legacy overrides that do not
- * capture a key keep their shared-property behavior and remain responsible for
- * synchronizing concurrent credential updates.
- * @internal
- */
-async function resolveRealtimeAPIKey(client, deferCache = false) {
-    let apiKey;
-    const current = {
-        client,
-        commit: () => (apiKey === undefined ? client.apiKey : apiKey),
-    };
-    const capture = (resolved) => {
-        apiKey = resolved;
-    };
-    const invoke = () => client._callApiKey(capture);
-    const context = client[realtimeCacheContext] ?? cacheContext;
-    if (deferCache && context && !client[realtimeCacheContext]) {
-        Object.defineProperty(client, realtimeCacheContext, { value: context });
-    }
-    // An HTTP or ordinary Realtime request nested inside a WebSocket hook owns its own cache writes.
-    const isProvider = await (context ? context.run(deferCache ? current : undefined, invoke) : invoke());
-    return {
-        apiKey: apiKey === undefined ? client.apiKey : apiKey,
-        isProvider,
-        commit: () => {
-            const hookKey = current.providerKey !== undefined && apiKey !== undefined && apiKey !== current.providerKey
-                ? validateCapturedAPIKey(client, apiKey)
-                : undefined;
-            const cached = current.commit();
-            return hookKey === undefined ? validateCapturedAPIKey(client, cached) : hookKey;
-        },
-    };
-}
-//# sourceMappingURL=realtime-credentials.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/internal/ws.mjs
+
 
 
 const webSocketErrors = new WeakMap();
@@ -106817,6 +105819,12 @@ const REDIRECT_SAFE_WEBSOCKET_HEADERS = new Set([
     'x-trace-id',
 ]);
 const WEBSOCKET_METADATA_HEADER_NAMES = new Set([
+    'x-stainless-lang',
+    'x-stainless-package-version',
+    'x-stainless-runtime',
+    'x-stainless-runtime-version',
+    'x-stainless-os',
+    'x-stainless-arch',
     'accept',
     'accept-encoding',
     'accept-language',
@@ -106899,7 +105907,7 @@ function mergeWebSocketAuthHeaders(options, authHeaders, removedHeaders) {
 const webSocketHeaderRemovals = new WeakMap();
 const preparedWebSocketHeaders = new WeakMap();
 /** Build a WebSocket handshake with explicit caller headers applied after the client defaults. */
-function buildWebSocketOptions(client, authHeaders, options, removedHeaders, usePreparedHeaders = false) {
+function ws_buildWebSocketOptions(client, authHeaders, options, removedHeaders, usePreparedHeaders = false) {
     // Capture the base result even through older overrides that forward only one argument.
     const previous = webSocketHeaderRemovals.get(client);
     const prepared = usePreparedHeaders && options ? preparedWebSocketHeaders.get(options) : undefined;
@@ -106953,7 +105961,16 @@ function buildWebSocketOptions(client, authHeaders, options, removedHeaders, use
 }
 /** Prevents WebSocket redirects from forwarding caller or SDK credentials to another origin. */
 function protectWebSocketOptionsFromCredentialRedirects(options) {
-    const hasSensitiveHeader = Object.keys(options.headers ?? {}).some(isWebSocketCredentialHeader);
+    const headers = options.headers ?? {};
+    const hasSensitiveHeader = Object.keys(headers).some((name) => {
+        if (!isWebSocketCredentialHeader(name)) {
+            return false;
+        }
+        // Only immutable SDK-default values are safe; custom values and accessors remain protected.
+        const value = Object.getOwnPropertyDescriptor(headers, name)?.value;
+        return !(typeof value === 'string' &&
+            Object.entries(getPlatformHeaders()).some(([platformName, platformValue]) => name.toLowerCase() === platformName.toLowerCase() && value === platformValue));
+    });
     if (!options.auth && !hasSensitiveHeader) {
         return options;
     }
@@ -106975,7 +105992,7 @@ function flattenRawData(data) {
     }
     return data;
 }
-function snapshotRawData(data) {
+function snapshotRawData(data, useIntrinsicCopy = false) {
     if (typeof data === 'string') {
         return data;
     }
@@ -106988,7 +106005,7 @@ function snapshotRawData(data) {
         return copy;
     }
     // oxlint-disable-next-line unicorn/prefer-spread -- ArrayBufferLike.slice copies bytes while spread changes the return type.
-    return data.slice(0);
+    return useIntrinsicCopy ? new Uint8Array(data).slice().buffer : data.slice(0);
 }
 /** Counts wire bytes without allocating another payload-sized buffer. */
 function rawByteLength(data) {
@@ -107030,10 +106047,21 @@ function rawByteLength(data) {
  */
 class SendQueue {
     /** Creates a queue with a one-mebibyte default byte budget. */
-    constructor(maxBytes = 1048576) {
+    constructor(maxBytes = 1048576, allowOversizedFirstMessage = true, validate) {
         this._queue = [];
+        this._cursor = 0;
+        this._flushing = false;
         this._bytes = 0;
+        this.allowOversizedFirstMessage = allowOversizedFirstMessage;
+        this.validate = validate;
         this._maxBytes = maxBytes;
+    }
+    /** New open-socket writes must queue behind an active flush. */
+    get isFlushing() {
+        return this._flushing;
+    }
+    get hasPending() {
+        return this._queue.length > this._cursor;
     }
     /**
      * Serializes and snapshots a JSON message before queueing it.
@@ -107042,9 +106070,18 @@ class SendQueue {
      * when adding it to a nonempty queue would exceed the byte budget.
      */
     enqueue(event) {
+        const pending = this._queue;
         const data = JSON.stringify(event);
+        if (data === undefined) {
+            throw new TypeError('WebSocket event could not be serialized as JSON');
+        }
+        if (this._queue !== pending) {
+            throw new Error('WebSocket send queue was drained during serialization');
+        }
+        this.validate?.(data);
         const byteLength = encodeUTF8(data).byteLength;
-        if (this._bytes + byteLength > this._maxBytes && this._queue.length > 0) {
+        if (this._bytes + byteLength > this._maxBytes &&
+            (!this.allowOversizedFirstMessage || this._queue.length > this._cursor)) {
             return false;
         }
         this._queue.push({ kind: 'json', data, byteLength });
@@ -107059,9 +106096,15 @@ class SendQueue {
      * when adding it to a nonempty queue would exceed the byte budget.
      */
     enqueueRaw(data) {
-        const snapshot = snapshotRawData(data);
+        const pending = this._queue;
+        const snapshot = snapshotRawData(data, this.validate !== undefined);
+        if (this._queue !== pending) {
+            throw new Error('WebSocket send queue was drained during raw snapshot');
+        }
+        this.validate?.(snapshot);
         const byteLength = rawByteLength(snapshot);
-        if (this._bytes + byteLength > this._maxBytes && this._queue.length > 0) {
+        if (this._bytes + byteLength > this._maxBytes &&
+            (!this.allowOversizedFirstMessage || this._queue.length > this._cursor)) {
             return false;
         }
         this._queue.push({ kind: 'raw', data: snapshot, byteLength });
@@ -107076,18 +106119,36 @@ class SendQueue {
      * remain queued, including messages enqueued during the failed send.
      */
     flush(send, options) {
-        const pending = this._queue.splice(0);
-        this._bytes = 0;
-        for (let i = 0; i < pending.length; i++) {
-            try {
-                send(pending[i].data);
+        if (this._flushing) {
+            return;
+        }
+        this._flushing = true;
+        const pending = this._queue;
+        try {
+            // Reentrant enqueue appends to this queue. Drain detaches it, canceling this flush.
+            while (this._queue === pending && this._cursor < pending.length && (options?.canSend?.() ?? true)) {
+                const entry = pending[this._cursor];
+                // Release sent payloads as we go, including during long reentrant append chains.
+                pending[this._cursor++] = undefined;
+                this._bytes -= entry.byteLength;
+                try {
+                    send(entry.data);
+                }
+                catch (err) {
+                    if (this._queue === pending && options?.requeueFailed !== false) {
+                        pending[--this._cursor] = entry;
+                        this._bytes += entry.byteLength;
+                    }
+                    throw err;
+                }
             }
-            catch (err) {
-                const remaining = pending.slice(options?.requeueFailed === false ? i + 1 : i);
-                this._queue = [...remaining, ...this._queue];
-                this._bytes = this._queue.reduce((sum, item) => sum + item.byteLength, 0);
-                throw err;
+        }
+        finally {
+            if (this._queue === pending) {
+                pending.splice(0, this._cursor);
             }
+            this._cursor = 0;
+            this._flushing = false;
         }
     }
     /**
@@ -107095,7 +106156,9 @@ class SendQueue {
      * deserialized back to their original form. Resets byte tracking to zero.
      */
     drain() {
-        const unsent = this._queue.map((entry) => {
+        const unsent = this._queue.slice(this._cursor).map((item) => {
+            // Only entries before the cursor have been consumed.
+            const entry = item;
             if (entry.kind === 'raw') {
                 return { type: 'raw', data: entry.data };
             }
@@ -107103,6 +106166,8 @@ class SendQueue {
             return { type: 'message', message: JSON.parse(entry.data) };
         });
         this._queue = [];
+        this._cursor = 0;
+        this._flushing = false;
         this._bytes = 0;
         return unsent;
     }
@@ -107164,7 +106229,104 @@ function isRecoverableClose(code) {
     }
 }
 //# sourceMappingURL=ws.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/internal/realtime-credentials.mjs
+
+
+/** Native Realtime accepts routing metadata through these two server-supported subprotocols. */
+function realtimeRoutingProtocols(client, apiKey) {
+    const protocols = [];
+    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Structural partial clients may omit the callable header hook; check it before using the client's header contract.
+    if ('_buildWebSocketHeaders' in client && typeof client._buildWebSocketHeaders === 'function') {
+        // SAFETY: The checked client hook owns header precedence; no other OpenAI members are used.
+        const { headers } = buildWebSocketOptions(client, { Authorization: `Bearer ${apiKey}` }, null);
+        for (const field of ['organization', 'project']) {
+            const value = headers[`openai-${field}`];
+            if (value !== undefined) {
+                protocols.push(`openai-${field}.${value}`);
+            }
+        }
+        return protocols;
+    }
+    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Realtime accepts structural partial clients; optional routing fields enter from that untyped client boundary.
+    if ('organization' in client && typeof client.organization === 'string') {
+        protocols.push(`openai-organization.${client.organization}`);
+    }
+    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Only the supported string field can be emitted to the native protocol boundary.
+    if ('project' in client && typeof client.project === 'string') {
+        protocols.push(`openai-project.${client.project}`);
+    }
+    return protocols;
+}
+// Only the key crosses module formats: the context belongs to each participating client.
+const realtimeCacheContext = Symbol.for('openai.realtimeAPIKeyCacheContext');
+let cacheContext;
+/** Installs the Node transport's invocation context without loading Node in the base client. @internal */
+function setRealtimeAPIKeyCacheContext(context) {
+    cacheContext = context;
+}
+/** Reserves a deferred commit when the base hook is entered for this invocation. @internal */
+function getDeferredRealtimeAPIKeyCache(client) {
+    const deferred = client[realtimeCacheContext]?.getStore();
+    return deferred?.client === client ? deferred : undefined;
+}
+/** Applies the Bedrock getter's validation when a captured credential does not enter the cache. @internal */
+function validateCapturedAPIKey(client, credential) {
+    if (credential !== null && brand_privateBedrockClient in client) {
+        assertValidBedrockBearerCredential(credential);
+    }
+    return credential;
+}
+/** Selects a captured credential without treating an explicit null as absent. @internal */
+function getRealtimeAPIKey(client, captured) {
+    return captured === undefined ? client?.apiKey : captured;
+}
+/**
+ * Captures the key belonging to this request or factory invocation while retaining the
+ * existing boolean credential-hook contract. Legacy overrides that do not
+ * capture a key keep their shared-property behavior and remain responsible for
+ * synchronizing concurrent credential updates.
+ * @internal
+ */
+async function resolveRealtimeAPIKey(client, deferCache = false) {
+    let apiKey;
+    const current = {
+        client,
+        commit: () => (apiKey === undefined ? client.apiKey : apiKey),
+    };
+    const capture = (resolved) => {
+        apiKey = resolved;
+    };
+    const invoke = () => client._callApiKey(capture);
+    const context = client[realtimeCacheContext] ?? cacheContext;
+    if (deferCache && context && !client[realtimeCacheContext]) {
+        Object.defineProperty(client, realtimeCacheContext, { value: context });
+    }
+    // An HTTP or ordinary Realtime request nested inside a WebSocket hook owns its own cache writes.
+    const isProvider = await (context ? context.run(deferCache ? current : undefined, invoke) : invoke());
+    return {
+        apiKey: apiKey === undefined ? client.apiKey : apiKey,
+        isProvider,
+        commit: () => {
+            const hookKey = current.providerKey !== undefined && apiKey !== undefined && apiKey !== current.providerKey
+                ? validateCapturedAPIKey(client, apiKey)
+                : undefined;
+            const cached = current.commit();
+            return hookKey === undefined ? validateCapturedAPIKey(client, cached) : hookKey;
+        },
+    };
+}
+//# sourceMappingURL=realtime-credentials.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/internal/provider.mjs
+
+const providerTimeoutKey = Symbol.for('openai.node.providerTimeout.v1');
+/** Preserve timeout classification across SDK copies and CJS/ESM entrypoints. */
+function createProviderTimeoutError() {
+    return Object.defineProperty(new APIConnectionTimeoutError(), providerTimeoutKey, { value: true });
+}
+function isProviderTimeoutError(error) {
+    return (error instanceof error_APIConnectionTimeoutError ||
+        (error instanceof Error && providerTimeoutKey in error && error[providerTimeoutKey] === true));
+}
 /**
  * A provider factory such as `bedrock(options)` captures configuration in a
  * definition, while every OpenAI client receives a fresh runtime from
@@ -107213,7 +106375,8 @@ function configureProvider(provider) {
 //# sourceMappingURL=provider.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/client.mjs
 // File generated from our OpenAPI spec by Castiron. See CONTRIBUTING.md for details.
-var _OpenAI_instances, client_a, _OpenAI_encoder, _OpenAI_x509Authentication, _OpenAI_x509Credential, _OpenAI_x509Fetch, _OpenAI_explicitDataResidency, _OpenAI_responseAttempts, _OpenAI_sanitizedLoggers, _OpenAI_baseURLOverridden, _OpenAI_normalizeRetries, _OpenAI_isSensitiveLogKey, _OpenAI_sanitizeLogValue, _OpenAI_sanitizeLogger;
+var _OpenAI_instances, client_a, _OpenAI_encoder, _OpenAI_x509Authentication, _OpenAI_x509Credential, _OpenAI_x509Fetch, _OpenAI_explicitDataResidency, _OpenAI_failedTokenAcquisitions, _OpenAI_responseAttempts, _OpenAI_sanitizedLoggers, _OpenAI_baseURLOverridden, _OpenAI_normalizeRetries, _OpenAI_isSensitiveLogKey, _OpenAI_sanitizeLogValue, _OpenAI_sanitizeLogger;
+
 
 
 
@@ -107321,6 +106484,8 @@ class OpenAI {
         _OpenAI_x509Fetch.set(this, void 0);
         // Preserve an explicit global selection without storing a second routing URL.
         _OpenAI_explicitDataResidency.set(this, false);
+        // Bridge the existing auth and transport hooks without exposing telemetry in their arguments.
+        _OpenAI_failedTokenAcquisitions.set(this, void 0);
         _OpenAI_responseAttempts.set(this, new WeakMap());
         this._apiKeyInvocation = 0;
         this._lastCachedAPIKeyInvocation = 0;
@@ -107379,6 +106544,8 @@ class OpenAI {
         this.conversations = new Conversations(this);
         /**
          * Manage and run evals in the OpenAI platform.
+         *
+         * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
          */
         this.evals = new Evals(this);
         this.containers = new Containers(this);
@@ -107565,6 +106732,7 @@ class OpenAI {
         const headers = internal_headers_buildHeaders([
             {
                 'User-Agent': this.getUserAgent(),
+                ...internal_detect_platform_getPlatformHeaders(),
                 'OpenAI-Organization': this.organization,
                 'OpenAI-Project': this.project,
             },
@@ -107800,16 +106968,57 @@ class OpenAI {
         }));
     }
     request(options, remainingRetries = null) {
-        const authentication = __classPrivateFieldGet(this, _OpenAI_x509Authentication, "f") ?? this._workloadIdentityAuth;
-        const request = authentication instanceof X509WorkloadIdentityAuth
-            ? Promise.resolve(options).then((resolved) => authentication.runRequest(() => this.makeRequest(resolved, remainingRetries, undefined), this))
-            : this.makeRequest(options, remainingRetries, undefined);
+        const request = this.startRequest(options, remainingRetries);
         return this.responsePromise(request);
+    }
+    async startRequest(input, remainingRetries) {
+        const started = performance.now();
+        let observer;
+        try {
+            const options = await input;
+            const onRetry = options.onRetry ?? this._options.onRetry;
+            const onCallFinished = options.onCallFinished ?? this._options.onCallFinished;
+            if (onRetry || onCallFinished)
+                observer = new CallObserver(started, onRetry, onCallFinished);
+            const authentication = __classPrivateFieldGet(this, _OpenAI_x509Authentication, "f") ?? this._workloadIdentityAuth;
+            const send = () => this.makeRequest(options, remainingRetries, undefined, observer);
+            return await (authentication instanceof X509WorkloadIdentityAuth
+                ? authentication.runRequest(send, this)
+                : send());
+        }
+        catch (error) {
+            // Multipart preparation can reject before the request options resolve.
+            // Notify the original request observer and preserve the caller's rejection.
+            const failure = error instanceof RequestPreparationFailure ? error : undefined;
+            const cause = failure ? failure.cause : error;
+            if (!observer) {
+                const onCallFinished = failure?.onCallFinished ?? this._options.onCallFinished;
+                if (onCallFinished)
+                    observer = new CallObserver(started, undefined, onCallFinished);
+            }
+            observer?.failed(cause);
+            throw cause;
+        }
     }
     responsePromise(request, parse = (client, props) => this.parseResponseWithTimeout(client, props)) {
         const promise = new api_promise_APIPromise(this, request, (client, props) => {
-            const resume = __classPrivateFieldGet(this, _OpenAI_responseAttempts, "f").get(props.controller)?.continueRequest;
-            return resume ? resume(() => parse(client, props)) : parse(client, props);
+            const attempt = __classPrivateFieldGet(this, _OpenAI_responseAttempts, "f").get(props.controller);
+            const resume = attempt?.continueRequest;
+            const result = resume ? resume(() => parse(client, props)) : parse(client, props);
+            const observer = attempt?.observer;
+            if (!observer)
+                return result;
+            return result.then((data) => {
+                observer.finish('success');
+                return data;
+            }, (error) => {
+                observer.failed(error);
+                throw error;
+            });
+        });
+        promise.asResponse = () => request.then((props) => {
+            __classPrivateFieldGet(this, _OpenAI_responseAttempts, "f").get(props.controller)?.observer?.finish('success');
+            return props.response;
         });
         // A body timeout can retry after the original raw response has arrived. Wait for
         // parsing before selecting the response so withResponse() reports the retry.
@@ -107860,7 +107069,7 @@ class OpenAI {
                     timer = setTimeout(() => {
                         timedOut = true;
                         props.controller.abort();
-                        reject(new APIConnectionTimeoutError());
+                        reject(new error_APIConnectionTimeoutError());
                     }, remaining);
                     if (callerSignal) {
                         abortListener = () => {
@@ -107877,6 +107086,12 @@ class OpenAI {
                     throw abortError();
                 }
                 if (!timedOut) {
+                    // A hook can replace the signal used by fetch. Preserve the reader's
+                    // original rejection and distinguish it from the SDK's own timeout.
+                    const signal = props.requestSignal;
+                    if (attempt?.observer && signal?.aborted && (error === signal.reason || isAbortError(error))) {
+                        attempt.observer.finish('cancelled');
+                    }
                     if (x509Authentication && error instanceof SyntaxError) {
                         throw new SyntaxError('X.509 workload identity API response contains invalid JSON.');
                     }
@@ -107888,25 +107103,30 @@ class OpenAI {
                     throw error;
                 }
                 const retriesRemaining = attempt?.retriesRemaining ?? 0;
-                if (!retriesRemaining ||
-                    attempt?.hasStreamingBody ||
-                    props.options.__metadata?.['hasStreamingBody'] ||
-                    (globalThis.ReadableStream &&
-                        props.options.body instanceof globalThis.ReadableStream) ||
-                    (typeof props.options.body === 'object' &&
-                        props.options.body !== null &&
-                        (Symbol.asyncIterator in props.options.body ||
-                            (Symbol.iterator in props.options.body &&
-                                'next' in props.options.body &&
-                                typeof props.options.body.next === 'function')))) {
-                    throw new APIConnectionTimeoutError();
+                // A hook may have replaced the body after encoding. Keep the timeout decision and summary in sync.
+                const hasStreamingBody = attempt?.hasStreamingBody ||
+                    (retriesRemaining > 0 &&
+                        (props.options.__metadata?.['hasStreamingBody'] ||
+                            (globalThis.ReadableStream &&
+                                props.options.body instanceof globalThis.ReadableStream) ||
+                            (typeof props.options.body === 'object' &&
+                                props.options.body !== null &&
+                                (Symbol.asyncIterator in props.options.body ||
+                                    (Symbol.iterator in props.options.body &&
+                                        'next' in props.options.body &&
+                                        typeof props.options.body.next === 'function')))));
+                if (!retriesRemaining || hasStreamingBody) {
+                    if (attempt?.observer) {
+                        attempt.observer.stopReason = hasStreamingBody ? 'streaming_body' : 'retries_exhausted';
+                    }
+                    throw new error_APIConnectionTimeoutError();
                 }
                 if (timer !== undefined)
                     clearTimeout(timer);
                 if (abortListener)
                     callerSignal?.removeEventListener('abort', abortListener);
                 abortListener = undefined;
-                const next = await this.retryRequest(props.options, retriesRemaining, props.retryOfRequestLogID ?? props.requestLogID, undefined, props.requestSignal);
+                const next = await this.retryRequest(props.options, retriesRemaining, props.retryOfRequestLogID ?? props.requestLogID, attempt?.observer, 'timeout', undefined, props.requestSignal);
                 Object.assign(props, next);
             }
             finally {
@@ -107930,7 +107150,7 @@ class OpenAI {
         try {
             const remaining = authentication.remainingTimeout(options, timeout);
             const expiration = authentication.waitForRetry(remaining, deadline.signal).then(() => {
-                throw new APIConnectionTimeoutError();
+                throw new error_APIConnectionTimeoutError();
             });
             const body = await Promise.race([
                 response.text().catch(() => 'X.509 workload identity API response body could not be read.'),
@@ -107942,7 +107162,7 @@ class OpenAI {
             return body;
         }
         catch (error) {
-            if (error instanceof APIConnectionTimeoutError) {
+            if (error instanceof error_APIConnectionTimeoutError) {
                 timedOut = !callerSignal.aborted;
                 controller.abort();
                 void shims_CancelReadableStream(response.body).catch(() => undefined);
@@ -107957,8 +107177,7 @@ class OpenAI {
             deadline.abort();
         }
     }
-    async makeRequest(optionsInput, retriesRemaining, retryOfRequestLogID) {
-        const options = await optionsInput;
+    async makeRequest(options, retriesRemaining, retryOfRequestLogID, observer) {
         const maxRetries = __classPrivateFieldGet(this, _OpenAI_instances, "m", _OpenAI_normalizeRetries).call(this, options.maxRetries ?? this.maxRetries);
         if (retriesRemaining == null) {
             retriesRemaining = maxRetries;
@@ -107983,7 +107202,11 @@ class OpenAI {
                     options.__metadata = { ...options.__metadata, hasStreamingBody: true };
                 }
                 await this.prepareRequest(built.req, { url: built.url, options });
-                await this._provider?.prepareRequest?.(built.req, { url: built.url, options });
+                await this._provider?.prepareRequest?.(built.req, {
+                    url: built.url,
+                    options,
+                    timeout: built.timeout,
+                });
                 x509Authentication.beginRequestPlanning();
                 x509Authentication.authorizePlannedRequest(built.url, built.req, built.timeout, true);
                 if (X509WorkloadIdentityAuth.isStreamingRequestBody(built.req.body)) {
@@ -108011,11 +107234,13 @@ class OpenAI {
         }
         catch (error) {
             x509Authentication?.retireRequestBody();
-            if (x509Authentication &&
-                retriesRemaining &&
-                !options.__metadata?.['hasStreamingBody'] &&
-                X509WorkloadIdentityAuth.isRetryableFailure(error)) {
-                return await this.retryRequest(options, retriesRemaining, retryOfRequestLogID ?? 'x509-token-exchange', X509WorkloadIdentityAuth.retryHeaders(error));
+            if (x509Authentication && X509WorkloadIdentityAuth.isRetryableFailure(error)) {
+                const streaming = options.__metadata?.['hasStreamingBody'];
+                if (retriesRemaining && !streaming) {
+                    return await this.retryRequest(options, retriesRemaining, retryOfRequestLogID ?? 'x509-token-exchange', observer, 'authentication', X509WorkloadIdentityAuth.retryHeaders(error));
+                }
+                if (observer)
+                    observer.stopReason = streaming ? 'streaming_body' : 'retries_exhausted';
             }
             throw error;
         }
@@ -108025,9 +107250,27 @@ class OpenAI {
             : built.timeout;
         x509Authentication?.bindRequest(options, req, this.adminAPIKey);
         let hasStreamingBody = options.__metadata?.['hasStreamingBody'] === true;
+        let providerAuthStartedAt;
+        let providerAuthTimeout;
         if (!x509Authentication) {
             await this.prepareRequest(req, { url, options });
-            await this._provider?.prepareRequest?.(req, { url, options });
+            if (this._provider?.timeoutIncludesAuth) {
+                providerAuthStartedAt = { wallTime: Date.now(), monotonicTime: performance.now() };
+            }
+            try {
+                await this._provider?.prepareRequest?.(req, { url, options, timeout });
+            }
+            catch (error) {
+                if (!providerAuthStartedAt || !isProviderTimeoutError(error)) {
+                    // A provider loaded from another SDK copy has its own error classes.
+                    // Both copies observe the same caller and prepared request signals.
+                    if (observer && (options.signal?.aborted || req.signal?.aborted)) {
+                        observer.finish('cancelled');
+                    }
+                    throw error;
+                }
+                providerAuthTimeout = error;
+            }
         }
         x509Authentication?.adoptRequestHeaders(req);
         if (x509Authentication && X509WorkloadIdentityAuth.isStreamingRequestBody(req.body)) {
@@ -108036,7 +107279,7 @@ class OpenAI {
         /** Not an API request ID, just for correlating local log entries. */
         const requestLogID = 'log_' + ((Math.random() * (1 << 24)) | 0).toString(16).padStart(6, '0');
         const retryLogStr = retryOfRequestLogID === undefined ? '' : `, retryOf: ${retryOfRequestLogID}`;
-        const startTime = x509Authentication?.requestStartedAt(options) ?? Date.now();
+        const startTime = x509Authentication?.requestStartedAt(options) ?? providerAuthStartedAt?.wallTime ?? Date.now();
         if (this.logLevel === 'debug') {
             // Summarize serialized strings without reparsing or re-running caller serialization hooks.
             const body = typeof req.body === 'string' ? { type: 'string', length: req.body.length } : req.body;
@@ -108059,12 +107302,28 @@ class OpenAI {
         const controller = x509Authentication || this.fetchWithTimeout === client_a.prototype.fetchWithTimeout
             ? createRequestController(req.signal ?? (x509Authentication ? callerSignal : undefined), x509Authentication ? callerSignal : undefined)
             : new AbortController();
-        const remainingTimeout = x509Authentication?.remainingTimeout(options, timeout) ?? timeout;
+        const remainingTimeout = x509Authentication?.remainingTimeout(options, timeout) ??
+            (providerAuthStartedAt ? timeout - (performance.now() - providerAuthStartedAt.monotonicTime) : timeout);
+        if (providerAuthStartedAt && remainingTimeout <= 0) {
+            providerAuthTimeout ?? (providerAuthTimeout = new error_APIConnectionTimeoutError());
+        }
         const fetchWithAuth = x509Authentication ? client_a.prototype.fetchWithAuth : this.fetchWithAuth;
         x509Authentication?.releaseRequestBody(req.body);
-        const response = await fetchWithAuth
-            .call(this, url, req, remainingTimeout, controller, security)
-            .catch(castToError);
+        let response;
+        let tokenFailed;
+        try {
+            response =
+                providerAuthTimeout ??
+                    (await fetchWithAuth.call(this, url, req, remainingTimeout, controller, security).catch(castToError));
+        }
+        finally {
+            // A custom dispatch hook can throw before returning a promise. Count that
+            // invocation without converting its exception into a retryable rejection.
+            tokenFailed =
+                __classPrivateFieldGet(this, _OpenAI_failedTokenAcquisitions, "f")?.delete(controller) === true && response instanceof globalThis.Error;
+            if (!providerAuthTimeout && !tokenFailed)
+                observer?.sent();
+        }
         const headersTime = Date.now();
         if (response instanceof globalThis.Error) {
             const retryMessage = `retrying, ${retriesRemaining} attempts remaining`;
@@ -108077,9 +107336,8 @@ class OpenAI {
             // others do not provide enough information to distinguish timeouts from other connection errors
             const isTimeout = isAbortError(response) ||
                 /timed? ?out/i.test(String(response) + ('cause' in response ? String(response.cause) : ''));
-            if (retriesRemaining &&
-                !hasStreamingBody &&
-                (!x509Authentication || x509_transport_state_isTransientX509ConnectionError(response))) {
+            const shouldRetry = !x509Authentication || x509_transport_state_isTransientX509ConnectionError(response);
+            if (retriesRemaining && !hasStreamingBody && shouldRetry) {
                 loggerFor(this).info(`[${requestLogID}] connection ${isTimeout ? 'timed out' : 'failed'} - ${retryMessage}`);
                 loggerFor(this).debug(`[${requestLogID}] connection ${isTimeout ? 'timed out' : 'failed'} (${retryMessage})`, formatRequestDetails({
                     retryOfRequestLogID,
@@ -108087,11 +107345,20 @@ class OpenAI {
                     durationMs: headersTime - startTime,
                     message: x509Authentication ? 'X.509 workload identity API connection failed.' : response.message,
                 }));
-                return this.retryRequest(options, retriesRemaining, retryOfRequestLogID ?? requestLogID, undefined, req.signal);
+                return this.retryRequest(options, retriesRemaining, retryOfRequestLogID ?? requestLogID, observer, tokenFailed ? 'authentication' : isTimeout ? 'timeout' : 'connection', undefined, req.signal);
             }
-            const terminalMessage = hasStreamingBody
-                ? 'error; streaming body cannot be retried'
-                : 'error; no more retries left';
+            if (observer) {
+                observer.stopReason = !shouldRetry
+                    ? 'non_retryable'
+                    : hasStreamingBody
+                        ? 'streaming_body'
+                        : 'retries_exhausted';
+            }
+            const terminalMessage = !shouldRetry
+                ? 'error; not retryable'
+                : hasStreamingBody
+                    ? 'error; streaming body cannot be retried'
+                    : 'error; no more retries left';
             loggerFor(this).info(`[${requestLogID}] connection ${isTimeout ? 'timed out' : 'failed'} - ${terminalMessage}`);
             loggerFor(this).debug(`[${requestLogID}] connection ${isTimeout ? 'timed out' : 'failed'} (${terminalMessage})`, formatRequestDetails({
                 retryOfRequestLogID,
@@ -108109,13 +107376,13 @@ class OpenAI {
                     'code' in transportCause &&
                     transportCause.code === 'UND_ERR_HEADERS_TIMEOUT';
                 const timeoutError = isHeadersTimeout
-                    ? new APIConnectionTimeoutError({
+                    ? new error_APIConnectionTimeoutError({
                         message: 'Request timed out. Node.js fetch timed out waiting for response headers; ' +
                             'configure a matching undici fetch and fetchOptions.dispatcher with an Agent whose headersTimeout is at least the SDK timeout.',
                     })
-                    : new APIConnectionTimeoutError();
+                    : new error_APIConnectionTimeoutError();
                 if (x509Authentication) {
-                    throw new APIConnectionTimeoutError();
+                    throw new error_APIConnectionTimeoutError();
                 }
                 throw Object.assign(timeoutError, { cause: response });
             }
@@ -108127,6 +107394,7 @@ class OpenAI {
                 cause: response,
             });
         }
+        observer?.received(response);
         const specialHeaders = [...response.headers.entries()]
             .filter(([name]) => name === 'x-request-id')
             .map(([name, value]) => ', ' + name + ': ' + JSON.stringify(value))
@@ -108140,13 +107408,12 @@ class OpenAI {
             if (rejectedX509Credential) {
                 x509Authentication.invalidateToken();
             }
-            if (response.status === 401 &&
+            const canRefreshWorkloadToken = response.status === 401 &&
                 (x509Authentication || this._workloadIdentityAuth) &&
                 security.bearerAuth &&
                 (!x509Authentication || x509Authentication.usedWorkloadToken(options)) &&
-                (!x509Authentication || retriesRemaining > 0) &&
-                !hasStreamingBody &&
-                !options.__metadata?.['workloadIdentityTokenRefreshed']) {
+                !options.__metadata?.['workloadIdentityTokenRefreshed'];
+            if (canRefreshWorkloadToken && (!x509Authentication || retriesRemaining > 0) && !hasStreamingBody) {
                 if (x509Authentication) {
                     void shims_CancelReadableStream(response.body).catch(() => undefined);
                 }
@@ -108161,7 +107428,7 @@ class OpenAI {
                         workloadIdentityTokenRefreshed: true,
                     },
                 };
-                return this.makeRequest(replayOptions, x509Authentication ? retriesRemaining - 1 : retriesRemaining, retryOfRequestLogID ?? requestLogID);
+                return this.makeRequest(replayOptions, x509Authentication ? retriesRemaining - 1 : retriesRemaining, retryOfRequestLogID ?? requestLogID, observer);
             }
             const shouldRetry = rejectedX509Credential && options.__metadata?.['workloadIdentityTokenRefreshed']
                 ? false
@@ -108183,9 +107450,18 @@ class OpenAI {
                     headers: response.headers,
                     durationMs: headersTime - startTime,
                 }));
-                return this.retryRequest(options, retriesRemaining, retryOfRequestLogID ?? requestLogID, response.headers, req.signal);
+                return this.retryRequest(options, retriesRemaining, retryOfRequestLogID ?? requestLogID, observer, 'http', response.headers, req.signal);
             }
-            const retryMessage = shouldRetry
+            // A 401 may allow a token refresh even when ordinary HTTP policy denies a retry.
+            const retryable = shouldRetry || canRefreshWorkloadToken;
+            if (observer) {
+                observer.stopReason = !retryable
+                    ? 'non_retryable'
+                    : hasStreamingBody
+                        ? 'streaming_body'
+                        : 'retries_exhausted';
+            }
+            const retryMessage = retryable
                 ? hasStreamingBody
                     ? `error; streaming body cannot be retried`
                     : `error; no more retries left`
@@ -108221,6 +107497,7 @@ class OpenAI {
             timeout,
             retriesRemaining,
             hasStreamingBody,
+            ...(observer ? { observer } : {}),
             ...(x509Authentication ? { authentication: x509Authentication } : {}),
             helperMethod: options.__metadata?.['helperMethod'],
             ...(continueRequest ? { continueRequest } : {}),
@@ -108241,10 +107518,7 @@ class OpenAI {
             : { method: 'get', path, ...opts });
     }
     requestAPIList(Page, options) {
-        const authentication = __classPrivateFieldGet(this, _OpenAI_x509Authentication, "f") ?? this._workloadIdentityAuth;
-        const request = authentication instanceof X509WorkloadIdentityAuth
-            ? Promise.resolve(options).then((resolved) => authentication.runRequest(() => this.makeRequest(resolved, null, undefined), this))
-            : this.makeRequest(options, null, undefined);
+        const request = this.startRequest(options, null);
         const page = new pagination_PagePromise(this, request, Page);
         const guarded = this.responsePromise(request, async (client, props) => {
             const body = await this.parseResponseWithTimeout(client, props);
@@ -108253,6 +107527,7 @@ class OpenAI {
         page.then = guarded.then.bind(guarded);
         page.catch = guarded.catch.bind(guarded);
         page.finally = guarded.finally.bind(guarded);
+        page.asResponse = guarded.asResponse.bind(guarded);
         page.withResponse = guarded.withResponse.bind(guarded);
         page._thenUnwrap = guarded._thenUnwrap.bind(guarded);
         return page;
@@ -108265,8 +107540,14 @@ class OpenAI {
             const headers = init.headers;
             const authHeader = headers.get('Authorization');
             if (authHeader === `Bearer ${WORKLOAD_IDENTITY_API_KEY_PLACEHOLDER}`) {
-                const token = await this._workloadIdentityAuth.getToken();
-                headers.set('Authorization', `Bearer ${token}`);
+                try {
+                    const token = await this._workloadIdentityAuth.getToken();
+                    headers.set('Authorization', `Bearer ${token}`);
+                }
+                catch (error) {
+                    (__classPrivateFieldSet(this, _OpenAI_failedTokenAcquisitions, __classPrivateFieldGet(this, _OpenAI_failedTokenAcquisitions, "f") ?? new WeakSet(), "f")).add(controller);
+                    throw error;
+                }
             }
         }
         const fetchWithTimeout = __classPrivateFieldGet(this, _OpenAI_x509Fetch, "f") ? client_a.prototype.fetchWithTimeout : this.fetchWithTimeout;
@@ -108330,19 +107611,22 @@ class OpenAI {
             return true;
         return false;
     }
-    async retryRequest(options, retriesRemaining, requestLogID, responseHeaders, requestSignal = options.signal) {
+    async retryRequest(options, retriesRemaining, requestLogID, observer, reason, responseHeaders, requestSignal = options.signal) {
         let timeoutMillis;
+        let delaySource = 'backoff';
         // Note the `retry-after-ms` header may not be standard, but is a good idea and we'd like proactive support for it.
         const retryAfterMillisHeader = responseHeaders?.get('retry-after-ms');
         if (retryAfterMillisHeader) {
             const timeoutMs = parseFloat(retryAfterMillisHeader);
             if (!Number.isNaN(timeoutMs)) {
                 timeoutMillis = timeoutMs;
+                delaySource = 'retry-after-ms';
             }
         }
         // About the Retry-After header: https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Retry-After
         const retryAfterHeader = responseHeaders?.get('retry-after');
         if (retryAfterHeader && timeoutMillis === undefined) {
+            delaySource = 'retry-after';
             const timeoutSeconds = parseFloat(retryAfterHeader);
             if (!Number.isNaN(timeoutSeconds)) {
                 timeoutMillis = timeoutSeconds * 1000;
@@ -108351,6 +107635,7 @@ class OpenAI {
                 timeoutMillis = Date.parse(retryAfterHeader) - Date.now();
             }
         }
+        const serverDelayMs = timeoutMillis;
         // If the API asks us to wait a certain amount of time, just do what it
         // says, but otherwise calculate a default
         if (timeoutMillis === undefined ||
@@ -108358,32 +107643,48 @@ class OpenAI {
             timeoutMillis < 0 ||
             timeoutMillis > 60 * 1000) {
             const maxRetries = __classPrivateFieldGet(this, _OpenAI_instances, "m", _OpenAI_normalizeRetries).call(this, options.maxRetries ?? this.maxRetries);
+            delaySource = 'backoff';
             timeoutMillis = this.calculateDefaultRetryTimeoutMillis(retriesRemaining, maxRetries);
         }
         const x509Authentication = __classPrivateFieldGet(this, _OpenAI_x509Authentication, "f");
         if (x509Authentication) {
             const remaining = x509Authentication.remainingTimeout(options, x509Authentication.requestSnapshot().timeout);
             if (timeoutMillis >= remaining) {
-                throw new APIConnectionTimeoutError();
+                throw new error_APIConnectionTimeoutError();
             }
         }
-        if (x509Authentication) {
-            await x509Authentication.waitForRetry(timeoutMillis, x509Authentication.effectiveSignal());
+        if (observer && !requestSignal?.aborted && !options.signal?.aborted) {
+            // A legacy 401 can replay once without consuming a retry. X.509 uses the regular budget.
+            const canReplay401 = this._workloadIdentityAuth &&
+                !x509Authentication &&
+                (options.__security ?? { bearerAuth: true }).bearerAuth &&
+                !options.__metadata?.['workloadIdentityTokenRefreshed'];
+            const remainingSends = retriesRemaining + (canReplay401 ? 1 : 0);
+            observer.scheduled(reason, remainingSends, serverDelayMs, timeoutMillis, delaySource);
         }
-        else {
-            const retrySignals = requestSignal === options.signal ? [requestSignal] : [requestSignal, options.signal];
-            try {
-                await sleep_sleep(timeoutMillis, ...retrySignals);
+        const waitStarted = observer ? performance.now() : 0;
+        try {
+            if (x509Authentication) {
+                await x509Authentication.waitForRetry(timeoutMillis, x509Authentication.effectiveSignal());
             }
-            catch (error) {
-                const abortedSignal = retrySignals.find((signal) => signal?.aborted);
-                if (abortedSignal) {
-                    throw this._makeUserAbortError(abortedSignal);
+            else {
+                const retrySignals = requestSignal === options.signal ? [requestSignal] : [requestSignal, options.signal];
+                try {
+                    await sleep_sleep(timeoutMillis, ...retrySignals);
                 }
-                throw error;
+                catch (error) {
+                    const abortedSignal = retrySignals.find((signal) => signal?.aborted);
+                    if (abortedSignal) {
+                        throw this._makeUserAbortError(abortedSignal);
+                    }
+                    throw error;
+                }
             }
         }
-        return this.makeRequest(options, retriesRemaining - 1, requestLogID);
+        finally {
+            observer?.waited(waitStarted);
+        }
+        return this.makeRequest(options, retriesRemaining - 1, requestLogID, observer);
     }
     calculateDefaultRetryTimeoutMillis(retriesRemaining, maxRetries) {
         const initialRetryDelay = 0.5;
@@ -108446,13 +107747,115 @@ class OpenAI {
         const authenticationHeaders = this._provider || x509Authentication
             ? undefined
             : await this.authHeaders(inputOptions, inputOptions.__security ?? { bearerAuth: true });
-        const { bodyHeaders, body, isStreamingBody } = this.buildBody({ options });
+        if (options.__metadata?.['finalizeMultipart'] === true && uploads_hasUploadableValue(options.body)) {
+            // Multipart encoding owns its Content-Type; retain all other caller headers.
+            const multipartHeaders = internal_headers_buildHeaders([options.headers]);
+            multipartHeaders.values.delete('content-type');
+            multipartHeaders.nulls.delete('content-type');
+            const finalized = await uploads_maybeMultipartFormRequestOptions({ ...options, headers: multipartHeaders }, this, options.__metadata?.['preserveMultipartFilenames'] === true ? { stripFilenames: false } : undefined);
+            inputOptions.body = options.body = finalized.body;
+            // Encoding headers belong to this body; keep caller headers for a replacement on retry.
+            options.headers = finalized.headers;
+            inputOptions.__metadata = options.__metadata = {
+                ...finalized.__metadata,
+                finalizedMultipart: {
+                    body: finalized.body,
+                    contentType: internal_headers_buildHeaders([finalized.headers]).values.get('content-type'),
+                },
+            };
+        }
+        if (options.__metadata?.['streamFromBody'] === true) {
+            finalizeStreamingFormRequestOptions(options);
+            inputOptions.stream = options.stream;
+        }
+        const isRawJSON = JSON
+            .isRawJSON;
+        let jsonRoot;
+        let jsonRootVisited = false;
+        let jsonStream = false;
+        let jsonSerialized = false;
+        const stopObserving = options.__metadata?.['streamFromBody'] === true &&
+            typeof options.body === 'object' &&
+            options.body !== null
+            ? observeJSONRequestBody(options.body, {
+                value(holder, key, value) {
+                    if (!jsonRootVisited) {
+                        jsonRootVisited = true;
+                        jsonRoot = value;
+                    }
+                    else if (holder === jsonRoot && key === 'stream') {
+                        jsonStream = value === true;
+                        if (isRawJSON?.(value)) {
+                            jsonStream = value.rawJSON === 'true';
+                        }
+                        else if (value !== null && typeof value === 'object') {
+                            try {
+                                // JSON.stringify unboxes Boolean objects using their internal value.
+                                jsonStream = Boolean.prototype.valueOf.call(value);
+                            }
+                            catch {
+                                // Other objects are not boolean stream discriminators.
+                            }
+                        }
+                    }
+                    return undefined;
+                },
+                complete() {
+                    jsonSerialized = true;
+                },
+            })
+            : undefined;
+        let encodedBody;
+        try {
+            encodedBody = this.buildBody({ options });
+        }
+        finally {
+            stopObserving?.();
+        }
+        const { bodyHeaders, body, isStreamingBody } = encodedBody;
+        // Capture the local response parser after serialization and before dispatch.
+        const captureResponseParser = options.__metadata?.['captureResponseParser'];
+        if (typeof captureResponseParser === 'function') {
+            captureResponseParser(options);
+        }
+        // Choose the parser from the encoded payload. Opaque bodies retain the
+        // caller's parser choice; JSON and multipart fields reflect serialization.
+        if (options.__metadata?.['streamFromBody'] === true) {
+            if (body instanceof FormData) {
+                inputOptions.stream = options.stream = body.get('stream') === 'true';
+            }
+            else if (jsonSerialized &&
+                jsonRoot !== null &&
+                typeof jsonRoot === 'object' &&
+                !Array.isArray(jsonRoot) &&
+                !isRawJSON?.(jsonRoot)) {
+                // Observe the existing serializer without parsing a second object graph.
+                inputOptions.stream = options.stream = jsonStream;
+            }
+        }
         if (isStreamingBody) {
             inputOptions.__metadata = {
                 ...inputOptions.__metadata,
                 hasStreamingBody: true,
             };
             x509Authentication?.ownRequestBody(body, options.body);
+        }
+        // Retain encoding ownership on retries, but never transfer it to a replacement body.
+        let finalizedContentType;
+        const finalizedMultipart = options.__metadata?.['finalizedMultipart'];
+        if (typeof finalizedMultipart === 'object' &&
+            finalizedMultipart !== null &&
+            'body' in finalizedMultipart &&
+            'contentType' in finalizedMultipart) {
+            const { body: multipartBody, contentType } = finalizedMultipart;
+            if (multipartBody === body) {
+                if (typeof contentType === 'string') {
+                    finalizedContentType = contentType;
+                }
+                else if (contentType === null) {
+                    finalizedContentType = null;
+                }
+            }
         }
         const reqHeaders = await this.buildHeaders({
             options: inputOptions,
@@ -108464,6 +107867,11 @@ class OpenAI {
             x509Timeout: explicitTimeout ? options.timeout : undefined,
             x509Tenant,
         });
+        // Apply the encoding header after authentication has composed its request snapshot.
+        if (finalizedContentType === null)
+            reqHeaders.delete('content-type');
+        else if (finalizedContentType !== undefined)
+            reqHeaders.set('content-type', finalizedContentType);
         const req = {
             method,
             headers: reqHeaders,
@@ -108492,7 +107900,7 @@ class OpenAI {
                 ...(!isRunningInBrowserOrBrowserWorker() ? { 'User-Agent': this.getUserAgent() } : undefined),
                 'X-Stainless-Retry-Count': String(retryCount),
                 ...(timeout ? { 'X-Stainless-Timeout': String(Math.trunc(timeout / 1000)) } : {}),
-                ...detect_platform_getPlatformHeaders(),
+                ...internal_detect_platform_getPlatformHeaders(),
                 ...(typeof helperMethod === 'string' ? { 'X-Stainless-Helper-Method': helperMethod } : {}),
                 'OpenAI-Organization': x509Tenant ? x509Tenant.organization : this.organization,
                 'OpenAI-Project': x509Tenant ? x509Tenant.project : this.project,
@@ -108582,7 +107990,7 @@ class OpenAI {
         }
     }
 }
-client_a = OpenAI, _OpenAI_encoder = new WeakMap(), _OpenAI_x509Authentication = new WeakMap(), _OpenAI_x509Credential = new WeakMap(), _OpenAI_x509Fetch = new WeakMap(), _OpenAI_explicitDataResidency = new WeakMap(), _OpenAI_responseAttempts = new WeakMap(), _OpenAI_instances = new WeakSet(), _OpenAI_baseURLOverridden = function _OpenAI_baseURLOverridden() {
+client_a = OpenAI, _OpenAI_encoder = new WeakMap(), _OpenAI_x509Authentication = new WeakMap(), _OpenAI_x509Credential = new WeakMap(), _OpenAI_x509Fetch = new WeakMap(), _OpenAI_explicitDataResidency = new WeakMap(), _OpenAI_failedTokenAcquisitions = new WeakMap(), _OpenAI_responseAttempts = new WeakMap(), _OpenAI_instances = new WeakSet(), _OpenAI_baseURLOverridden = function _OpenAI_baseURLOverridden() {
     return (__classPrivateFieldGet(this, _OpenAI_explicitDataResidency, "f") ||
         this._provider !== undefined ||
         this.baseURL !== 'https://api.openai.com/v1');
@@ -108590,13 +107998,35 @@ client_a = OpenAI, _OpenAI_encoder = new WeakMap(), _OpenAI_x509Authentication =
     return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 2;
 }, _OpenAI_isSensitiveLogKey = function _OpenAI_isSensitiveLogKey(key) {
     const normalized = key.replace(/[^a-z0-9]/gi, '').toLowerCase();
-    return /authorization|authentication|cookie|session|signature|assertion|connectionstring|devicecode|codeverifier|accountkey|mtlskey|proxyauth|(?:api|access|secret|private|security|refresh|id|bearer|aws|azure|openai|admin|client|proxy|auth)[a-z0-9]*(?:key|token|secret|password|passwd|pwd|credential|auth)|^(?:auth|key|sig|sas|jwt|bearer|pfx|p12)$|(?:sid|token|secret|password|passwd|pwd|credential|passphrase|apikey|accesskey|privatekey|username)s?$/.test(normalized);
+    if (/authorization|authentication|cookie|session|signature|assertion|connectionstring|devicecode|codeverifier|accountkey|mtlskey|proxyauth|^(?:auth|key|sig|sas|jwt|bearer|pfx|p12)$|(?:sid|token|secret|password|passwd|pwd|credential|passphrase|apikey|accesskey|privatekey|username)s?$/.test(normalized)) {
+        return true;
+    }
+    // Search the normalized alphanumeric key once per part, rather than retrying
+    // a greedy suffix search at every occurrence of a credential prefix.
+    const prefix = /api|access|secret|private|security|refresh|id|bearer|aws|azure|openai|admin|client|proxy|auth/.exec(normalized);
+    return (prefix !== null &&
+        /key|token|secret|password|passwd|pwd|credential|auth/.test(normalized.slice(prefix.index + prefix[0].length)));
 }, _OpenAI_sanitizeLogValue = function _OpenAI_sanitizeLogValue(value, seen) {
     const maxDepth = 64;
     const maxValues = 4096;
     const redactString = (entry) => entry
-        .replace(/((?:[a-z][a-z0-9+.-]*:)?\/\/)([^/\s?#]*@)(?=[^/\s?#]+)/gi, '$1[REDACTED]@')
-        .replace(/(^|[\s(=])([^/\s]+:[^/\s]*@)(?=[^/\s@]+)/gi, '$1[REDACTED]@')
+        // Leave the scheme outside the match: an optional scheme retries its
+        // entire tail at every letter in a long resource ID.
+        .replace(/(\/\/)([^/\s?#]*@)(?=[^/\s?#]+)/g, '$1[REDACTED]@')
+        .replace(/(^|[\s/])([^/\s]+)/g, (match, prefix, token) => {
+        // Scan each bare proxy token once. A slash only permits a later '(' or
+        // '=' boundary; otherwise the token must start the string or follow whitespace.
+        const start = prefix === '/' ? token.search(/[=(]/) + 1 : 0;
+        if (prefix === '/' && start === 0)
+            return match;
+        const colon = token.indexOf(':', start + 1);
+        let at = token.length - 2;
+        while (at >= 0 && (token[at] !== '@' || token[at + 1] === '@'))
+            at--;
+        return colon >= 0 && at > colon
+            ? `${prefix}${token.slice(0, start)}[REDACTED]${token.slice(at)}`
+            : match;
+    })
         .replace(/(^|[\s,;])([a-z][a-z0-9_-]*)(\s*:\s*)([^\r\n,;]+)/gi, (match, prefix, key, separator) => __classPrivateFieldGet(this, _OpenAI_instances, "m", _OpenAI_isSensitiveLogKey).call(this, key) ? `${prefix}${key}${separator}[REDACTED]` : match)
         .replace(/(^|[?&#;])([^=&;\s?#/]+)=([^&;\s#]+)/g, (match, separator, key) => {
         let decoded = key;
@@ -108885,7 +108315,7 @@ OpenAI.DEFAULT_TIMEOUT = 600000; // 10 minutes
 OpenAI.OpenAIError = error_OpenAIError;
 OpenAI.APIError = APIError;
 OpenAI.APIConnectionError = APIConnectionError;
-OpenAI.APIConnectionTimeoutError = APIConnectionTimeoutError;
+OpenAI.APIConnectionTimeoutError = error_APIConnectionTimeoutError;
 OpenAI.APIUserAbortError = APIUserAbortError;
 OpenAI.NotFoundError = NotFoundError;
 OpenAI.ConflictError = ConflictError;
@@ -108974,7 +108404,835 @@ function isUndiciDispatcherVersionMismatchError(error) {
     }
     return false;
 }
+function notifyObserver(callback, event) {
+    if (!callback)
+        return;
+    try {
+        // Observe rejected promises without waiting for telemetry or changing the call's result.
+        void Promise.resolve(callback(Object.freeze(event))).catch(() => { });
+    }
+    catch {
+        // Observers may also throw synchronously.
+    }
+}
+// Per logical call, never stored on reusable request options or sent over the wire.
+class CallObserver {
+    constructor(started, onRetry, onCallFinished) {
+        this.callId = utils_uuid_uuid4();
+        this.attemptsSent = 0;
+        this.totalWaitMs = 0;
+        this.status = null;
+        this.requestId = null;
+        this.finished = false;
+        this.stopReason = 'error';
+        this.started = started;
+        this.onRetry = onRetry;
+        this.onCallFinished = onCallFinished;
+    }
+    sent() {
+        this.attemptsSent++;
+        this.status = null;
+        this.requestId = null;
+    }
+    received(response) {
+        this.status = response.status;
+        this.requestId = response.headers.get('x-request-id');
+    }
+    scheduled(reason, remainingSends, serverDelayMs, plannedDelayMs, delaySource) {
+        if (this.finished || !this.onRetry)
+            return;
+        notifyObserver(this.onRetry, {
+            callId: this.callId,
+            attempt: this.attemptsSent,
+            nextAttempt: this.attemptsSent + 1,
+            maxAttempts: this.attemptsSent + remainingSends,
+            reason,
+            status: this.status,
+            requestId: this.requestId,
+            serverDelayMs: serverDelayMs !== undefined && Number.isFinite(serverDelayMs) ? serverDelayMs : null,
+            plannedDelayMs,
+            delaySource,
+        });
+    }
+    waited(started) {
+        this.totalWaitMs += performance.now() - started;
+    }
+    failed(error) {
+        this.finish(error instanceof APIUserAbortError ? 'cancelled' : 'error');
+    }
+    finish(outcome) {
+        if (this.finished)
+            return;
+        this.finished = true;
+        if (!this.onCallFinished)
+            return;
+        notifyObserver(this.onCallFinished, {
+            callId: this.callId,
+            outcome,
+            stopReason: outcome === 'error' ? this.stopReason : outcome,
+            attemptsSent: this.attemptsSent,
+            retriesSent: Math.max(0, this.attemptsSent - 1),
+            status: this.status,
+            requestId: this.requestId,
+            totalWaitMs: this.totalWaitMs,
+            elapsedMs: performance.now() - this.started,
+        });
+    }
+}
 //# sourceMappingURL=client.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/internal/native-response-message.mjs
+// oxlint-disable anti-slop/no-unknown-parameters, anti-slop/no-runtime-typeof -- This validates captured provider data at the native replay boundary.
+
+// Stored messages can include inherited or non-enumerable fields that JSON omits.
+// oxlint-disable-next-line anti-slop/no-unknown-returns, anti-slop/no-unsafe-dictionary-type -- The existing variant checks immediately validate this one captured, untrusted field.
+function emitted(value, key) {
+    return Object.prototype.propertyIsEnumerable.call(value, key) ? value[key] : undefined;
+}
+// Inspect every captured slot; sparse arrays serialize holes as null.
+function allEntries(value, accepts) {
+    if (!Array.isArray(value)) {
+        return false;
+    }
+    for (let index = 0; index < value.length; index += 1) {
+        const entry = Object.getOwnPropertyDescriptor(value, index);
+        if (!entry?.enumerable || !('value' in entry) || !accepts(entry.value)) {
+            return false;
+        }
+    }
+    return true;
+}
+function annotation(value) {
+    if (!isObj(value)) {
+        return false;
+    }
+    switch (emitted(value, 'type')) {
+        case 'file_citation': {
+            return (typeof emitted(value, 'file_id') === 'string' &&
+                typeof emitted(value, 'filename') === 'string' &&
+                Number.isInteger(emitted(value, 'index')));
+        }
+        case 'url_citation': {
+            return (typeof emitted(value, 'url') === 'string' &&
+                typeof emitted(value, 'title') === 'string' &&
+                Number.isInteger(emitted(value, 'start_index')) &&
+                Number.isInteger(emitted(value, 'end_index')));
+        }
+        case 'container_file_citation': {
+            return (typeof emitted(value, 'container_id') === 'string' &&
+                typeof emitted(value, 'file_id') === 'string' &&
+                typeof emitted(value, 'filename') === 'string' &&
+                Number.isInteger(emitted(value, 'start_index')) &&
+                Number.isInteger(emitted(value, 'end_index')));
+        }
+        case 'file_path': {
+            return typeof emitted(value, 'file_id') === 'string' && Number.isInteger(emitted(value, 'index'));
+        }
+        default: {
+            return false;
+        }
+    }
+}
+function topLogprob(value) {
+    return (isObj(value) &&
+        typeof emitted(value, 'token') === 'string' &&
+        typeof emitted(value, 'logprob') === 'number' &&
+        Number.isFinite(emitted(value, 'logprob')) &&
+        allEntries(emitted(value, 'bytes'), Number.isInteger));
+}
+function logprob(value) {
+    return isObj(value) && topLogprob(value) && allEntries(emitted(value, 'top_logprobs'), topLogprob);
+}
+function contentPart(value) {
+    if (!isObj(value)) {
+        return false;
+    }
+    if (emitted(value, 'type') === 'refusal') {
+        return typeof emitted(value, 'refusal') === 'string';
+    }
+    const logprobs = emitted(value, 'logprobs');
+    return (emitted(value, 'type') === 'output_text' &&
+        typeof emitted(value, 'text') === 'string' &&
+        allEntries(emitted(value, 'annotations'), annotation) &&
+        // Native Python output may serialize an absent optional logprobs list as null.
+        (logprobs === undefined || logprobs === null || allEntries(logprobs, logprob)));
+}
+function isCacheBreakpointTTL(ttl) {
+    return ttl === undefined || ttl === '30m' || ttl === '12h';
+}
+// Only user messages accept the nullable fields of ResponseUserInputContent.
+function inputCacheBreakpoint(value, role) {
+    return (value === undefined ||
+        (role === 'user' && value === null) ||
+        (isObj(value) && emitted(value, 'mode') === 'explicit' && isCacheBreakpointTTL(emitted(value, 'ttl'))));
+}
+// Validate native replay fields without discarding provider extension fields.
+// Runners impose any stronger completion rule at their own execution boundary.
+function native_response_message_isNativeResponseMessage(value) {
+    if (!isObj(value)) {
+        return false;
+    }
+    const status = emitted(value, 'status');
+    const phase = emitted(value, 'phase');
+    return (emitted(value, 'type') === 'message' &&
+        typeof emitted(value, 'id') === 'string' &&
+        emitted(value, 'role') === 'assistant' &&
+        (status === 'completed' || status === 'incomplete' || status === 'in_progress') &&
+        (phase === undefined || phase === null || phase === 'commentary' || phase === 'final_answer') &&
+        allEntries(emitted(value, 'content'), contentPart));
+}
+function decodedBase64Bytes(payload) {
+    const padding = Number(payload.endsWith('=')) + Number(payload.endsWith('=='));
+    return (payload.length / 4) * 3 - padding;
+}
+function audioInputFormat(value, payload) {
+    if (!isObj(value)) {
+        return false;
+    }
+    const encoding = emitted(value, 'type');
+    if (Object.keys(value).some((key) => key !== 'type' &&
+        !(encoding === 'audio/pcm' && key === 'sample_rate') &&
+        emitted(value, key) !== undefined)) {
+        return false;
+    }
+    const rate = emitted(value, 'sample_rate');
+    if (encoding === 'audio/pcm') {
+        if (typeof rate !== 'number' || !Number.isInteger(rate) || rate < 8000 || rate > 48000) {
+            return false;
+        }
+        if (payload === undefined) {
+            // Only the server can inspect a file_id.
+            return true;
+        }
+        // Count mono PCM16 samples without decoding the recording. Accept 12.5 ms to 20 minutes.
+        const samples = decodedBase64Bytes(payload) / 2;
+        return Number.isInteger(samples) && samples >= rate * 0.0125 && samples <= rate * 1200;
+    }
+    return (rate === undefined &&
+        ['audio/wav', 'audio/mpeg', 'audio/mp4', 'audio/webm', 'audio/ogg'].some((type) => type === encoding));
+}
+// Data URLs also accept these MIME aliases for the canonical request formats.
+const audioMimeAliases = new Map([
+    ['audio/wave', 'audio/wav'],
+    ['audio/x-wav', 'audio/wav'],
+    ['audio/mp3', 'audio/mpeg'],
+    ['audio/m4a', 'audio/mp4'],
+    ['audio/x-m4a', 'audio/mp4'],
+]);
+const maxAudioURLLength = (/* unused pure expression or super */ null && (50 * 1024 * 1024));
+const maxVideoFrameBytes = (/* unused pure expression or super */ null && (50 * 1024 * 1024));
+function isBase64Payload(payload) {
+    return payload.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/u.test(payload);
+}
+const videoMediaTypes = {
+    frame: ['image/png', 'image/jpeg'],
+    server: ['audio/pcm'],
+    client: ['audio/wav', 'audio/wave', 'audio/x-wav', 'audio/mp4', 'audio/m4a', 'audio/x-m4a'],
+};
+// Only video results allow MIME parameters on either side of a case-insensitive base64 marker.
+const videoMediaHeader = /^\s*data:[^;,]+(?:;[^;,=]+=[^;,]*)*;[Bb][Aa][Ss][Ee]64(?:;[^;,=]+=[^;,]*)*,/u;
+// A hosted read already contains PCM. Preserve its original URL without
+// applying the format and duration checks for a new audio input.
+function native_response_message_isReplayableVideoURL(value, kind) {
+    if (typeof value !== 'string' || (kind !== 'frame' && value.length > maxAudioURLLength)) {
+        return false;
+    }
+    const header = videoMediaHeader.exec(value)?.[0];
+    if (!header) {
+        return false;
+    }
+    const mime = header.slice(header.indexOf(':') + 1, header.indexOf(';'));
+    if (!videoMediaTypes[kind].includes(mime)) {
+        return false;
+    }
+    // oxlint-disable-next-line unicorn/prefer-string-replace-all -- Public SDK source targets ES2020.
+    const payload = value.slice(header.length).replace(/\s+/gu, '');
+    const bytes = decodedBase64Bytes(payload);
+    if (kind === 'frame' && bytes > maxVideoFrameBytes) {
+        return false;
+    }
+    return isBase64Payload(payload) && (kind !== 'server' || bytes % 2 === 0);
+}
+function audioURLMatchesFormat(url, format) {
+    if (typeof url !== 'string' || url.length > maxAudioURLLength) {
+        return false;
+    }
+    const header = /^data:audio\/[a-z0-9-]+;base64,/u.exec(url)?.[0];
+    if (!header) {
+        return false;
+    }
+    const source = header.slice('data:'.length, -';base64,'.length);
+    const mime = audioMimeAliases.get(source) ?? source;
+    // Only a container can supply its own sample rate when format is absent.
+    const declared = format === undefined ? { type: mime } : format;
+    if (!isObj(declared) || emitted(declared, 'type') !== mime) {
+        return false;
+    }
+    const payload = url.slice(header.length);
+    return isBase64Payload(payload) && audioInputFormat(declared, payload);
+}
+function native_response_message_isReplayableAudioInput(value, role) {
+    if (role !== 'user' || !isObj(value)) {
+        return false;
+    }
+    const fileId = emitted(value, 'file_id');
+    const audioURL = emitted(value, 'audio_url');
+    const format = emitted(value, 'format');
+    const validSource = audioURL === undefined
+        ? typeof fileId === 'string' &&
+            fileId.trim().length > 0 &&
+            (format === undefined || audioInputFormat(format))
+        : fileId === undefined && audioURLMatchesFormat(audioURL, format);
+    return validSource && inputCacheBreakpoint(emitted(value, 'prompt_cache_breakpoint'), role);
+}
+function inputImageDetail(detail, role) {
+    if (detail === undefined || detail === null) {
+        return role === 'user';
+    }
+    return detail === 'auto' || detail === 'low' || detail === 'high' || detail === 'original';
+}
+// Message input also includes earlier assistant output, but assistant easy inputs remain valid.
+function isNativeResponseMessageInput(value) {
+    if (!isObj(value)) {
+        return false;
+    }
+    const role = emitted(value, 'role');
+    const content = emitted(value, 'content');
+    if (role !== 'user' && role !== 'assistant' && role !== 'system' && role !== 'developer') {
+        return false;
+    }
+    const phase = emitted(value, 'phase');
+    if ((typeof content === 'string' || role === 'assistant') &&
+        phase !== undefined &&
+        phase !== null &&
+        phase !== 'commentary' &&
+        phase !== 'final_answer') {
+        return false;
+    }
+    if (typeof content === 'string') {
+        return true;
+    }
+    if (Array.isArray(content) &&
+        content.some((part) => isObj(part) && (emitted(part, 'type') === 'output_text' || emitted(part, 'type') === 'refusal'))) {
+        return native_response_message_isNativeResponseMessage(value);
+    }
+    return allEntries(content, (part) => {
+        if (!isObj(part)) {
+            return false;
+        }
+        switch (emitted(part, 'type')) {
+            case 'input_text': {
+                return (typeof emitted(part, 'text') === 'string' &&
+                    inputCacheBreakpoint(emitted(part, 'prompt_cache_breakpoint'), role));
+            }
+            case 'input_image': {
+                return (inputImageDetail(emitted(part, 'detail'), role) &&
+                    ['image_url', 'file_id'].every((name) => {
+                        const field = emitted(part, name);
+                        return field === undefined || field === null || typeof field === 'string';
+                    }) &&
+                    inputCacheBreakpoint(emitted(part, 'prompt_cache_breakpoint'), role));
+            }
+            case 'input_audio': {
+                return native_response_message_isReplayableAudioInput(part, role);
+            }
+            case 'input_file': {
+                const detail = emitted(part, 'detail');
+                const fileId = emitted(part, 'file_id');
+                return ((detail === undefined || detail === 'auto' || detail === 'low' || detail === 'high') &&
+                    (fileId === undefined || fileId === null || typeof fileId === 'string') &&
+                    ['file_data', 'file_url', 'filename'].every((name) => {
+                        const field = emitted(part, name);
+                        return field === undefined || (role === 'user' && field === null) || typeof field === 'string';
+                    }) &&
+                    inputCacheBreakpoint(emitted(part, 'prompt_cache_breakpoint'), role));
+            }
+            default: {
+                return false;
+            }
+        }
+    });
+}
+function reasoningUpdate(value) {
+    if (!isObj(value)) {
+        return false;
+    }
+    const effort = emitted(value, 'effort');
+    const experimental = emitted(value, 'experimental');
+    if (experimental !== undefined) {
+        if (!isObj(experimental)) {
+            return false;
+        }
+        const persistent = emitted(experimental, 'persistent');
+        if (persistent !== undefined) {
+            return ((effort === undefined || effort === null) &&
+                isObj(persistent) &&
+                emitted(persistent, 'deadline') === '24h');
+        }
+    }
+    return (typeof effort === 'string' &&
+        ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(effort));
+}
+function textUpdate(value) {
+    const format = isObj(value) && emitted(value, 'format');
+    if (!isObj(format)) {
+        return false;
+    }
+    const type = emitted(format, 'type');
+    if (type === 'text') {
+        return true;
+    }
+    const description = emitted(format, 'description');
+    const strict = emitted(format, 'strict');
+    return (type === 'json_schema' &&
+        typeof emitted(format, 'name') === 'string' &&
+        isObj(emitted(format, 'schema')) &&
+        (description === undefined || typeof description === 'string') &&
+        (strict === undefined || strict === null || typeof strict === 'boolean'));
+}
+// Replaying a configuration update must not change the runner's registered tools.
+function validateResponseConfigurationUpdate(value) {
+    if (!isObj(value) || Object.keys(value).some((key) => !['type', 'id', 'reasoning', 'text'].includes(key))) {
+        throw new TypeError('Ledger configuration update has unsupported fields.');
+    }
+    const id = emitted(value, 'id');
+    const reasoning = emitted(value, 'reasoning');
+    const text = emitted(value, 'text');
+    if ((id !== undefined && id !== null && typeof id !== 'string') ||
+        (reasoning === undefined && text === undefined) ||
+        (reasoning !== undefined && !reasoningUpdate(reasoning)) ||
+        (text !== undefined && !textUpdate(text))) {
+        throw new TypeError('Ledger history requires native configuration update fields.');
+    }
+}
+// Accept only native reasoning fields that can be replayed as Responses input.
+function native_response_message_isNativeResponseReasoning(value) {
+    if (!isObj(value)) {
+        return false;
+    }
+    const status = emitted(value, 'status');
+    const content = emitted(value, 'content');
+    const encrypted_content = emitted(value, 'encrypted_content');
+    return (emitted(value, 'type') === 'reasoning' &&
+        typeof emitted(value, 'id') === 'string' &&
+        allEntries(emitted(value, 'summary'), (part) => isObj(part) && emitted(part, 'type') === 'summary_text' && typeof emitted(part, 'text') === 'string') &&
+        (content === undefined ||
+            allEntries(content, (part) => isObj(part) &&
+                emitted(part, 'type') === 'reasoning_text' &&
+                typeof emitted(part, 'text') === 'string')) &&
+        (encrypted_content === undefined ||
+            encrypted_content === null ||
+            typeof encrypted_content === 'string') &&
+        (status === undefined || status === 'completed' || status === 'incomplete' || status === 'in_progress'));
+}
+//# sourceMappingURL=native-response-message.mjs.map
+;// CONCATENATED MODULE: ./node_modules/openai/lib/responses/ResponseInputItems.mjs
+
+
+// Both input schemas bound diagnostics in Unicode code points, including line breaks.
+const videoDiagnostic = /^[\s\S]{1,2000}$/u;
+const videoCallId = /^[\s\S]{1,64}$/u;
+/**
+ * Normalizes a mixed array of stored response history items into clean
+ * `ResponseInputItem`s that can be sent back to `responses.create()`. Known items
+ * that cannot be replayed without changing their meaning are omitted. SDK-only
+ * parsed values are removed without changing the stored items. Supply hosted
+ * video calls and their results together. Unpaired hosted items are omitted.
+ * Client calls and results can be supplied on separate turns. Stored messages
+ * containing media without a usable source are omitted in full.
+ *
+ * @throws {TypeError} If an item type is not supported by the installed SDK.
+ */
+function ResponseInputItems_toResponseInputItems(items) {
+    const inputItems = [];
+    const pending = new Map();
+    for (const item of items) {
+        const inputItem = toResponseInputItem(item);
+        if (!inputItem) {
+            continue;
+        }
+        // Calls can overlap. Record their original positions and match only usable results.
+        if ((inputItem.type === 'video_read_call' || inputItem.type === 'video_metadata_call') &&
+            inputItem.execution === 'server') {
+            if (pending.has(inputItem.call_id)) {
+                continue;
+            }
+            pending.set(inputItem.call_id, inputItems.length);
+        }
+        else if ((inputItem.type === 'video_read_call_output' || inputItem.type === 'video_metadata_call_output') &&
+            inputItem.execution === 'server') {
+            const index = pending.get(inputItem.call_id);
+            const call = index === undefined ? undefined : inputItems[index];
+            if (!call || `${call.type}_output` !== inputItem.type) {
+                continue;
+            }
+            // Server reads may return only the tracks present in this time window.
+            if (call.type === 'video_read_call' &&
+                inputItem.type === 'video_read_call_output' &&
+                // oxlint-disable-next-line anti-slop/no-runtime-typeof -- String diagnostics do not carry media.
+                typeof inputItem.output !== 'string') {
+                const { audio, frames } = inputItem.output;
+                if (audio && !call.modalities?.includes('audio')) {
+                    continue;
+                }
+                if (frames?.length) {
+                    // Normalization already checked strict ordering, so the endpoints bound every frame.
+                    const first = frames[0];
+                    // oxlint-disable-next-line unicorn/prefer-at -- The SDK targets ES2020.
+                    const last = frames[frames.length - 1];
+                    if (!call.modalities?.includes('frames') ||
+                        !isVideoTime(call.start_seconds) ||
+                        !isVideoTime(call.end_seconds) ||
+                        !first ||
+                        !last ||
+                        first.timestamp_seconds < call.start_seconds ||
+                        last.timestamp_seconds >= call.end_seconds) {
+                        continue;
+                    }
+                }
+            }
+            pending.delete(inputItem.call_id);
+        }
+        inputItems.push(inputItem);
+    }
+    if (pending.size === 0) {
+        return inputItems;
+    }
+    const unpaired = new Set(pending.values());
+    return inputItems.filter((_, index) => !unpaired.has(index));
+}
+/**
+ * Normalizes a stored response history item into a clean `ResponseInputItem`, or
+ * returns `null` when a known item cannot be replayed without changing its
+ * meaning. SDK-only parsed values are removed without changing the stored item.
+ * Use `toResponseInputItems` to match hosted video calls to their results.
+ *
+ * @throws {TypeError} If the item type is not supported by the installed SDK.
+ */
+function toResponseInputItem(item) {
+    switch (item.type) {
+        case undefined:
+        case 'message': {
+            // Both messages and item references may omit their type.
+            if (!('role' in item)) {
+                return stripCreatedBy(item);
+            }
+            if (!isReplayableMessage(item)) {
+                return null;
+            }
+            if (item.role !== 'assistant' || !('id' in item) || !Array.isArray(item.content)) {
+                return stripCreatedBy(item);
+            }
+            const content = item.content.map((part) => {
+                if ((part.type === 'output_text' || part.type === 'refusal') && 'parsed' in part) {
+                    const { parsed: _parsed, ...inputPart } = part;
+                    return inputPart;
+                }
+                return part;
+            });
+            if (content.every((part, index) => part === item.content[index])) {
+                return stripCreatedBy(item);
+            }
+            return { ...stripCreatedBy(item), content };
+        }
+        case 'function_call': {
+            const inputItem = stripCreatedBy(item);
+            if (!('parsed_arguments' in inputItem)) {
+                return inputItem;
+            }
+            const { parsed_arguments: _parsedArguments, ...withoutParsedArguments } = inputItem;
+            return withoutParsedArguments;
+        }
+        case 'video_metadata_call':
+        case 'video_read_call':
+        case 'video_metadata_call_output':
+        case 'video_read_call_output': {
+            // Validate the same enumerable fields that will survive replay before pairing.
+            const video = { ...item };
+            if (video.type !== item.type || !hasSource(video.call_id) || !videoCallId.test(video.call_id)) {
+                return null;
+            }
+            if (video.type === 'video_metadata_call' || video.type === 'video_read_call') {
+                if (!hasSource(video.id)) {
+                    return null;
+                }
+                const { file_id, video_id } = video;
+                // Completed replay requires a mode, even when the output omits it.
+                const execution = video.type === 'video_read_call'
+                    ? (video.execution ?? (file_id === undefined || file_id === null ? 'client' : 'server'))
+                    : video.execution;
+                if (execution === 'server'
+                    ? !isVideoId(file_id) || (video_id !== undefined && video_id !== null)
+                    : execution !== 'client' || !isVideoId(video_id) || (file_id !== undefined && file_id !== null)) {
+                    return null;
+                }
+                if (video.type === 'video_read_call') {
+                    if (!isReplayableVideoRead(video)) {
+                        return null;
+                    }
+                    return { ...stripCreatedBy(video), execution };
+                }
+            }
+            else if (video.id !== undefined &&
+                video.id !== null &&
+                // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Stored result IDs must be strings when present.
+                typeof video.id !== 'string') {
+                return null;
+            }
+            if (video.type === 'video_metadata_call_output') {
+                if (video.execution !== undefined && video.execution !== 'client' && video.execution !== 'server') {
+                    return null;
+                }
+                // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Only hosted metadata can return a diagnostic.
+                if (typeof video.output === 'string') {
+                    if (video.execution !== 'server' || !videoDiagnostic.test(video.output)) {
+                        return null;
+                    }
+                }
+                else {
+                    if (!isStoredObject(video.output)) {
+                        return null;
+                    }
+                    const metadata = { ...video.output };
+                    const { duration_seconds, source_fps } = metadata;
+                    if (
+                    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- An incomplete result must not consume the pending call.
+                    typeof metadata.has_audio !== 'boolean' ||
+                        !hasVideoDimensions(metadata) ||
+                        !isFinitePositive(duration_seconds) ||
+                        (source_fps === undefined || source_fps === null
+                            ? video.execution !== 'server'
+                            : !isFinitePositive(source_fps))) {
+                        return null;
+                    }
+                }
+            }
+            if (video.type === 'video_read_call_output') {
+                if (video.status !== 'completed' || (video.execution !== 'server' && video.execution !== 'client')) {
+                    return null;
+                }
+                // oxlint-disable-next-line anti-slop/no-runtime-typeof -- A diagnostic is replayable as a string. The media variant requires inline URLs.
+                if (typeof video.output === 'string') {
+                    if (!videoDiagnostic.test(video.output)) {
+                        return null;
+                    }
+                }
+                else {
+                    if (!isStoredObject(video.output)) {
+                        return null;
+                    }
+                    const { audio, frames } = video.output;
+                    if ((frames !== undefined &&
+                        frames !== null &&
+                        (!isStoredObject(video.output, 'frames') ||
+                            !Array.isArray(frames) ||
+                            frames.length > 16384)) ||
+                        (video.execution === 'server' && !audio && !frames?.length) ||
+                        (audio !== undefined &&
+                            audio !== null &&
+                            (!isStoredObject(video.output, 'audio') ||
+                                !isStoredObject(audio, 'start_seconds', 'audio_url') ||
+                                !isVideoTime(audio.start_seconds) ||
+                                !isReplayableVideoURL(audio.audio_url, video.execution)))) {
+                        return null;
+                    }
+                    let previous = -1;
+                    for (const frame of frames ?? []) {
+                        if (!isStoredObject(frame, 'timestamp_seconds', 'image_url') ||
+                            !isVideoTime(frame.timestamp_seconds) ||
+                            frame.timestamp_seconds <= previous ||
+                            !isReplayableVideoURL(frame.image_url, 'frame')) {
+                            return null;
+                        }
+                        previous = frame.timestamp_seconds;
+                    }
+                }
+            }
+            // SAFETY: The retained call fields and completed outputs match the replay input variants.
+            return stripCreatedBy(video);
+        }
+        case 'additional_tools': {
+            if (item.role !== 'developer') {
+                return null;
+            }
+            // SAFETY: The item discriminator selects its matching input type; removing output-only provenance fields preserves the remaining wire input fields.
+            return stripCreatedBy(item);
+        }
+        case 'shell_call_output': {
+            // SAFETY: The item discriminator selects its matching input type; removing output-only provenance fields preserves the remaining wire input fields.
+            const output = item.output.map((chunk) => stripCreatedBy(chunk));
+            // SAFETY: The item discriminator selects its matching input type; removing output-only provenance fields preserves the remaining wire input fields.
+            return {
+                ...stripCreatedBy(item),
+                output,
+            };
+        }
+        case 'computer_call_output': {
+            // SAFETY: Runtime API items may contain the output-only created_by field; this view permits removing it without changing the declared input type.
+            const { created_by: _createdBy, ...withoutCreatedBy } = item;
+            if (withoutCreatedBy.status === 'failed') {
+                return null;
+            }
+            // SAFETY: The item discriminator selects its matching input type; removing output-only provenance fields preserves the remaining wire input fields.
+            return withoutCreatedBy;
+        }
+        case 'custom_tool_call_output': {
+            if ('status' in item && item.status !== 'completed') {
+                return null;
+            }
+            // SAFETY: Runtime API items may contain the output-only created_by field; this view permits removing it without changing the declared input type.
+            const { created_by: _createdBy, status: _status, ...inputItem } = item;
+            // SAFETY: The item discriminator selects its matching input type; removing output-only provenance fields preserves the remaining wire input fields.
+            return inputItem;
+        }
+        case 'apply_patch_call':
+        case 'apply_patch_call_output':
+        case 'code_interpreter_call':
+        case 'compaction':
+        case 'compaction_trigger':
+        case 'computer_call':
+        case 'configuration_update':
+        case 'custom_tool_call':
+        case 'file_search_call':
+        case 'function_call_output':
+        case 'image_generation_call':
+        case 'item_reference':
+        case 'local_shell_call':
+        case 'local_shell_call_output':
+        case 'mcp_approval_request':
+        case 'mcp_approval_response':
+        case 'mcp_call':
+        case 'mcp_list_tools':
+        case 'program':
+        case 'program_output':
+        case 'reasoning':
+        case 'reasoning_deadline':
+        case 'current_time_reminder':
+        case 'clock_call':
+        case 'clock_call_output':
+        case 'shell_call':
+        case 'tool_search_call':
+        case 'tool_search_output':
+        case 'web_search_call':
+        case null: {
+            // SAFETY: The item discriminator selects its matching input type; removing output-only provenance fields preserves the remaining wire input fields.
+            return stripCreatedBy(item);
+        }
+        default: {
+            return ResponseInputItems_assertNever(item);
+        }
+    }
+}
+// Listed messages may contain redacted audio or a format that create cannot accept.
+// Reject the entire message so replay never silently changes its meaning.
+function isReplayableMessage(item) {
+    if (!Array.isArray(item.content)) {
+        return true;
+    }
+    for (const part of item.content) {
+        if (!isStoredObject(part, 'type')) {
+            return false;
+        }
+        if (part.type === 'input_video_reference') {
+            if (item.role !== 'user') {
+                return false;
+            }
+            const valid = part.execution === 'server'
+                ? isStoredObject(part, 'execution', 'file_id') &&
+                    isVideoId(part.file_id) &&
+                    /^file[a-zA-Z0-9_-]*$/u.test(part.file_id) &&
+                    (!('video_id' in part) || part.video_id === undefined)
+                : part.execution === 'client' &&
+                    isStoredObject(part, 'execution', 'video_id') &&
+                    isVideoId(part.video_id) &&
+                    (!('file_id' in part) || part.file_id === undefined);
+            if (!valid) {
+                return false;
+            }
+        }
+        if (part.type === 'input_audio' && !isReplayableAudioInput(part, item.role)) {
+            return false;
+        }
+    }
+    return true;
+}
+// Nested objects are serialized in place. Required fields must be visible to JSON.
+function isStoredObject(value, ...required) {
+    return isObj(value) && required.every((key) => Object.prototype.propertyIsEnumerable.call(value, key));
+}
+function isVideoTime(value) {
+    return value !== undefined && value !== null && Number.isFinite(value) && value >= 0;
+}
+function isUint32(value) {
+    return Number.isInteger(value) && value >= 0 && value <= 4294967295;
+}
+function isFinitePositive(value) {
+    return Number.isFinite(value) && value > 0;
+}
+function hasVideoDimensions(value) {
+    return (isStoredObject(value, 'width', 'height') &&
+        value.width > 0 &&
+        value.height > 0 &&
+        isUint32(value.width) &&
+        isUint32(value.height));
+}
+// Output events may still be streaming. The checks below prove that all fields
+// required for a completed replay are present before we normalize execution.
+function isReplayableVideoRead(item) {
+    const { start_seconds, end_seconds, compression, modalities, frames } = item;
+    if (!Array.isArray(modalities) || modalities.length === 0 || modalities.length > 2) {
+        return false;
+    }
+    // A sparse slot serializes as null and must not reserve the call ID.
+    for (const modality of modalities) {
+        if (modality !== 'audio' && (modality !== 'frames' || !frames)) {
+            return false;
+        }
+    }
+    if (frames !== undefined && frames !== null) {
+        if (!isStoredObject(frames, 'fps')) {
+            return false;
+        }
+        const { fps, size, crop } = frames;
+        if (!isFinitePositive(fps) || (size !== undefined && size !== null && !hasVideoDimensions(size))) {
+            return false;
+        }
+        if (crop !== undefined &&
+            crop !== null &&
+            (!isStoredObject(crop, 'x', 'y') || !hasVideoDimensions(crop) || !isUint32(crop.x) || !isUint32(crop.y))) {
+            return false;
+        }
+    }
+    return (item.status === 'completed' &&
+        isVideoTime(start_seconds) &&
+        isVideoTime(end_seconds) &&
+        end_seconds > start_seconds &&
+        (compression === undefined ||
+            compression === null ||
+            (Number.isFinite(compression) && compression >= 0 && compression <= 1)) &&
+        (modalities.length === 1 || modalities[0] !== modalities[1]));
+}
+function isVideoId(value) {
+    return hasSource(value) && value.length <= 64 && new TextEncoder().encode(value).length <= 64;
+}
+function hasSource(value) {
+    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Stored media from the API may lack a usable source.
+    return typeof value === 'string' && value.length > 0;
+}
+function stripCreatedBy(item) {
+    if (!('created_by' in item)) {
+        return item;
+    }
+    // SAFETY: Runtime API items may contain the output-only created_by field; this view permits removing it without changing the declared input type.
+    const { created_by: _createdBy, ...rest } = item;
+    // SAFETY: Only the optional output provenance property was removed; every field belonging to the generic input contract remains.
+    return rest;
+}
+function ResponseInputItems_assertNever(value) {
+    // SAFETY: This always-throwing path reports a runtime discriminator outside the current TypeScript union without accepting it as a valid item.
+    const type = value.type;
+    throw new TypeError(`Unsupported response item type: ${String(type)}`);
+}
+//# sourceMappingURL=ResponseInputItems.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/internal/runner-diagnostics.mjs
 const failureReasons = {
     run: 'invalid_output',
@@ -109251,181 +109509,6 @@ function runner_lifecycle_protectRunnerJSON(value) {
     }
 }
 //# sourceMappingURL=runner-lifecycle.mjs.map
-;// CONCATENATED MODULE: ./node_modules/openai/internal/native-response-message.mjs
-// oxlint-disable anti-slop/no-unknown-parameters, anti-slop/no-runtime-typeof -- This validates captured provider data at the native replay boundary.
-
-// Native replay values have already been cloned from provider output.
-// oxlint-disable-next-line anti-slop/no-unknown-returns, anti-slop/no-unsafe-dictionary-type -- The existing variant checks immediately validate this one captured, untrusted field.
-function emitted(value, key) {
-    return hasOwn(value, key) ? value[key] : undefined;
-}
-// Inspect every captured slot; sparse arrays serialize holes as null.
-function allEntries(value, accepts) {
-    if (!Array.isArray(value)) {
-        return false;
-    }
-    for (let index = 0; index < value.length; index += 1) {
-        const entry = Object.getOwnPropertyDescriptor(value, index);
-        if (!entry?.enumerable || !('value' in entry) || !accepts(entry.value)) {
-            return false;
-        }
-    }
-    return true;
-}
-function annotation(value) {
-    if (!isObj(value)) {
-        return false;
-    }
-    switch (emitted(value, 'type')) {
-        case 'file_citation': {
-            return (typeof emitted(value, 'file_id') === 'string' &&
-                typeof emitted(value, 'filename') === 'string' &&
-                Number.isInteger(emitted(value, 'index')));
-        }
-        case 'url_citation': {
-            return (typeof emitted(value, 'url') === 'string' &&
-                typeof emitted(value, 'title') === 'string' &&
-                Number.isInteger(emitted(value, 'start_index')) &&
-                Number.isInteger(emitted(value, 'end_index')));
-        }
-        case 'container_file_citation': {
-            return (typeof emitted(value, 'container_id') === 'string' &&
-                typeof emitted(value, 'file_id') === 'string' &&
-                typeof emitted(value, 'filename') === 'string' &&
-                Number.isInteger(emitted(value, 'start_index')) &&
-                Number.isInteger(emitted(value, 'end_index')));
-        }
-        case 'file_path': {
-            return typeof emitted(value, 'file_id') === 'string' && Number.isInteger(emitted(value, 'index'));
-        }
-        default: {
-            return false;
-        }
-    }
-}
-function topLogprob(value) {
-    return (isObj(value) &&
-        typeof emitted(value, 'token') === 'string' &&
-        typeof emitted(value, 'logprob') === 'number' &&
-        Number.isFinite(emitted(value, 'logprob')) &&
-        allEntries(emitted(value, 'bytes'), Number.isInteger));
-}
-function logprob(value) {
-    return isObj(value) && topLogprob(value) && allEntries(emitted(value, 'top_logprobs'), topLogprob);
-}
-function contentPart(value) {
-    if (!isObj(value)) {
-        return false;
-    }
-    if (emitted(value, 'type') === 'refusal') {
-        return typeof emitted(value, 'refusal') === 'string';
-    }
-    const logprobs = emitted(value, 'logprobs');
-    return (emitted(value, 'type') === 'output_text' &&
-        typeof emitted(value, 'text') === 'string' &&
-        allEntries(emitted(value, 'annotations'), annotation) &&
-        // Native Python output may serialize an absent optional logprobs list as null.
-        (logprobs === undefined || logprobs === null || allEntries(logprobs, logprob)));
-}
-function inputCacheBreakpoint(value) {
-    return value === undefined || (isObj(value) && emitted(value, 'mode') === 'explicit');
-}
-// Validate native replay fields without discarding provider extension fields.
-// Runners impose any stronger completion rule at their own execution boundary.
-function native_response_message_isNativeResponseMessage(value) {
-    if (!isObj(value)) {
-        return false;
-    }
-    const status = emitted(value, 'status');
-    const phase = emitted(value, 'phase');
-    return (emitted(value, 'type') === 'message' &&
-        typeof emitted(value, 'id') === 'string' &&
-        emitted(value, 'role') === 'assistant' &&
-        (status === 'completed' || status === 'incomplete' || status === 'in_progress') &&
-        (phase === undefined || phase === null || phase === 'commentary' || phase === 'final_answer') &&
-        allEntries(emitted(value, 'content'), contentPart));
-}
-// Message input also includes earlier assistant output, but assistant easy inputs remain valid.
-function isNativeResponseMessageInput(value) {
-    if (!isObj(value)) {
-        return false;
-    }
-    const role = emitted(value, 'role');
-    const content = emitted(value, 'content');
-    if (role !== 'user' && role !== 'assistant' && role !== 'system' && role !== 'developer') {
-        return false;
-    }
-    const phase = emitted(value, 'phase');
-    if ((typeof content === 'string' || role === 'assistant') &&
-        phase !== undefined &&
-        phase !== null &&
-        phase !== 'commentary' &&
-        phase !== 'final_answer') {
-        return false;
-    }
-    if (typeof content === 'string') {
-        return true;
-    }
-    if (Array.isArray(content) &&
-        content.some((part) => isObj(part) && (emitted(part, 'type') === 'output_text' || emitted(part, 'type') === 'refusal'))) {
-        return native_response_message_isNativeResponseMessage(value);
-    }
-    return allEntries(content, (part) => {
-        if (!isObj(part)) {
-            return false;
-        }
-        switch (emitted(part, 'type')) {
-            case 'input_text': {
-                return (typeof emitted(part, 'text') === 'string' &&
-                    inputCacheBreakpoint(emitted(part, 'prompt_cache_breakpoint')));
-            }
-            case 'input_image': {
-                const detail = emitted(part, 'detail');
-                return ((detail === 'auto' || detail === 'low' || detail === 'high' || detail === 'original') &&
-                    ['image_url', 'file_id'].every((name) => {
-                        const field = emitted(part, name);
-                        return field === undefined || field === null || typeof field === 'string';
-                    }) &&
-                    inputCacheBreakpoint(emitted(part, 'prompt_cache_breakpoint')));
-            }
-            case 'input_file': {
-                const detail = emitted(part, 'detail');
-                const fileId = emitted(part, 'file_id');
-                return ((detail === undefined || detail === 'auto' || detail === 'low' || detail === 'high') &&
-                    (fileId === undefined || fileId === null || typeof fileId === 'string') &&
-                    ['file_data', 'file_url', 'filename'].every((name) => {
-                        const field = emitted(part, name);
-                        return field === undefined || typeof field === 'string';
-                    }) &&
-                    inputCacheBreakpoint(emitted(part, 'prompt_cache_breakpoint')));
-            }
-            default: {
-                return false;
-            }
-        }
-    });
-}
-// Accept only native reasoning fields that can be replayed as Responses input.
-function native_response_message_isNativeResponseReasoning(value) {
-    if (!isObj(value)) {
-        return false;
-    }
-    const status = emitted(value, 'status');
-    const content = emitted(value, 'content');
-    const encrypted_content = emitted(value, 'encrypted_content');
-    return (emitted(value, 'type') === 'reasoning' &&
-        typeof emitted(value, 'id') === 'string' &&
-        allEntries(emitted(value, 'summary'), (part) => isObj(part) && emitted(part, 'type') === 'summary_text' && typeof emitted(part, 'text') === 'string') &&
-        (content === undefined ||
-            allEntries(content, (part) => isObj(part) &&
-                emitted(part, 'type') === 'reasoning_text' &&
-                typeof emitted(part, 'text') === 'string')) &&
-        (encrypted_content === undefined ||
-            encrypted_content === null ||
-            typeof encrypted_content === 'string') &&
-        (status === undefined || status === 'completed' || status === 'incomplete' || status === 'in_progress'));
-}
-//# sourceMappingURL=native-response-message.mjs.map
 ;// CONCATENATED MODULE: ./node_modules/openai/helpers/computer.mjs
 
 
