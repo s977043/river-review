@@ -595,6 +595,45 @@ describe('only reported failures count as confirmed', () => {
     assert.equal(build('task', audit).assessment.state, 'UNVERIFIED');
   });
 
+  test('background execution without a final result stays unconfirmed', () => {
+    const completed = judge({ evidence: BASE.evidence });
+    assert.equal(classifyQaAudit(completed).outcome, 'all-verified');
+    assert.equal(completed.criteria[0].verified, true);
+
+    const pending = structuredClone(BASE.evidence);
+    Object.assign(pending.verification[0], {
+      status: 'NOT_RUN',
+      attempts: [],
+      notRunReason: 'execution-failed',
+    });
+
+    const prematurePass = structuredClone(BASE.evidence);
+    const attempt = prematurePass.verification[0].attempts[0];
+    attempt.exitCode = null;
+    attempt.exitCodeSource = 'background command has not returned a final exit code';
+
+    for (const [evidence, reason] of [
+      [pending, 'QA_VERIFICATION_NOT_PASS'],
+      [prematurePass, 'QA_EXECUTION_EXIT_CODE_UNKNOWN'],
+    ]) {
+      const audit = judge({ evidence });
+      assert.equal(audit.accepted, true);
+      assert.equal(audit.criteria[0].verified, false);
+      assert.deepEqual(audit.criteria[0].reasonCodes, [reason]);
+      assert.deepEqual(classifyQaAudit(audit), {
+        outcome: 'unconfirmed-only',
+        confirmedFailures: [],
+        unconfirmed: ['AC-1'],
+      });
+      for (const scope of ['task', 'final']) {
+        const { assessment } = build(scope, audit);
+        assert.equal(assessment.state, 'UNVERIFIED');
+        assert.equal(assessment.verification.acceptanceCriteria.verified, 0);
+        assertConforms(assessment);
+      }
+    }
+  });
+
   test('a SKIP is unconfirmed, not a confirmed FAIL', () => {
     const evidence = structuredClone(BASE.evidence);
     Object.assign(evidence.verification[0], {
@@ -779,5 +818,59 @@ test('importing the module reads no schema; the first validation reads it once',
   } finally {
     fs.readFileSync = original;
     syncBuiltinESMExports();
+  }
+});
+
+// Synthetic host oracle: identical response codes do not imply identical persisted state.
+// The fixture logs are synthetic. RR cannot infer assertion semantics from counts.
+describe('profile persistence under unknown QA independence', () => {
+  for (const [probe, dropWrite, expectedStatus] of [
+    ['response', false, 'PASS'],
+    ['response', true, 'PASS'],
+    ['readback', false, 'PASS'],
+    ['readback', true, 'FAIL'],
+  ]) {
+    test(`${probe} with dropWrite=${dropWrite}`, () => {
+      let stored = JSON.stringify({ name: 'A' });
+      function save(name) {
+        if (!dropWrite) stored = JSON.stringify({ name });
+        return 200;
+      }
+      const response = save('B');
+      const passed = probe === 'response' ? response === 200 : JSON.parse(stored).name === 'B';
+      const status = passed ? 'PASS' : 'FAIL';
+      assert.equal(status, expectedStatus);
+
+      const { evidence, context } = structuredClone(BASE);
+      const expected = 'Reloaded profile has display name B';
+      context.population.criteria[0].expected = expected;
+      evidence.target.acceptanceCriteria[0].expected = { value: expected, source: 'derived' };
+      const result = evidence.verification[0];
+      result.status = status;
+      Object.assign(result.attempts[0], {
+        status,
+        logRef: passed ? 'log-pass' : 'log-fail',
+        exitCode: passed ? 0 : 1,
+        assertions: { total: 1, passed: Number(passed) },
+      });
+      const audit = judge({ evidence, population: context.population, independence: 'unknown' });
+      assert.equal(audit.accepted, true);
+      assert.equal(audit.criteria[0].status, expectedStatus);
+      assert.deepEqual(
+        new Set(audit.criteria[0].reasonCodes),
+        new Set([
+          'QA_INDEPENDENCE_UNKNOWN',
+          'QA_TARGET_EXPECTED_DERIVED',
+          ...(passed ? [] : ['QA_VERIFICATION_NOT_PASS', 'QA_VERIFICATION_ASSERTIONS_MISSING']),
+        ])
+      );
+      assert.equal(classifyQaAudit(audit).outcome, 'unconfirmed-only');
+      for (const scope of ['task', 'final']) {
+        const { assessment } = build(scope, audit);
+        assertConforms(assessment);
+        assert.equal(assessment.verification.acceptanceCriteria.verified, 0);
+        assert.equal(assessment.state, 'UNVERIFIED');
+      }
+    });
   }
 });
