@@ -23,15 +23,16 @@ Faster implementation still leaves teams responsible for checking requirements a
 
 ## Core model and execution paths
 
-Skills define the criteria, Gates apply them, and Riverbed retains past decisions.
+Inputs include requirements, designs, plans, diffs, tests and reports. Skills define the team's criteria and Gates apply them. Riverbed can supply past decisions and suppression rules.
 
 ```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 18, "padding": 12}}}%%
 flowchart TD
-  A["Requirements, design, plans, diffs, tests, reports"] --> G["Gates: apply review criteria"]
-  S["Skills: team-owned review criteria"] --> G
-  M["Riverbed: past decisions and suppressions"] -.-> G
-  G --> E["Findings / Evidence / Verdict"]
-  E --> C["Caller / Human: decide, iterate, approve"]
+  A["Inputs"] --> G["Gates<br/>Apply review criteria"]
+  S["Skills"] --> G
+  M["Riverbed"] -.-> G
+  G --> E["Findings / Evidence<br/>Verdict"]
+  E --> C["Caller / Human<br/>decide, iterate, approve"]
 ```
 
 This diagram shows responsibilities. Runtime and memory usage vary by execution path.
