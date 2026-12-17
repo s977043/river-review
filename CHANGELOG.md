@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.147.0](https://github.com/s977043/river-review/compare/v1.146.1...v1.147.0) (2026-12-17)
+
+
+### Features
+
+* **planner:** force testing and unknown-coverage skills on state-transition-dense diffs ([#2900](https://github.com/s977043/river-review/issues/2900)) ([3b15508](https://github.com/s977043/river-review/commit/3b15508cb28f54363d01f546729b626a251ee298))
+
+
+### Bug Fixes
+
+* **qa:** retain missing startedAt in the first JUnit gap (CE-02) ([#3054](https://github.com/s977043/river-review/issues/3054)) ([510f969](https://github.com/s977043/river-review/commit/510f969996060151ba451742bb8e4bcd28ffae5e))
+
 ## [1.146.1](https://github.com/s977043/river-review/compare/v1.146.0...v1.146.1) (2026-12-16)
 
 
