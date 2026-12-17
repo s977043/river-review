@@ -13,6 +13,8 @@ Review Judgment as Code for AI-assisted development.
 
 River Review は、レビュー基準を **versioned / repo-owned な Skill** として管理し、計画・差分・テスト・既存レビューの根拠を横断して実行する OSS です。Claude Code / Codex のローカルレビューと GitHub Actions に、同じチームの判断基準を持ち込めます。人間の承認や自動マージの代行はしません。
 
+**[レビュー例を見る](./examples/plan-conformance-demo/)**（インストール・API キー不要）。入力エラー時に HTTP 400 を返す計画に対し、実装は 500 を返しています。計画・差分・指摘例を見比べられます。
+
 - **Skills define judgment**—チームがレビュー観点を所有し、fixture / golden output で評価する。
 - **Gates execute judgment**—計画・差分・検証証跡を対象に、現在利用可能なレビューゲートで判断基準を適用する。
 - **Riverbed remembers judgment**—決定とフィードバックを記録し、不要な指摘の再発を抑える。
@@ -34,7 +36,10 @@ River Review は、レビュー基準を **versioned / repo-owned な Skill** �
 
 ```text
 codex plugin marketplace add s977043/river-review
+codex plugin marketplace list
 ```
+
+一覧で追加したマーケットプレイスの名前を確認し、`codex plugin add river-review@NAME` の `NAME` をその名前に置き換えて実行します。次に Codex で「river-review-code スキルで現在の差分をレビューして」と依頼します。
 
 通常のプラグイン利用では、**River Review 専用の LLM API キーは不要**です。GitHub Actions や standalone `river run` のヘッドレス実行では、設定した LLM プロバイダーの API キーが必要です。
 
@@ -99,6 +104,7 @@ River Review のリポジトリを clone して `npm ci` を済ませた環境�
 
 バグ報告、改善提案、ドキュメントの貢献を歓迎します。
 
+- [導入・使い方の質問](https://github.com/s977043/river-review/discussions/categories/q-a)
 - [貢献ガイド](.github/CONTRIBUTING.md) / [行動規範](.github/CODE_OF_CONDUCT.md)
 - [脆弱性の非公開報告](.github/SECURITY.md)（公開Issueへ脆弱性情報を投稿しない）
 - [公開の実践進化方針](https://river-review.the3396.com/guides/governance/practice-evolution/)

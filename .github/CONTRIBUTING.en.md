@@ -29,7 +29,10 @@ Use the issue templates via `Issues → New issue` (or [issues/new/choose](https
 - Feature/Enhancement: new capability or improvement (skills, CLI/Action/Docs, etc.)
 - Task: concrete work item (roadmap, ops, refactors)
 - Documentation: add/fix docs
-- Question: ask/discuss (use `question` label for lightweight topics)
+
+### 💬 Questions and discussions
+
+Ask about installation or usage in [Discussions Q&A](https://github.com/s977043/river-review/discussions/categories/q-a). Use Discussions to share ideas and examples. Once there is a concrete task, open an issue.
 
 ### 🐞 Bug reports
 

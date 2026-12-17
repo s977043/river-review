@@ -13,6 +13,8 @@ English edition. [日本語 README](./README.md) is the source of truth.
 
 River Review is an OSS framework for keeping review criteria as **versioned, repo-owned Skills** and applying them across plans, diffs, tests, and earlier review evidence. Use the same team criteria in local Claude Code / Codex reviews and in GitHub Actions. It does not replace human approval or auto-merge.
 
+**[See a sample review](./examples/plan-conformance-demo/)** (Japanese, no setup or API key required). The plan calls for HTTP 400 on invalid input, but the implementation returns 500. Compare the plan, diff and expected findings.
+
 - **Skills define judgment** — Own review criteria and evaluate them with fixtures and golden outputs.
 - **Gates execute judgment** — Apply review criteria to plans, diffs, and verification evidence at the review gates that are currently available.
 - **Riverbed remembers judgment** — Store decisions and feedback to reduce repeated low-value findings.
@@ -34,7 +36,10 @@ River Review is an OSS framework for keeping review criteria as **versioned, rep
 
 ```text
 codex plugin marketplace add s977043/river-review
+codex plugin marketplace list
 ```
+
+Replace `NAME` in `codex plugin add river-review@NAME` with the marketplace name shown above and run the command. In Codex, try asking “Use the river-review-code skill to review my current changes.”
 
 Normal plugin usage **does not need an additional River Review LLM API key**. Headless GitHub Actions and standalone `river run` require a configured LLM provider API key.
 
@@ -99,6 +104,7 @@ See the [FAQ](https://river-review.the3396.com/guides/faq.en/) and [security mod
 
 Bug reports, improvements, and documentation contributions are welcome.
 
+- [Ask a question](https://github.com/s977043/river-review/discussions/categories/q-a)
 - [Contribution guide](.github/CONTRIBUTING.en.md) / [Code of Conduct](.github/CODE_OF_CONDUCT.md)
 - [Private vulnerability reporting](.github/SECURITY.md) (do not disclose vulnerabilities in public issues)
 - [Practice evolution policy](https://river-review.the3396.com/guides/governance/practice-evolution-en/)
