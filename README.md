@@ -47,7 +47,7 @@ codex plugin marketplace list
 
 <!-- x-release-please-start-version -->
 
-最新リリース: [v1.147.0](https://github.com/s977043/river-review/releases/latest)
+最新リリース: [v1.147.1](https://github.com/s977043/river-review/releases/latest)
 
 <!-- x-release-please-end -->
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.147.1](https://github.com/s977043/river-review/compare/v1.147.0...v1.147.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **diff:** review ambiguous and flagged comment-only changes ([#2891](https://github.com/s977043/river-review/issues/2891)) ([#2895](https://github.com/s977043/river-review/issues/2895)) ([46eddad](https://github.com/s977043/river-review/commit/46eddad9dd178b1f7ce0b900cdb4823bec838097))
+* **review:** keep secret and conflict-marker findings on dist/ paths ([#2914](https://github.com/s977043/river-review/issues/2914)) ([f9b6b0c](https://github.com/s977043/river-review/commit/f9b6b0c0e4287424c8d5e05a41c09b7e09be3f36))
+
 ## [1.147.0](https://github.com/s977043/river-review/compare/v1.146.1...v1.147.0) (2026-12-17)
 
 
