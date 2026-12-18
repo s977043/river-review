@@ -1,8 +1,9 @@
 # Runner CLI Reference
 
-> **Scope note**: this page covers only the `--reviewers`, [`--plan-feedback`](#plan-feedback), and [`--qa-evidence`](#qa-evidence) flags of `river run` and the validation commands.
+> **Scope note**: this page covers the `--reviewers`, [`--plan-feedback`](#plan-feedback), and [`--qa-evidence`](#qa-evidence) flags of `river run`, the [exit codes](#exit-codes) of `src/cli.mjs` (including which surfaces accept `--base` / `--entry`), and the validation commands.
 >
-> - For every other `river run` flag (`--phase` / `--planner` / `--dry-run` / `--output` / `--max-cost` / `--debug` / `--estimate` and so on), see **[stable-interfaces.en.md](./stable-interfaces.en.md)**.
+> - For the other main `river run` flags (`--phase` / `--planner` / `--dry-run` / `--output` / `--max-cost` / `--debug` / `--estimate` and so on), see **[stable-interfaces.en.md](./stable-interfaces.en.md)**. `river --help` prints a list that also includes flags not listed there.
+> - For how `--fail-on` / `--warn-on` / `--advisory-only` / `--gate` affect the exit code, see [Exit codes](#exit-codes) on this page.
 > - For the `river review exec` flags used in a W-check (`--artifact`, `--ensemble`, `--phase`), see the **[W-check guide](../guides/w-check.en.md)** and **[cli-review-exec-spec.en.md](./cli-review-exec-spec.en.md)**.
 
 Use the Runner CLI to validate River Review agents and skills locally or in CI.
@@ -211,16 +212,23 @@ river run . --output json \
 - Skills: `npm run skills:validate` (or `node scripts/validate-skills.mjs`)
 - Structured output (Python): `python scripts/rr_runner.py --input tests/fixtures/structured-output/sample_llm_response.json`
 
-## Exit codes
+## Exit codes {#exit-codes}
 
 ### `river run` / `src/cli.mjs`
 
-| Code | Meaning                                                                                                                     |
-| ---- | --------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | Success                                                                                                                     |
-| `1`  | Runtime error, schema error, or argument error (including an unknown command and a missing or invalid option value)         |
-| `2`  | The `--warn-on` warning threshold was exceeded, or [`--plan-feedback`](#plan-feedback) input validation failed              |
-| `3`  | An `--gate` ESCALATE verdict, a configuration error raised by the `review` handler, or an unimplemented `review` subcommand |
+| Code | Meaning                                                                                                                                                                                            |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Success                                                                                                                                                                                            |
+| `1`  | Runtime error, schema error, or argument error (including an unknown command and a missing or invalid option value), a finding at or above the `--fail-on` threshold, or an `--gate` NO_GO verdict |
+| `2`  | A finding at or above the `--warn-on` threshold and below the `--fail-on` threshold, or [`--plan-feedback`](#plan-feedback) input validation failed                                                |
+| `3`  | An `--gate` ESCALATE verdict, a configuration error raised by the `review` handler, or an unimplemented `review` subcommand                                                                        |
+
+On `river run` and `river review`, findings and the gate verdict make the exit code non-zero only when `--fail-on`, `--warn-on`, or `--gate` is given. Without any of them, the exit code is `0` even when there are findings.
+
+- `--fail-on` and `--warn-on` each work on their own; the one you omit uses its default threshold (`critical` for `--fail-on`, `major` for `--warn-on`). For example, `--warn-on minor` alone still exits 1 when there is a critical finding
+- `--gate` maps the gate verdict to the exit code: GO / GO_WITH_OBSERVATION is `0`, NO_GO and a missing verdict are `1`, and ESCALATE is `3`. For example, a `--dry-run` run with no findings is NO_GO (`NOT_EXECUTED`), so it exits 1
+- When `--gate` is combined with `--fail-on` / `--warn-on`, the stricter result wins in the order `3` > `1` > `2` > `0` (not by numeric value)
+- `--advisory-only` turns the exit code from `--fail-on` / `--warn-on` into `0`. Combining it with `--gate` is contradictory and exits 1
 
 The exit code for argument errors (usage errors) was unified to exit 1 plus a stderr summary in #1709. Unknown commands and missing or invalid option values were unified in Slice 2. Unknown options, surplus positionals, and the value-missing paths that remained (for example `--from` / `--cases`) were unified in Slice 3. Printing the full help to stdout and exiting 0 is kept only for an explicit `--help` and for invocation with no arguments.
 
