@@ -61,9 +61,20 @@ const SUITE_SEPARATOR = ' > ';
 const failure = (code, message) => ({ ok: false, errors: [{ code, message }] });
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-/** An RFC 3339 date-time with a time-zone offset that `Date.parse` reads. */
-export const isRfc3339WithOffset = (value) =>
-  typeof value === 'string' && RFC3339_WITH_OFFSET.test(value) && !Number.isNaN(Date.parse(value));
+export function isRfc3339WithOffset(value) {
+  if (
+    typeof value !== 'string' ||
+    !RFC3339_WITH_OFFSET.test(value) ||
+    Number.isNaN(Date.parse(value))
+  ) {
+    return false;
+  }
+  // Date.parse can roll February 30 into March. Round-trip only the written
+  // date at UTC midnight: the original offset can legitimately cross midnight.
+  const date = value.slice(0, 10);
+  const midnight = new Date(date);
+  return !Number.isNaN(midnight.getTime()) && midnight.toISOString().slice(0, 10) === date;
+}
 
 /** An attempt `command`: not blank and at most `commandLength` code points, as the schema counts. */
 export const isValidCommand = (value) =>
@@ -611,7 +622,7 @@ export function convertJunitToQaEvidence({
         attemptsLeftOut += 1;
         gaps.push(
           `${acId}: attempts are left out because ${matched.size - times.length} of ` +
-            `${matched.size} matched testcases have no testsuite timestamp with a time-zone ` +
+            `${matched.size} matched testcases have no valid testsuite timestamp with a time-zone ` +
             'offset. Give the run start time with --started-at to record them.'
         );
       } else {
