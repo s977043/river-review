@@ -32,8 +32,10 @@ Minimum frontmatter (Required):
 - `id`: Stable identifier (Invariant across move/rename)
 - `name`: Short human-readable name
 - `description`: What to check (1 sentence)
-- `phase`: `upstream` / `midstream` / `downstream`
-- `applyTo`: Target file glob
+- `category`: `core` / `upstream` / `midstream` / `downstream` (the primary routing key)
+- `applyTo`: Target file glob (the aliases `files` / `path_patterns` also work)
+
+If `category` is omitted, the loader fills it from the `skills/<category>/` directory name, or failing that from `phase`. `phase` is an optional backward-compatibility field. For a skill under `skills/<category>/`, `phase` is overwritten with the `category` value unless you write `phase` as an array of two or more entries.
 
 ## Recommended Template (Minimal)
 
@@ -149,6 +151,25 @@ When adding/updating skills, leave the following in PR body:
 - `npm test`
 - Verification perspective for "False positive guards/Non-goals" (What not to say) if possible
 
+## What the Validator Checks
+
+`npm run skills:validate` (`scripts/validate-skills.mjs`) checks three things for each skill file.
+
+| Target                                | Check                                                              | Result                              |
+| ------------------------------------- | ------------------------------------------------------------------ | ----------------------------------- |
+| Frontmatter                           | Matches `schemas/skill.schema.json` (required fields, enum values) | Error (`❌`, exit code 1)           |
+| `applyTo` / `files` / `path_patterns` | No brace glob with a single alternative (e.g. `**/*.{sql}`)        | Error (`❌`, exit code 1)           |
+| Body headings                         | Has a Non-goals section and a false-positive guard section         | Warning (`⚠️`, exit code unchanged) |
+
+- Write the glob as `**/*.sql`, or list two or more alternatives as in `**/*.{js,ts}`.
+- Headings are matched as strings. Non-goals is detected by a heading starting with `## Non-goals` or the phrase 「扱わないこと」 in the body.
+- The false-positive guard is detected by a heading starting with `## False-positive guards` or the phrases 「抑制条件」 / 「誤検知ガード」 in the body.
+- Keeping the headings from `skills/_template.md` (`## Non-goals / 扱わないこと`, `## False-positive guards / 抑制条件`) passes both checks.
+- Skills whose `tags` include `sample` / `hello` / `policy` / `process` are exempt from the heading warning.
+- Files under `skills/agent-skills/` and `skill.yaml` files are skipped (validate them with `npm run agent-skills:validate` and `npm run validate:skill-yaml`).
+
+The same command also checks the `path` and `id` of `skills/registry.yaml` entries and fixture consistency. See [Adding a Skill](./add-new-skill.en.md) for the registration steps.
+
 ## Fixtures and the Evaluation Workflow
 
 Each skill can carry sibling directories `fixtures/` (sample input diffs) and `golden/` (expected outputs). Together they form the evaluation set that verifies the Minimum Acceptance Bar objectively.
@@ -156,7 +177,7 @@ Each skill can carry sibling directories `fixtures/` (sample input diffs) and `g
 ### Directory Structure
 
 ```text
-skills/<phase>/<skill-id>/
+skills/<category>/<skill-id>/
 ├── SKILL.md
 ├── fixtures/
 │   ├── 01-true-positive-<description>.md   # Case that should be flagged
