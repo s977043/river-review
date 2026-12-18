@@ -344,7 +344,7 @@ describe('convertJunitToQaEvidence', () => {
     assert.equal(evidence.verification[0].attempts, undefined);
     assert.ok(
       evidence.gaps.items.includes(
-        'AC-1: attempts are left out because 1 of 2 matched testcases have no testsuite ' +
+        'AC-1: attempts are left out because 1 of 2 matched testcases have no valid testsuite ' +
           'timestamp with a time-zone offset. Give the run start time with --started-at to ' +
           'record them.'
       )
@@ -420,6 +420,7 @@ describe('convertJunitToQaEvidence', () => {
       assert.equal(missing.ok, true, day);
       assert.equal(missing.evidence.verification[0].attempts, undefined, day);
       assert.match(missing.evidence.gaps.items[0], /Missing startedAt/, day);
+      assert.match(missing.evidence.gaps.items[1], /no valid testsuite timestamp/, day);
       const supplied = convert(xml, mapping, { startedAt });
       assert.equal(supplied.ok, true, day);
       assert.equal(supplied.evidence.verification[0].attempts[0].startedAt, startedAt, day);

@@ -17272,7 +17272,7 @@ function convertJunitToQaEvidence({
         attemptsLeftOut += 1;
         gaps.push(
           `${acId}: attempts are left out because ${matched.size - times.length} of ` +
-            `${matched.size} matched testcases have no testsuite timestamp with a time-zone ` +
+            `${matched.size} matched testcases have no valid testsuite timestamp with a time-zone ` +
             'offset. Give the run start time with --started-at to record them.'
         );
       } else {
