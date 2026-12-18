@@ -38,6 +38,8 @@ claude plugin install river-review@river-review-marketplace
 /river-review:review-local
 ```
 
+未コミットの差分がレビュー対象になっているか確認します。指摘があれば、ファイル名と行番号を `git diff` と照合し、説明どおりの影響があるか実際の動作で確かめてください。
+
 コマンドは `/river-review:<name>` の形で名前空間化されます。配布物の一覧は [コマンド・エージェント・スキル](./commands-and-skills.md) を参照してください。
 
 ## Codex
@@ -56,9 +58,19 @@ codex plugin add river-review@river-review-marketplace
 codex plugin list
 ```
 
+`codex plugin list` が応答しない場合は、ターミナルで `Ctrl+C` を押して中断します。次のコマンドで River Review のマーケットプレイスだけを確認できます。
+
+```bash
+codex plugin list --marketplace river-review-marketplace
+```
+
+一覧で `river-review@river-review-marketplace` が `installed, enabled` と表示されることを確認します。
+
 ### 3. 差分をレビューする
 
-一覧で `river-review@river-review-marketplace` が `installed, enabled` と表示されることを確認します。そのリポジトリで Codex の新しいセッションを開き、「`$river-review:river-review-code` で現在の差分をレビューして」と依頼します。
+そのリポジトリで Codex の新しいセッションを開き、「`$river-review:river-review-code` で現在の差分をレビューして」と依頼します。
+
+レビューが `git diff` で確認した変更を対象にしているか確かめます。たとえば `math.js` の `double(n)` を `return n * 2` から `return n + 2` に変更した場合、変更行と「`double(3)` が `6` から `5` に変わる」という影響が指摘の目安です。回答の表現は毎回異なります。差分がないと表示されたら、同じリポジトリで `git diff` を確認してください。
 
 ### Codex で使えるもの
 
