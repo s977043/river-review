@@ -47,6 +47,8 @@ QA を実行できるのは、ランチャー `scripts/plugin-river.mjs` を同�
 
 ある AC の照合項目がすべて外れた場合は、次の JUnit 変換コマンドに `--show-match-examples` を加えてください。レポート先頭のテスト名を最大 3 件、証拠の `gaps` に記録します。長い名前は省略されます。未照合のテスト名も保存されるため、機密情報を含む場合は指定しないでください。
 
+下の `--runner unittest --os windows` は Windows で unittest を実行した場合の例です。変換器にはテスト実行時の記録で確認できる項目だけを渡します。`--runner` と `--os` は個別に省略でき、変換環境からは推測されません。これらのオプションは JUnit 変換専用です。
+
 ```bash
 # 雛形: 各 AC を NOT_RUN にした証拠
 node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --skeleton --repository owner/name \
@@ -54,12 +56,13 @@ node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --skeleton --repos
 
 # JUnit XML から: map.json は {"AC-1": ["suite > test name"], "AC-2": [{"glob": "login > *"}]}
 node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json --junit junit.xml \
+  --runner unittest --os windows \
   --repository owner/name --revision "$(git rev-parse HEAD)" --output ./qa-evidence.json
 ```
 
 - 照合キーは `<testcase name>` または祖先の `<testsuite name>` をすべて前後に半角スペースを 1 つずつ入れた `>` でつないだ末尾に testcase の名前を付けたもの。文字列は完全一致、`{ "glob": "..." }` は `*` のみをワイルドカードとした一致で、`classname` やルートの `<testsuites name>` は使わない。
 - AC とテストの対応は `map.json` だけで決まる。対応表が挙げたテストのうち JUnit から欠けたものは `NOT_RUN`、skipped は `SKIP`、failure と error は `FAIL` になる
-- 期待値・`basis`・`execution.runner`・`environment.os` は JUnit に無いので書かない。必要なら手で追記する
+- 期待値と `basis` は根拠がある場合だけ追記する。`--runner` は `execution.runner` に、`--os` は `environment.os` に記録される
 - `--junit` のパスは、そのまま artifact のパスになる。リポジトリの外にあるファイルは `--artifact-root artifacts --artifact-path <相対パス>` で指定する
 - 試行（`attempts`）の開始時刻は、タイムゾーン付きの RFC 3339 として有効な `testsuite` の `timestamp` から取る。入れ子の場合は最も近い有効な祖先の値を使う。タイムゾーンの無い値は使わない。node:test の JUnit reporter は `timestamp` を書かないので、テストを実行する直前に `started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)` で時刻を記録し、変換時に `--started-at "$started_at"` で渡す。記録が無ければ推測で補わない。有効な時刻または `--started-at` のどちらかが必要。どちらも無い testcase が一致先に含まれると、その AC の試行は書かれず、gaps にその理由が残る
 - 実行コマンドと終了コードも JUnit に無い。テストを実行したコマンドを `--command "npm test"`、その実行全体の終了コードを `--exit-code "$status"` で渡すと、すべての試行に書かれる。負の値は `--exit-code=-1` の形で渡す。`-` で始まるコマンドも同じく `--command=-x` の形で渡す（`--command -x` は引数の解釈で使用法の誤りになる）。渡さなければ `command` が書かれず `exitCode` が `null` のままになり、その AC を unverified に数える（`QA_EXECUTION_COMMAND_MISSING`、`QA_EXECUTION_EXIT_CODE_UNKNOWN`）。`--command` の値はそのまま証拠に書かれるので、トークンなどを含めない

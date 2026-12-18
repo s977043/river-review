@@ -3,7 +3,7 @@
 // Both produce evidence for docs/development/qa-evidence-contract.md (§N below points there) and
 // leave every field the consumer must self-report unfilled, so no output is counted as verified:
 // `expected`, `basis`, `command`, `exitCode`, `execution.runner` and `environment.os` are left out
-// or null. The conversion writes `command` and `exitCode` only when the caller gives them.
+// or null. The converter records command, exit code, runner and OS only when supplied.
 // Each output is checked with `checkQaEvidence` before it is returned.
 //
 // The JUnit reader handles only the elements a JUnit report needs (testsuites / testsuite /
@@ -36,6 +36,7 @@ export const JUNIT_LIMITS = Object.freeze({
   gapItems: 100,
   gapItemLength: 2_048,
   // §2.1: the attempt `command` length and the `exitCode` range.
+  environmentLabelLength: 128,
   commandLength: 8_192,
   exitCodeMin: -2_147_483_648,
   exitCodeMax: 4_294_967_295,
@@ -69,6 +70,11 @@ export const isValidCommand = (value) =>
   typeof value === 'string' &&
   value.trim() !== '' &&
   [...value].length <= JUNIT_LIMITS.commandLength;
+
+export const isValidEnvironmentLabel = (value) =>
+  typeof value === 'string' &&
+  value.trim() !== '' &&
+  [...value].length <= JUNIT_LIMITS.environmentLabelLength;
 
 /** An attempt `exitCode`: an integer in the §2.1 range. */
 export const isValidExitCode = (value) =>
@@ -474,6 +480,8 @@ export function buildQaEvidenceSkeleton({ repository, subjectRevision, acIds }) 
  * @param {string} input.subjectRevision
  * @param {{ root: 'repository' | 'artifacts', path: string }} input.artifact - where the audit
  *   reads the report from (§3.5)
+ * @param {string} [input.runner] - caller-reported test runner
+ * @param {string} [input.os] - caller-reported test OS, never inferred from the converter
  * @param {boolean} [input.showMatchExamples] - include up to three report names on a complete AC miss
  * @param {string} [input.startedAt] - the run's start time, RFC 3339 with an offset, used only
  *   for testcases whose testsuite has no usable `timestamp` (node:test writes none). Never
@@ -490,11 +498,24 @@ export function convertJunitToQaEvidence({
   repository,
   subjectRevision,
   artifact,
+  runner,
+  os,
   showMatchExamples = false,
   startedAt,
   command,
   exitCode,
 }) {
+  for (const [key, value] of Object.entries({ runner, os })) {
+    if (value !== undefined && !isValidEnvironmentLabel(value)) {
+      return failure(
+        'JUNIT_ENVIRONMENT_INVALID',
+        key +
+          ' must be a non-blank string of at most ' +
+          JUNIT_LIMITS.environmentLabelLength +
+          ' characters'
+      );
+    }
+  }
   if (startedAt !== undefined && !isRfc3339WithOffset(startedAt)) {
     return failure(
       'JUNIT_STARTED_AT_INVALID',
@@ -635,10 +656,11 @@ export function convertJunitToQaEvidence({
     'assertions',
     ...(command === undefined || dropped.includes('command') ? ['command'] : []),
     ...(exitCode === undefined || dropped.includes('exit code') ? ['exit code'] : []),
-    'execution.runner',
+    ...(runner === undefined ? ['execution.runner'] : []),
+    ...(os === undefined ? ['environment.os'] : []),
   ];
   gaps.unshift(
-    `Converted from JUnit XML. ${unfilled.join(', ')} and environment.os are not in JUnit ` +
+    `Converted from JUnit XML. ${unfilled.slice(0, -1).join(', ')} and ${unfilled.at(-1)} are not in JUnit ` +
       'and are left unfilled.' +
       missingTime +
       (dropped.length === 0
@@ -683,6 +705,8 @@ export function convertJunitToQaEvidence({
         },
       ],
     },
+    ...(runner === undefined ? {} : { execution: { runner } }),
+    ...(os === undefined ? {} : { environment: { os } }),
     gaps: { items: boundedGaps(gaps) },
   });
   if (result.ok && entryCount > 0 && used.size === 0) result.noMappingHits = true;

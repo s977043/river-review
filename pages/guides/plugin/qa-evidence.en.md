@@ -47,6 +47,8 @@ If the map contains entries and none match a JUnit testcase, the converter warns
 
 If every entry for an AC misses, add `--show-match-examples` to the JUnit conversion command below to record up to three names from the start of the report in the evidence's `gaps`. Long names are truncated. Omit this option for sensitive reports because it can store unmatched test names.
 
+The example uses `--runner unittest --os windows` for tests run with unittest on Windows. Supply only values supported by the original test records. You can omit either option. The converter never infers missing values from its own host. These options apply only to JUnit conversion.
+
 ```bash
 # Skeleton: every AC is NOT_RUN
 node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --skeleton --repository owner/name \
@@ -54,6 +56,7 @@ node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --skeleton --repos
 
 # From JUnit XML: map.json is {"AC-1": ["suite > test name"], "AC-2": [{"glob": "login > *"}]}
 node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json --junit junit.xml \
+  --runner unittest --os windows \
   --repository owner/name --revision "$(git rev-parse HEAD)" --output ./qa-evidence.json
 ```
 
