@@ -17300,7 +17300,11 @@ function convertJunitToQaEvidence({
     // Unmapped names may be sensitive. Include them once, only by request.
     const examples = parsed.testcases
       .slice(0, 3)
-      .map(({ fullName }) => (fullName.length > 96 ? fullName.slice(0, 93) + '...' : fullName));
+      .map(({ fullName }) =>
+        fullName.length > 96
+          ? fullName.slice(0, 93).replace(/[\uD800-\uDBFF]$/, '') + '...'
+          : fullName
+      );
     gaps.splice(
       1,
       0,
@@ -17433,7 +17437,7 @@ const USAGE = [
   '  qa-evidence-from-junit --skeleton --repository <owner/name> --revision <sha> --ac <id>...',
   '  qa-evidence-from-junit --map <map.json> --repository <owner/name> --revision <sha>',
   '    [--junit <file>] [--artifact-root repository|artifacts] [--artifact-path <path>]',
-  '    [--show-match-examples]  include up to three report names in gaps on a complete AC miss',
+  '    [--show-match-examples]  include up to three potentially sensitive report names in gaps on a complete AC miss',
   '    [--started-at <RFC 3339 with offset>]  start time for suites without a timestamp',
   '    [--command <string>] [--exit-code <integer>]  command and exit code of the whole run',
   'Common: [--output <new file>] (default: stdout)',
