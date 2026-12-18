@@ -4,12 +4,22 @@
 - **Midstream**: 実装およびプルリクエストフェーズ。コード品質、セキュリティ、開発者体験に焦点を当てる。
 - **Downstream**: テスト/QA/リリース準備フェーズ。カバレッジと回復力を検証し、リグレッションを防ぐ。AI レビューがリリースの準備完了状態と整合していることを確認する。
 - **Skill**: River Review によって実行されるレビューガイダンスの YAML frontmatter + Markdown ユニット。
-- **Skill Registry**: Skills の登録・発見・バージョン管理を担う仕組み。リポジトリ内で Skills を登録・管理し、Stream Router がレビュー実行時に参照する中核コンポーネント。
-- **Stream Router**: 要求されたフェーズと変更コンテキストに基づいてスキルを選択して実行するロジック。
-- **Riverbed Memory (Future)**: 過去の発見事項、ADR 参照、WontFix の決定を永続化し、長期にわたってレビューの一貫性を保つためのコンテキスト層。
+- **Skill Registry**: Skills の登録・発見・バージョン管理を担う仕組み。リポジトリ内で Skills を登録・管理し、Skill Planner がレビュー実行時に参照する中核コンポーネント。
+- **Skill Planner（スキル選択）**: 要求されたフェーズと変更コンテキストに基づいて、実行するスキルを選ぶ仕組み。フェーズ（`category` から解決）・`applyTo`・`inputContext`・`dependencies` で候補を絞る（`runners/core/review-runner.mjs` の `selectSkills`）。そのうえで実行順を決める（`src/lib/skill-planner.mjs` の `planSkills`。LLM による並べ替えは任意）。以前の用語集では Stream Router と呼んでいた。
+- **Riverbed Memory**: 過去の発見事項、ADR 参照、WontFix の決定を永続化し、長期にわたってレビューの一貫性を保つためのコンテキスト層。v1 は実装済みで、エントリを `.river/memory/index.json` に追記する（`src/lib/riverbed-memory.mjs`）。外部データストアとの連携（v2）は計画中。詳しくは [Riverbed Memory](../explanation/riverbed-memory.md) を参照。
 - **Context Engineering**: LLM に渡すコンテキストを体系的に設計・選択・制御する手法。プロンプトの言い回しではなく、何をいつどの粒度で渡すかを設計対象とする。
 - **Context Budget**: 1 回のレビュー実行で使用可能なトークン量の上限概念。予算内で最大のレビュー品質を得るために、ロードするスキル・差分・メモリを取捨選択する。
 - **Attention Budget**: LLM の注意力を高シグナル情報に集中させるためのコンテキスト配分戦略。低シグナルな情報を排除し、重要な観点が埋もれないようにする。
 - **Progressive Disclosure**: 必要なときに必要な詳細度でコンテキストをロードする、段階的な情報開示の戦略。まずメタデータだけをロードし、選択されたスキルのみ本文をロードする。
 - **Finding（発見事項）**: Review Artifact に含まれる 1 件のレビュー観察結果。severity（critical / major / minor / info）、message、ファイル・行位置、rationale の各フィールドを持つ。日本語では「発見事項」と呼ぶ。
 - **Review Artifact**: レビュー実行の構造化された出力記録。計画（選択・除外スキル）、発見事項、判断、デバッグ情報を含み、監査・メモリ取り込み・評価の入力として使われる。
+- **Capability pack**: AI エージェントのレビュー能力を強化するスキル / エージェント定義のまとまり。River Review の 3 主軸の 1 つ。通常は LLM キー不要で、ヘッドレスな GitHub Action / `river run` のときだけ LLM キーが要る（[River Review へようこそ](../explanation/intro.md)）。
+- **Review team**: レビュー専用エージェント（`agents/river-review.md`）と、観点別レビュアーロールの並列実行。3 主軸の 1 つ。bug-hunter / security-scanner / test-gap などのロールを並列に走らせ、結果をマージする（`src/lib/reviewer-orchestrator.mjs`）。各ロールはレビュー素材を出すだけで、判定や承認の権限は持たない（[アーキテクチャ](../explanation/river-architecture.md)）。
+- **Verdict（判定）**: 発見事項から導出される、レビュー全体の判定。Review Artifact では `decision` フィールド（`auto-approve` / `human-review-recommended` / `human-review-required`）で表し、おおむね pass / warn / fail に対応する。推奨であり、人間の確認（HITL）を迂回しない（`schemas/review-artifact.schema.json`）。
+- **suggestedLoopSignal**: generate → review → revise ループ向けの信号（`NO_SIGNAL` / `REVISE_REQUIRED` / `CONVERGED` / `ESCALATE_HUMAN`）。`decision` と blocking findings の件数から決定論的に導出する。省略可能な追加フィールドで、GO / NO-GO ゲートとしては機能しない（[反復収束の契約](./loop-convergence-contract.md)）。
+- **Gate（`gate.decision`）**: リスク階層を合成した機械可読のゲート信号（`GO` / `GO_WITH_OBSERVATION` / `NO_GO` / `ESCALATE`）。River Review が `src/lib/gate-decision.mjs` の決定論純関数で導出する。継続・停止・通知の実行は caller が担う（[反復収束の契約](./loop-convergence-contract.md)）。
+- **リスク階層（崖・丘・原っぱ）**: 変更のリスクに応じて人間の関与を配分する 3 段階。崖（cliff）は人間の事前承認まで停止（`ESCALATE`）、丘（hill）は期限付きの非同期レビューを付けて進行（`GO_WITH_OBSERVATION`）、原っぱ（field）は自律継続（`GO`）にあたる。
+- **HITL（Human-in-the-Loop）**: 人間の確認・承認をループの中に残す境界。River Review の findings と verdict は判定素材であり、自動承認はしない。崖では人間承認を必須とする。
+- **Suppression（抑制）**: 誤検出や受容済みリスクと判断した指摘を Riverbed Memory に記録し、後続のレビューで同じ指摘を抑える仕組み。記録は `river suppression add` で行い、レビュー実行時に適用される（`src/lib/suppression-apply.mjs`）。major / critical は、根拠つきの `accepted_risk` を除き自動抑制されない（[誤検出の指摘を抑制](../use-cases/suppress-flaky-review-comments.md)）。
+- **Caller（呼び出し側）**: River Review を呼び出すエージェントまたはワークフロー。反復・停止・エスカレーションの実行は caller の責務で、River Review は判定素材を返すだけにとどめる。
+- **PlanGate**: 何を作るかを決め、River Review の出力をもとに GO / NO-GO / NEEDS_REVISION、反復、停止、承認を決める側の役割の例。River Review は PlanGate に依存せず、「止める / 通す」の判断は PlanGate や caller が担う（[コンセプト](../explanation/concept.md)）。

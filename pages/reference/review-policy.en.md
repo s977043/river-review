@@ -237,4 +237,4 @@ river review route . --base main
 
 - [Skill Metadata](./metadata-fields.md): Skill metadata specification
 - [Design Philosophy](../explanation/design-philosophy.md): River Review's design philosophy
-- [River Architecture](../explanation/river-architecture.md): Overall architecture
+- [River Review Architecture](../explanation/river-architecture.md): Overall architecture

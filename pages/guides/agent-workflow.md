@@ -3,13 +3,21 @@
 > **どのエントリポイントを使うか**
 > 第一のエントリポイントは、同梱の **skill ルーティングレビュー** です。プラグインを導入し（[導入手順](./plugin/install.md)）、`river-review` エージェントに diff のレビューを依頼する（または skill を読み込ませる）だけで動きます。`river` CLI などの追加ツールは要りません。Claude Code のセッションコンテキストを自動で渡したい場合は `/river-review:review-local`、ヘッドレスな委譲レビューにはサブエージェント（`agents/river-review.md`）を使ってください。`river` CLI（`river run .`）は **任意の高速化手段** で、プラグインとは別配布、かつ現時点では npm 未公開です。
 
+次の図は、使う AI ツールと目的から入口を選ぶ流れを示します。`river` CLI はどの入口でも任意で、使わなくてもレビューできます。
+
+```mermaid
+flowchart TD
+  Tool{"使う AI ツール"} -->|Claude Code| Goal{"レビューの頼み方"}
+  Tool -->|Codex・Cursor ほか| Skill["同梱 skill を読み込ませる<br/>skills/agent-skills/"]
+  Goal -->|文脈を自動で渡す| Local["/river-review:review-local"]
+  Goal -->|依頼・委譲| Agent["river-review エージェント<br/>agents/river-review.md"]
+```
+
 ## 概要
 
 River Review は、暗黙知を versioned / repo-owned な Skill（Skill Registry）として共有資産に変える 3 つの主軸で構成されます。第 1 に AI エージェントのレビュー能力を強化する **capability pack**（通常 LLM キー不要）。第 2 にレビュースキル（**Skill Registry**）。第 3 にレビュー用エージェントと観点別レビュアーの **review team**（`reviewer-orchestrator.mjs` による並列実行 + connected-components マージ、`--reviewers auto`）に verdict 付き critic を組み合わせた仕組みです。本ページは、この 3 主軸を各 AI エージェントからどう呼ぶかを扱います。
 
-River Review は **Claude Code / Codex プラグイン** として配布されます。第一のエントリポイントは、同梱の **skill ルーティングレビュー**（`river-review` オーケストレーターエージェント + `skills/agent-skills/` 配下の専門 skill）で、外部ツールを必要としません。skill を読み込める AI エージェント（Claude Code / Cursor / Codex CLI / GitHub Copilot ほか）であれば利用できます。
-
-`river` CLI は構造化された findings を得るための **任意の高速化手段** です。プラグインとは別配布で、**現時点では npm 未公開**のため、必須の手順ではありません。
+River Review は **Claude Code / Codex プラグイン** として配布されます。同梱の skill ルーティングレビューは、`river-review` オーケストレーターエージェントと `skills/agent-skills/` 配下の専門 skill で構成されます。skill を読み込める AI エージェント（Claude Code / Cursor / Codex CLI / GitHub Copilot ほか）であれば利用できます。
 
 ---
 

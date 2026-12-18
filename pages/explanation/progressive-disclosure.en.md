@@ -21,12 +21,12 @@ Used for skill listing and filtering. Frontmatter is extracted from every skill 
 **Fields included:**
 
 - `id`, `name`, `description`
-- `phase`, `applyTo` (routing decisions)
+- `category`, `applyTo` (routing decisions. `phase` remains an optional field for backward compatibility; the loader resolves the phase from `category`)
 - `tags`, `severity`
 - `inputContext`, `outputKind`
 - `modelHint`, `dependencies`, `priority`
 
-**Purpose:** phase filter, file pattern matching, context requirement checks, dependency checks
+**Purpose:** phase filter (judged by the phase resolved from `category`), file pattern matching, context requirement checks, dependency checks
 
 ### Stage 2: Instructions (loaded after selection)
 
@@ -53,26 +53,26 @@ Loaded as needed when the Runner executes a review.
 
 ## Why Three Stages?
 
-```text
-All skills (80+)
-  │
-  ├── Stage 1: Metadata → Filter → 10-15 skill candidates
-  │
-  ├── Stage 2: Body load → only 3-5 selected skills
-  │
-  └── Stage 3: References → only execution-time supplements
+The diagram below shows how each stage, starting from the metadata of every skill, narrows the information passed to the LLM.
+
+```mermaid
+flowchart TD
+  All["Metadata of all skills<br/>Stage 1"] -->|filter| Cand["Candidate skills"]
+  Cand -->|select| Body["Bodies of selected skills<br/>Stage 2"]
+  Body -->|at run time| Ref["Needed reference context<br/>Stage 3"]
+  Ref --> Prompt["Context passed to the LLM<br/>minimal and high-signal"]
 ```
 
 Each stage narrows the information, so the final context passed to the LLM is "minimal and high-signal." This balances efficient Context Budget usage with focused Attention Budget allocation.
 
 ## Current Implementation Status
 
-| Item                                       | Status                      |
-| ------------------------------------------ | --------------------------- |
-| `loadSkills()` — full load of all skills   | ✅ Existing                 |
-| `summarizeSkill()` — metadata-only summary | ✅ Existing (Stage 1 proto) |
-| `loadSkillMetadata()` — metadata-only load | 🔜 Planned                  |
-| Explicit Stage 2/3 separation              | 📋 Designed                 |
+| Item                                       | Status                                                                                                           |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `loadSkills()` — full load of all skills   | ✅ Existing                                                                                                      |
+| `summarizeSkill()` — metadata-only summary | ✅ Existing (Stage 1 proto)                                                                                      |
+| `loadSkillMetadata()` — metadata-only load | ✅ Implemented (`runners/core/skill-loader.mjs`; `loadAllSkillMetadata()` for all skills)                        |
+| Explicit Stage 2/3 separation              | 🔜 Not implemented (review planning in `buildExecutionPlan()` loads every skill body at once via `loadSkills()`) |
 
 ## Related
 

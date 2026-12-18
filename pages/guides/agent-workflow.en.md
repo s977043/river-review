@@ -3,13 +3,21 @@
 > **Which entry point should I use?**
 > The primary entry point is the bundled **skill-routed review** — install the plugin ([install guide](./plugin/install.en.md)) and ask the `river-review` agent (or load the skills) to review your diff. No extra tool such as the `river` CLI is required. Use `/river-review:review-local` when you want River Review orchestrated by Claude Code with automatic context passing from the current session; use the sub-agent (`agents/river-review.md`) for delegated, headless review tasks. The `river` CLI (`river run .`) is an **optional accelerator**, distributed separately and not yet published to npm.
 
+The diagram below shows how to pick an entry point from the AI tool you use and what you want. The `river` CLI is optional for every entry point; you can review without it.
+
+```mermaid
+flowchart TD
+  Tool{"Which AI tool?"} -->|Claude Code| Goal{"How to ask"}
+  Tool -->|Codex, Cursor, others| Skill["Load the bundled skills<br/>skills/agent-skills/"]
+  Goal -->|pass context automatically| Local["/river-review:review-local"]
+  Goal -->|ask or delegate| Agent["river-review agent<br/>agents/river-review.md"]
+```
+
 ## Overview
 
 River Review turns tacit knowledge into versioned, repo-owned Skills (a Skill Registry) shared as a team asset, organized around three axes: (1) a **capability pack** that strengthens an AI agent's review ability (usually no LLM key needed), (2) review skills (the **Skill Registry**), and (3) a **review team** of a reviewer agent plus perspective-based reviewers (parallel execution via `reviewer-orchestrator.mjs` with connected-components merging and `--reviewers auto`), paired with a verdict-bearing critic. This page covers how to call those three axes from each AI agent.
 
-River Review ships as a **Claude Code / Codex plugin**. The primary entry point is the bundled **skill-routed review** — the `river-review` orchestrator agent plus the specialist skills under `skills/agent-skills/` — which needs no external tooling. It works with any AI agent that can read the skills (Claude Code, Cursor, Codex CLI, GitHub Copilot, and others).
-
-The `river` CLI is an **optional accelerator** for producing structured findings. It is distributed separately from the plugin and is **not yet published to npm**, so it is not a required step.
+River Review ships as a **Claude Code / Codex plugin**. The bundled skill-routed review (the `river-review` orchestrator agent plus the specialist skills under `skills/agent-skills/`) works with any AI agent that can read the skills (Claude Code, Cursor, Codex CLI, GitHub Copilot, and others).
 
 ---
 
