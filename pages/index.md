@@ -33,6 +33,8 @@ AI は findings と判断材料を出し、GO / NO-GO や最終承認は人間�
 
 ## 最速で試す
 
+Claude Code または Codex にログインします。Git リポジトリで追跡中のファイルを編集し、`git diff` で差分を確認してください。スラッシュコマンドは Claude Code 内で、`codex plugin` はターミナルで実行します。
+
 ### Claude Code
 
 ```text
@@ -49,9 +51,10 @@ AI は findings と判断材料を出し、GO / NO-GO や最終承認は人間�
 ```text
 codex plugin marketplace add s977043/river-review
 codex plugin marketplace list
+codex plugin add river-review@river-review-marketplace
 ```
 
-一覧で追加したマーケットプレイスの名前を確認し、`codex plugin add river-review@NAME` の `NAME` をその名前に置き換えて実行します。次に Codex で「river-review-code スキルで現在の差分をレビューして」と依頼します。[詳しい導入手順](./guides/plugin/install.md)
+そのリポジトリで Codex の新しいセッションを開き、「`$river-review:river-review-code` で現在の差分をレビューして」と依頼します。 [詳しい導入手順](./guides/plugin/install.md)
 
 ## 何が変わるのか
 

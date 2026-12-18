@@ -4,6 +4,8 @@ River Review is distributed as a plugin for Claude Code and Codex. This page is 
 
 For normal plugin use, **no River Review-specific LLM API key is required**. The agent's own model applies the skills.
 
+Sign in to Claude Code or Codex. In a Git repository, edit a tracked file and check the changes with `git diff`. Run slash commands inside Claude Code and `codex plugin` commands in your terminal.
+
 ## Claude Code
 
 ### 1. Add the marketplace
@@ -36,6 +38,8 @@ The default scope of `claude plugin install` is `user`. To install into another 
 /river-review:review-local
 ```
 
+Check that the review covers your uncommitted changes. For a reported issue, compare the file, line and impact with `git diff` and the actual behavior.
+
 Commands are namespaced as `/river-review:<name>`. For the full list, see [Commands, agents, and skills](./commands-and-skills.en.md).
 
 ## Codex
@@ -48,12 +52,25 @@ codex plugin marketplace add s977043/river-review
 
 ### 2. Add the plugin
 
-`codex plugin add` takes a `PLUGIN@MARKETPLACE` argument (`codex plugin add --help`). Check the marketplace name with `codex plugin marketplace list`.
-
 ```bash
 codex plugin marketplace list
-codex plugin add river-review@<marketplace-name>
+codex plugin add river-review@river-review-marketplace
+codex plugin list
 ```
+
+If `codex plugin list` stops responding, press `Ctrl+C` in the terminal. Check just the River Review marketplace:
+
+```bash
+codex plugin list --marketplace river-review-marketplace
+```
+
+Check that `river-review@river-review-marketplace` is listed as `installed, enabled`.
+
+### 3. Review your changes
+
+Start a new Codex session in that repository and ask “Use `$river-review:river-review-code` to review my current changes.”
+
+Check that the review covers the change you saw in `git diff`. For example, if you change `double(n)` from `return n * 2` to `return n + 2` in `math.js`, look for a finding that points to the changed line and explains why `double(3)` now returns `5` instead of `6`. The wording can vary. If the review reports no changes, check `git diff` in the same repository.
 
 ### What Codex can use
 
