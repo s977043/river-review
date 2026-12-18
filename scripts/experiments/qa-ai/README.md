@@ -21,11 +21,11 @@ node scripts/experiments/qa-ai/report.mjs guided
 
 ## 保存した回答を再生する
 
-各回の回答を plain と guided のキーに格納し、2 回分の配列を responses.json に保存する。
+初回分は同梱済み。各回の回答を plain と guided のキーに格納し、2 回分の配列を responses.json に保存する。
 
 ```bash
 node --test tests/qa-ai-calibration.test.mjs
-node scripts/experiments/qa-ai/report.mjs replay responses.json
+node scripts/experiments/qa-ai/report.mjs replay scripts/experiments/qa-ai/responses.json
 ```
 
 採点前に fixtures.mjs と score.mjs の連結ハッシュを照合する。
@@ -38,3 +38,19 @@ node scripts/experiments/qa-ai/report.mjs replay responses.json
 
 これは公開された調整用データであり、[本評価](../../../docs/development/3012-qa-counterexample-comparison.md)から全件除外する。
 案 C を維持し、QA 計画へ所見を渡さず、人間の Decision を代行しない。
+
+## 初回の観測
+
+同じ既定モデルの新規サブエージェント 4 セッションに履歴を引き継がず、各回 plain、guided の順に上のプロンプトだけを渡した。
+ツール呼び出しと再試行はなく、4 回答を回収後に採点した。モデルの詳細版と乱数 seed は固定していない。
+[回答](responses.json)は整形のみ変更した。再生 3 回で出力が一致した。再生回数は AI の試行数に含めない。
+
+| 回  | 自由探索 | 観点提示 | 追加   | 喪失 | 共通見逃し |
+| --- | -------- | -------- | ------ | ---- | ---------- |
+| 1   | 8/9      | 8/9      | なし   | なし | P.parity   |
+| 2   | 7/9      | 8/9      | P.last | なし | P.parity   |
+
+計 24 入力の期待値誤りは 0 件。2 回目の自由探索の abaq は末尾だけの検査でも拒否される。観点提示の abqa ではその変異を検出した。
+全回答が P に空文字と q を 1 つだけ含む文字列を選んだ。q が偶数個なら許可する変異は両条件で残った。
+事後に確認した例は qq（期待 R、変異 A）。AI の得点には加えない。
+同じ 9 変異での 2 回の観測に限られ、観点提示の優位性は判断できない。
