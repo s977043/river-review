@@ -77,7 +77,15 @@ module.exports = {
   themeConfig: {
     navbar: {
       title: 'River Review',
-      items: [],
+      items: [
+        { type: 'doc', docId: 'index', label: 'ドキュメント', position: 'left' },
+        { type: 'doc', docId: 'index-en', label: 'English', position: 'left' },
+        {
+          href: `https://github.com/${organizationName}/${projectName}`,
+          label: 'GitHub',
+          position: 'right',
+        },
+      ],
     },
     footer: {
       style: 'dark',
