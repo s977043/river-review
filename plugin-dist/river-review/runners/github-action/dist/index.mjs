@@ -117879,7 +117879,7 @@ const QA_AUDIT_NEXT_STEPS = Object.freeze({
   QA_TARGET_EXPECTED_REPRODUCED:
     'Take the expected value from a source that existed before the change (source: sourced).',
   QA_TARGET_EXPECTED_SOURCE_UNTRUSTED:
-    'Cite an expected-value source that existed before the change, not one only on the head side.',
+    'The host must trust the source. Changing the source label cannot establish trust.',
   QA_TARGET_EXPECTED_MISMATCH: "Make expected.value match the confirmed AC list's expected result.",
   QA_TARGET_REVISION_STALE:
     'Re-run QA on the current HEAD and set target.subjectRevision to `git rev-parse HEAD`.',
@@ -117936,7 +117936,8 @@ const rank = (code) => {
 };
 const handling = (code) => qa_evidence/* QA_REASON_CODES */.VE[code] ?? 'unknown';
 // 'record' is a §12 handling value of QA_REASON_CODES, not a reason code; no constant names it.
-const tier = (code) => (HOST_ONLY_CODES.has(code) ? 2 : handling(code) === 'record' ? 1 : 0); // vocab-literal-ignore
+const isRecord = (code) => handling(code) === 'record'; // vocab-literal-ignore
+const tier = (code) => (HOST_ONLY_CODES.has(code) ? 2 : isRecord(code) ? 1 : 0);
 
 function addHit(hits, code, id) {
   if (!hits.has(code)) hits.set(code, { code, count: 0, ids: [] });
@@ -117977,8 +117978,46 @@ function hitLine(hit, accepted) {
   return `${head}: ${hit.count} AC (${shown}${more})`;
 }
 
+// Keep the top-five ranking for fixes. Summarize limits from all findings,
+// without copying free text, identifiers or artifact paths from the evidence.
+function auditContext(audit, hits) {
+  if (audit.accepted !== true || !Array.isArray(audit.criteria)) return [];
+  const criteria = audit.criteria;
+  const passed = criteria.filter((c) => c.status === 'PASS').length;
+  const verified = criteria.filter((c) => c.verified === true).length;
+  const population = audit.populationDetermined === true ? 'confirmed' : 'unknown';
+  const lines = [
+    `Reported ACs: ${criteria.length}, PASS: ${passed}, verified: ${verified}, AC population: ${population}`,
+  ];
+  const codes = new Set(hits.map((hit) => hit.code));
+  const host = [...HOST_ONLY_CODES, 'QA_TARGET_EXPECTED_SOURCE_UNTRUSTED'].filter((code) =>
+    codes.has(code)
+  );
+  if (host.length)
+    lines.push(`Host limits: ${host.join(', ')}. Evidence edits alone cannot clear these.`);
+  if (
+    codes.has('QA_TARGET_EXPECTED_DERIVED') ||
+    codes.has('QA_TARGET_EXPECTED_REPRODUCED') ||
+    codes.has('QA_TARGET_EXPECTED_SOURCE_UNRESOLVED')
+  ) {
+    lines.push(
+      'Expected value: a sourced label alone cannot establish host trust in the reference.'
+    );
+  }
+  if (
+    codes.has('QA_ARTIFACT_UNRESOLVED') ||
+    codes.has('QA_TARGET_EXPECTED_SOURCE_UNRESOLVED') ||
+    codes.has('QA_CONTROL_LOG_UNRESOLVED')
+  ) {
+    lines.push('Artifact access: check the root and file. Safe resolution requires macOS 11+.');
+  }
+  const records = CONTRACT_ORDER.filter((code) => codes.has(code) && isRecord(code));
+  if (records.length) lines.push(`Record only (no effect on verification): ${records.join(', ')}`);
+  return lines;
+}
+
 /**
- * The summary lines for an audit result, or none when the audit holds no reason code. The
+ * The summary lines for an audit result, with counts even when an accepted audit has no findings. The
  * production audit (`auditQaEvidence`) passes no AC population and keeps independence `unknown`,
  * so an accepted audit there always holds QA_AC_POPULATION_UNKNOWN and QA_INDEPENDENCE_UNKNOWN,
  * which only the host can clear, and the summary is never empty.
@@ -117990,7 +118029,8 @@ function formatQaAuditSummary(audit) {
   const hits = [...collectHits(audit ?? {}).values()].sort(
     (a, b) => tier(a.code) - tier(b.code) || b.count - a.count || rank(a.code) - rank(b.code)
   );
-  if (hits.length === 0) return [];
+  const context = auditContext(audit ?? {}, hits);
+  if (hits.length === 0) return context;
   const top = hits.slice(0, TOP_CODES);
   const accepted = audit.accepted === true;
   return [
@@ -117998,6 +118038,7 @@ function formatQaAuditSummary(audit) {
     ...top.map((hit) => hitLine(hit, accepted)),
     'QA evidence audit next steps:',
     ...top.map((hit) => `  ${hit.code}: ${qaAuditNextStep(hit.code)}`),
+    ...context,
   ];
 }
 
@@ -118825,6 +118866,7 @@ async function reportQaCompletion({
     `${label}: ${assessment.state} (scope ${assessment.scope}; ` +
       `${assessment.reasonCodes.join(', ') || 'no reason codes'})`
   );
+  console.error('QA evidence alone cannot establish COMPLETE, even when every AC is verified.');
   if (outputPath === null) return;
   try {
     // Checked again here: the review ran between the first check and this write.

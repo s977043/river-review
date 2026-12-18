@@ -130,6 +130,8 @@ describe('river run --entry review-qa (Review + QA)', () => {
       `QA completion (review-qa): assessment written: ${completion}`,
     ]);
     assert.deepEqual(QA_LINES(plain.stderr), []);
+    assert.match(withEntry.stderr, /QA evidence alone cannot establish COMPLETE/);
+    assert.doesNotMatch(plain.stderr, /QA evidence alone cannot establish COMPLETE/);
 
     const assessment = readJson(completion);
     assert.equal(validateAssessment(assessment), true);
@@ -330,6 +332,7 @@ describe('the QA completion when no assessment can be made (contract §8.3.1)', 
     );
     assert.equal(run.code, 0, run.stderr);
     assert.equal(existsSync(output), false);
+    assert.doesNotMatch(run.stderr, /QA evidence alone cannot establish COMPLETE/);
     return QA_LINES(run.stderr).filter((line) => line.startsWith('QA completion'));
   }
   const notWritten = (entry) =>
