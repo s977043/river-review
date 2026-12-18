@@ -338,6 +338,37 @@ test('buildExecutionPlan escalates downstream test skills when flag on and risk 
   }
 });
 
+test('test-impact cannot escalate a routing skill even when its ID supports heuristics', async (t) => {
+  const original = process.env.RIVER_ESCALATE_TEST_SKILLS;
+  t.after(() => {
+    if (original === undefined) delete process.env.RIVER_ESCALATE_TEST_SKILLS;
+    else process.env.RIVER_ESCALATE_TEST_SKILLS = original;
+  });
+  process.env.RIVER_ESCALATE_TEST_SKILLS = '1';
+  const plan = await buildExecutionPlan({
+    phase: 'midstream',
+    changedFiles: ['src/lib/review-engine.mjs'],
+    llmEnabled: false,
+    skills: [
+      { id: 'test-existence', tags: ['routing'], phase: ['downstream'] },
+      { id: 'coverage-gap', phase: ['downstream'] },
+    ],
+  });
+  assert.deepEqual(
+    plan.selectionRequests,
+    ESCALATION_IDS.map((id) => ({ id, reason: 'test-impact' }))
+  );
+  assert.deepEqual(
+    plan.selected.map((skill) => skill.id),
+    ['coverage-gap']
+  );
+  assert.deepEqual(
+    plan.skipped.map((entry) => entry.skill.id),
+    ['test-existence']
+  );
+  assert.match(plan.skipped[0].reasons[0], /^routing skill:/);
+});
+
 test('buildExecutionPlan does not escalate when flag on but risk not high', async () => {
   process.env.RIVER_ESCALATE_TEST_SKILLS = '1';
   try {
