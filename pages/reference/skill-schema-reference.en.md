@@ -8,24 +8,16 @@ All skills in River Review must conform to JSON schema located at:
 
 ## Required fields
 
-| Field       | Description                                                    |
-| ----------- | -------------------------------------------------------------- |
-| id          | Unique skill identifier (match the directory name)             |
-| name        | Human-readable skill name                                      |
-| description | What the skill checks                                          |
-| category    | core / upstream / midstream / downstream (primary routing key) |
-| applyTo     | File glob patterns                                             |
-
-`category` is the primary routing key and is required at the top level. `phase` (`upstream` / `midstream` / `downstream`) is an optional backward-compatibility alias; new skills should use `category`. `phase` / `applyTo` can be specified at the top level or within a `trigger` object (top-level takes precedence if both are present).
+The required fields, how to name the `id`, and how fields are normalized at load time are covered in [Skill Schema](./skill-schema.en.md#required-fields).
 
 ## Example
 
 ```yaml
 ---
-id: rr-python-sqlinj-v1-en
+id: python-sqlinj
 name: Python SQL Injection Check
 description: Detects SQL injection patterns in Python code
-phase: midstream
+category: midstream
 applyTo:
   - '**/*.py'
 tags: ['security', 'owasp']
@@ -37,9 +29,10 @@ tags: ['security', 'owasp']
 
 ```yaml
 ---
-id: rr-python-sqlinj-v2-en
+id: python-sqlinj
 name: Python SQL Injection Check
 description: Detects SQL injection patterns in Python code
+category: midstream
 trigger:
   phase: midstream
   files:
@@ -53,10 +46,10 @@ tags: ['security', 'owasp']
 
 Skill fields correspond to three stages of [Progressive Disclosure](../explanation/progressive-disclosure.en.md).
 
-| Stage           | Timing                | Fields                                                                                                                                     |
-| --------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1: Metadata     | Always (at startup)   | `id`, `name`, `description`, `phase`, `applyTo`, `tags`, `severity`, `inputContext`, `outputKind`, `modelHint`, `dependencies`, `priority` |
-| 2: Instructions | After skill selection | `body` (Markdown body)                                                                                                                     |
-| 3: References   | At review execution   | `prompt.system`, `prompt.user`, `fixtures/`, `golden/`, Riverbed Memory entries                                                            |
+| Stage           | Timing                | Fields                                                                                                                                                 |
+| --------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1: Metadata     | Always (at startup)   | `id`, `name`, `description`, `category`, `phase`, `applyTo`, `tags`, `severity`, `inputContext`, `outputKind`, `modelHint`, `dependencies`, `priority` |
+| 2: Instructions | After skill selection | `body` (Markdown body)                                                                                                                                 |
+| 3: References   | At review execution   | `prompt.system`, `prompt.user`, `fixtures/`, `golden/`, Riverbed Memory entries                                                                        |
 
 Stage 1 fields are used for filtering and routing. Stage 2 and beyond are used for LLM prompt construction. The loader is designed to complete skill selection using only Stage 1 metadata.

@@ -16,11 +16,11 @@
 
 同じタグを持つスキルは観点の重複が生じる場合もあります。組み合わせる前にタグを確認してください。
 
-| タグの組み合わせ例          | 重複の可能性                                                                                                                                        |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `typescript / type-safety`  | `typescript-nullcheck` と `typescript-strict` は対象グロブが同一。両方有効にすると同一ファイルへの指摘が重複する                                    |
-| `community / modern-web`    | `semantic-001`・`performance-001`・`browser-compat-001`・`a11y-interactive-001` の 4 つは対象グロブが同一。最初は目的に合う 1〜2 本を選んで試す     |
-| `community / design-system` | `design-token-enforcement-001` と `design-system-component-reuse-001` は異なる軸（トークン vs. コンポーネント）なので、両方有効にしても重複は少ない |
+| タグの組み合わせ例          | 重複の可能性                                                                                                                                                                |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `typescript / type-safety`  | `typescript-nullcheck` と `typescript-strict` は対象グロブが同一。両方有効にすると同一ファイルへの指摘が重複する                                                            |
+| `community / modern-web`    | `modern-web-semantic`・`modern-web-performance`・`modern-web-browser-compat`・`modern-web-a11y-interactive` の 4 つは対象グロブが同一。最初は目的に合う 1〜2 本を選んで試す |
+| `community / design-system` | `design-token-enforcement` と `design-system-component-reuse` は異なる軸（トークン vs. コンポーネント）なので、両方有効にしても重複は少ない                                 |
 
 ## 3. 重要度で優先順位を決める
 
@@ -60,7 +60,7 @@
 
 `typescript-nullcheck` と `typescript-strict` は対象グロブが同一です。
 
-- `strict-001` は `any` 型・unsafe assertion・null ハンドリングを幅広くカバーする
-- `nullcheck-001` は null/undefined 安全性に特化してより深くチェックする
+- `typescript-strict` は `any` 型・unsafe assertion・null ハンドリングを幅広くカバーする
+- `typescript-nullcheck` は null/undefined 安全性に特化してより深くチェックする
 
-`strictNullChecks` が未設定のプロジェクトでは `nullcheck-001` から始め、strict mode が整ったら `strict-001` に移行するか両方有効にすることを推奨します。
+`strictNullChecks` が未設定のプロジェクトでは `typescript-nullcheck` から始め、strict mode が整ったら `typescript-strict` に移行するか両方有効にすることを推奨します。
