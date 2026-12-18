@@ -17124,6 +17124,7 @@ function buildQaEvidenceSkeleton({ repository, subjectRevision, acIds }) {
  * @param {string} input.subjectRevision
  * @param {{ root: 'repository' | 'artifacts', path: string }} input.artifact - where the audit
  *   reads the report from (§3.5)
+ * @param {boolean} [input.showMatchExamples] - include up to three report names on a complete AC miss
  * @param {string} [input.startedAt] - the run's start time, RFC 3339 with an offset, used only
  *   for testcases whose testsuite has no usable `timestamp` (node:test writes none). Never
  *   defaulted: without it such testcases give no attempt.
@@ -17139,6 +17140,7 @@ function convertJunitToQaEvidence({
   repository,
   subjectRevision,
   artifact,
+  showMatchExamples = false,
   startedAt,
   command,
   exitCode,
@@ -17187,6 +17189,7 @@ function convertJunitToQaEvidence({
   const gaps = [];
   const matchedLines = [];
   const used = new Set();
+  let hasUnmatchedAc = false;
   let attemptsLeftOut = 0;
   let attemptsWritten = 0;
   const verification = normalized.criteria.map(({ acId, entries }) => {
@@ -17200,6 +17203,7 @@ function convertJunitToQaEvidence({
         used.add(hit);
       }
     }
+    if (missing.length > 0 && matched.size === 0) hasUnmatchedAc = true;
     const statuses = [...matched].map((testcase) =>
       testcase.outcome === 'pass' ? 'PASS' : testcase.outcome === 'skipped' ? 'SKIP' : 'FAIL'
     );
@@ -17292,11 +17296,26 @@ function convertJunitToQaEvidence({
         : ` The given ${dropped.join(' and ')} ${dropped.length === 1 ? 'is' : 'are'} not ` +
           `recorded for ${droppedFor}.`)
   );
+  if (showMatchExamples === true && hasUnmatchedAc && parsed.testcases.length > 0) {
+    // Unmapped names may be sensitive. Include them once, only by request.
+    const examples = parsed.testcases
+      .slice(0, 3)
+      .map(({ fullName }) =>
+        fullName.length > 96
+          ? fullName.slice(0, 93).replace(/[\uD800-\uDBFF]$/, '') + '...'
+          : fullName
+      );
+    gaps.splice(
+      1,
+      0,
+      'JUnit examples (first names, possibly truncated): ' + JSON.stringify(examples)
+    );
+  }
   if (unused > 0) gaps.push(`${unused} testcases in the JUnit report are not mapped to any AC`);
   // Problems come first so that clipping to the gap limit drops the matched lists before them.
   gaps.push(...matchedLines);
 
-  return validated({
+  const result = validated({
     schemaVersion: '1',
     target: targetFor(
       repository,
@@ -17316,6 +17335,8 @@ function convertJunitToQaEvidence({
     },
     gaps: { items: boundedGaps(gaps) },
   });
+  if (result.ok && entryCount > 0 && used.size === 0) result.noMappingHits = true;
+  return result;
 }
 
 ;// CONCATENATED MODULE: external "node:url"
@@ -17403,6 +17424,7 @@ const OPTIONS = {
   map: { type: 'string' },
   'artifact-root': { type: 'string' },
   'artifact-path': { type: 'string' },
+  'show-match-examples': { type: 'boolean' },
   'started-at': { type: 'string' },
   command: { type: 'string' },
   'exit-code': { type: 'string' },
@@ -17415,6 +17437,7 @@ const USAGE = [
   '  qa-evidence-from-junit --skeleton --repository <owner/name> --revision <sha> --ac <id>...',
   '  qa-evidence-from-junit --map <map.json> --repository <owner/name> --revision <sha>',
   '    [--junit <file>] [--artifact-root repository|artifacts] [--artifact-path <path>]',
+  '    [--show-match-examples]  include up to three potentially sensitive report names in gaps on a complete AC miss',
   '    [--started-at <RFC 3339 with offset>]  start time for suites without a timestamp',
   '    [--command <string>] [--exit-code <integer>]  command and exit code of the whole run',
   'Common: [--output <new file>] (default: stdout)',
@@ -17441,6 +17464,7 @@ const CONFLICTS = [
   ['skeleton', 'junit'],
   ['skeleton', 'artifact-root'],
   ['skeleton', 'artifact-path'],
+  ['skeleton', 'show-match-examples'],
   ['skeleton', 'started-at'],
   ['skeleton', 'command'],
   ['skeleton', 'exit-code'],
@@ -17531,6 +17555,7 @@ function main(argv, io = {}) {
         root: values['artifact-root'] ?? 'repository',
         path: values['artifact-path'] ?? junitPath,
       },
+      showMatchExamples: values['show-match-examples'],
       startedAt,
       command,
       exitCode,
@@ -17540,6 +17565,11 @@ function main(argv, io = {}) {
   if (!result.ok) {
     for (const { code, message } of result.errors) stderr(`${code}: ${message}\n`);
     return 1;
+  }
+  if (result.noMappingHits) {
+    stderr(
+      'Warning: No mapped entry matched a JUnit testcase. Check name or suite > name (not classname). Use --show-match-examples to include report names in gaps.\n'
+    );
   }
   const text = `${JSON.stringify(result.evidence, null, 2)}\n`;
   if (!values.output) {

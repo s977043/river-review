@@ -931,6 +931,78 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
   };
   const target = ['--repository', REPOSITORY, '--revision', REVISION];
 
+  test('zero hits warn once without leaking unmapped names to stderr or stdout by default', () => {
+    const path = join(dir, 'miss.json');
+    writeFileSync(path, JSON.stringify({ 'AC-1': ['test > absent'], 'AC-2': ['absent'] }));
+    const args = ['--map', path, '--junit', junitPath, '--artifact-path', 'junit.xml', ...target];
+    const plain = run(args);
+    assert.equal(plain.code, 0);
+    assert.match(plain.stderr, /No mapped entry matched/);
+    assert.equal(plain.stderr.trim().split('\n').length, 1);
+    assert.doesNotMatch(plain.stdout + plain.stderr, /accepts valid password/);
+    const verbose = run([...args, '--show-match-examples']);
+    assert.equal(verbose.code, 0);
+    assert.equal(verbose.stderr, plain.stderr);
+    const evidence = JSON.parse(verbose.stdout);
+    assert.deepEqual(evidence.verification, JSON.parse(plain.stdout).verification);
+    assert.ok(evidence.verification.every((v) => v.status === 'NOT_RUN'));
+    assert.equal(
+      evidence.gaps.items.filter((v) => v.includes('login > accepts valid password')).length,
+      1
+    );
+    assert.equal(run(['--skeleton', ...target, '--ac', 'AC-1', '--show-match-examples']).code, 2);
+  });
+
+  test('partial hits and empty mappings do not trigger an all-miss warning', () => {
+    const path = join(dir, 'partial.json');
+    for (const entries of [[], ['accepts valid password', 'missing']]) {
+      writeFileSync(path, JSON.stringify({ 'AC-1': entries }));
+      const result = run([
+        '--map',
+        path,
+        '--junit',
+        junitPath,
+        '--artifact-path',
+        'junit.xml',
+        '--show-match-examples',
+        ...target,
+      ]);
+      assert.equal(result.code, 0);
+      assert.equal(result.stderr, '');
+      assert.equal(JSON.parse(result.stdout).verification[0].status, 'NOT_RUN');
+      assert.doesNotMatch(result.stdout, /JUnit examples/);
+    }
+  });
+
+  test('truncating a JUnit example keeps surrogate pairs intact within the limit', () => {
+    for (const length of [87, 88, 89]) {
+      const prefix = 'x'.repeat(length);
+      const xml = '<testsuite name="s"><testcase name="' + prefix + '😀yyyyyyy"/></testsuite>';
+      const { evidence } = convert(xml, { 'AC-1': ['miss'] }, { showMatchExamples: true });
+      const hint = evidence.gaps.items.find((item) => item.startsWith('JUnit examples'));
+      const [example] = JSON.parse(hint.slice(hint.indexOf('[')));
+      assert.equal(example, 's > ' + prefix + (length === 87 ? '😀' : '') + '...');
+      assert.ok(example.length <= 96);
+    }
+  });
+
+  test('examples are bounded and scoped to a complete miss on at least one AC', () => {
+    const xml =
+      '<testsuite name="s">' +
+      ['a', 'b', 'c', 'hidden'].map((name) => '<testcase name="' + name + '"/>').join('') +
+      '</testsuite>';
+    const result = convert(
+      xml,
+      { 'AC-1': ['a'], 'AC-2': ['missing'] },
+      { showMatchExamples: true }
+    );
+    const hint = result.evidence.gaps.items.find((item) => item.startsWith('JUnit examples'));
+    assert.match(hint, /s > a/);
+    assert.match(hint, /s > c/);
+    assert.doesNotMatch(hint, /hidden/);
+    assert.equal(result.evidence.verification[0].status, 'PASS');
+  });
+
   test('--skeleton writes the skeleton to stdout', () => {
     const { code, stdout } = run(['--skeleton', ...target, '--ac', 'AC-1', '--ac', 'AC-2']);
     assert.equal(code, 0);

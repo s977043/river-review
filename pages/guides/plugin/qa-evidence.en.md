@@ -43,6 +43,10 @@ Fields fall into two kinds.
 
 The plugin ships the converter as a single file that needs no node_modules, at `bundles/qa-evidence-from-junit/index.mjs`. In a clone of the River Review repository, `scripts/qa-evidence-from-junit.mjs` takes the same arguments.
 
+If the map contains entries and none match a JUnit testcase, the converter warns on stderr. A successful conversion still exits with code 0. Check the testcase `name` or the full `suite > test name` path. The converter ignores `classname`.
+
+If every entry for an AC misses, add `--show-match-examples` to the JUnit conversion command below to record up to three names from the start of the report in the evidence's `gaps`. Long names are truncated. Omit this option for sensitive reports because it can store unmatched test names.
+
 ```bash
 # Skeleton: every AC is NOT_RUN
 node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --skeleton --repository owner/name \

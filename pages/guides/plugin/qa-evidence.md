@@ -43,6 +43,10 @@ QA を実行できるのは、ランチャー `scripts/plugin-river.mjs` を同�
 
 証拠は変換スクリプトで作れます。プラグインには、node_modules なしで動くよう 1 ファイルにまとめた版を `bundles/qa-evidence-from-junit/index.mjs` として同梱しています。River Review のリポジトリを clone していれば、`scripts/qa-evidence-from-junit.mjs` も同じ引数で使えます。
 
+変換器は、`map.json` で指定した照合項目が 1 件以上あり、すべて不一致の場合に標準エラーへ警告を出します。変換に成功すれば終了コードは 0 です。まず `testcase` の `name` か、`suite > test name` の形式で照合してください。`classname` は使いません。
+
+ある AC の照合項目がすべて外れた場合は、次の JUnit 変換コマンドに `--show-match-examples` を加えてください。レポート先頭のテスト名を最大 3 件、証拠の `gaps` に記録します。長い名前は省略されます。未照合のテスト名も保存されるため、機密情報を含む場合は指定しないでください。
+
 ```bash
 # 雛形: 各 AC を NOT_RUN にした証拠
 node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --skeleton --repository owner/name \
