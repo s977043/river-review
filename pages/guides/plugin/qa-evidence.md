@@ -57,7 +57,7 @@ node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json -
 - AC とテストの対応は `map.json` だけで決まる。対応表が挙げたテストのうち JUnit から欠けたものは `NOT_RUN`、skipped は `SKIP`、failure と error は `FAIL` になる
 - 期待値・`basis`・`execution.runner`・`environment.os` は JUnit に無いので書かない。必要なら手で追記する
 - `--junit` のパスは、そのまま artifact のパスになる。リポジトリの外にあるファイルは `--artifact-root artifacts --artifact-path <相対パス>` で指定する
-- 試行（`attempts`）の開始時刻は、タイムゾーン付きの RFC 3339 として有効な `testsuite` の `timestamp` から取る。入れ子の場合は最も近い有効な祖先の値を使う。タイムゾーンの無い値は使わない。node:test の JUnit reporter は `timestamp` を書かないので、テストを実行する直前に `started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)` で時刻を記録し、変換時に `--started-at "$started_at"` で渡す。記録が無ければ推測で補わない。有効な時刻も `--started-at` も無い testcase が一致先に含まれると、その AC の試行は書かれず、gaps にその理由が残る
+- 試行（`attempts`）の開始時刻は、タイムゾーン付きの RFC 3339 として有効な `testsuite` の `timestamp` から取る。入れ子の場合は最も近い有効な祖先の値を使う。タイムゾーンの無い値は使わない。node:test の JUnit reporter は `timestamp` を書かないので、テストを実行する直前に `started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)` で時刻を記録し、変換時に `--started-at "$started_at"` で渡す。記録が無ければ推測で補わない。有効な時刻または `--started-at` の指定が必要です。どちらも無い testcase が一致先に含まれると、その AC の試行は書かれず、gaps にその理由が残る
 - 実行コマンドと終了コードも JUnit に無い。テストを実行したコマンドを `--command "npm test"`、その実行全体の終了コードを `--exit-code "$status"` で渡すと、すべての試行に書かれる。負の値は `--exit-code=-1` の形で渡す。`-` で始まるコマンドも同じく `--command=-x` の形で渡す（`--command -x` は引数の解釈で使用法の誤りになる）。渡さなければ `command` が書かれず `exitCode` が `null` のままになり、その AC を unverified に数える（`QA_EXECUTION_COMMAND_MISSING`、`QA_EXECUTION_EXIT_CODE_UNKNOWN`）。`--command` の値はそのまま証拠に書かれるので、トークンなどを含めない
 - `--command` の値はすべての試行に複製される。1 件が 8,192 字以内でも、AC の数 × コマンドの長さで証拠全体が 1 MiB を超えると、変換は `QA_EVIDENCE_TOO_LARGE` で失敗し終了コード 1 になる。長いコマンドはファイルにして artifact に置く
 - 終了コードは実行全体の 1 つの値で、AC ごとの値ではない。失敗したテストがあれば 0 以外になり、`PASS` の AC とは食い違う。変換器はどちらも書き換えず、監査がその AC を `QA_EXECUTION_EXIT_CODE_MISMATCH` で数えない
@@ -193,7 +193,7 @@ SYNTHETIC pre-change specification: a valid token returns HTTP 200.
 | artifact 解決済みを仮定した単体テスト                | `QA_AC_POPULATION_UNKNOWN`、`QA_INDEPENDENCE_UNKNOWN`、`QA_TARGET_EXPECTED_SOURCE_UNTRUSTED`                            |
 | 信頼済み出所も仮定した単体テスト（本番経路ではない） | `QA_AC_POPULATION_UNKNOWN`、`QA_INDEPENDENCE_UNKNOWN`                                                                   |
 
-すべて `accepted: true`、`verified: false` です。`QA_CONTROL_MISSING` は記録のみとして残ります。2 件に減らすために出所の信頼や独立性を自己申告してはいけません。実際の環境や revision によってはさらに理由が残ります。
+すべて `accepted: true`、`verified: false` です。`QA_CONTROL_MISSING` は記録のみとして残ります。理由コードを 2 件まで減らす目的で、出所の信頼や独立性を自己申告してはいけません。実際の環境や revision によってはさらに理由が残ります。
 
 ## `/river-review:qa` でまとめて実行する（Claude Code）
 
