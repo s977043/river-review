@@ -320,6 +320,10 @@ test('buildExecutionPlan escalates downstream test skills when flag on and risk 
       availableContexts: ['diff'],
     });
     assert.equal(plan.testImpact.riskLevel, 'high');
+    assert.deepEqual(
+      plan.selectionRequests,
+      ESCALATION_IDS.map((id) => ({ id, reason: 'test-impact' }))
+    );
     const selectedIds = plan.selected.map((s) => (s.metadata ?? s).id);
     for (const id of ESCALATION_IDS) {
       assert.ok(selectedIds.includes(id), `${id} should be escalated into the plan`);
@@ -374,22 +378,36 @@ const STATE_TRANSITION_DIFF = [
   '',
 ].join('\n');
 
-test('buildExecutionPlan force-selects testing and unknown-coverage skills for state-transition-dense diffs', async () => {
-  const plan = await buildExecutionPlan({
-    phase: 'midstream',
-    changedFiles: ['src/lib/job-runner.mjs'],
-    availableContexts: ['diff'],
-    diffText: STATE_TRANSITION_DIFF,
-  });
-  const selectedIds = plan.selected.map((s) => (s.metadata ?? s).id);
-  for (const id of STATE_TRANSITION_IDS) {
-    assert.ok(selectedIds.includes(id), `${id} should be force-selected`);
-    const stillSkipped = plan.skipped.some(
-      (entry) => (entry.skill.metadata ?? entry.skill).id === id
+for (const [mode, options, blocked] of [
+  ['enabled', { llmEnabled: true }, null],
+  ['disabled', { llmEnabled: false }, 'LLM disabled:'],
+  ['dry-run', { dryRun: true, llmEnabled: true }, 'dry-run:'],
+]) {
+  test(`state-transition respects execution restrictions: ${mode}`, async () => {
+    const plan = await buildExecutionPlan({
+      phase: 'midstream',
+      changedFiles: ['src/lib/job-runner.mjs'],
+      availableContexts: ['diff'],
+      skillIds: STATE_TRANSITION_IDS,
+      diffText: STATE_TRANSITION_DIFF,
+      ...options,
+    });
+    assert.deepEqual(
+      plan.selected.map((s) => s.metadata.id),
+      blocked ? [] : ['unknown-coverage-review']
     );
-    assert.ok(!stillSkipped, `${id} should be removed from skipped`);
-  }
-});
+    const reasons = Object.fromEntries(
+      plan.skipped.map(({ skill, reasons }) => [skill.metadata.id, reasons[0]])
+    );
+    assert.match(reasons['river-review-testing'], /^routing skill:/);
+    if (blocked) assert.ok(reasons['unknown-coverage-review'].startsWith(blocked));
+    else assert.equal(reasons['unknown-coverage-review'], undefined);
+    assert.deepEqual(
+      plan.selectionRequests,
+      STATE_TRANSITION_IDS.map((id) => ({ id, reason: 'state-transition' }))
+    );
+  });
+}
 
 test('buildExecutionPlan selection is unchanged when the state-transition signal does not fire', async () => {
   const sparseDiff = [

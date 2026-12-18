@@ -71,11 +71,15 @@ function formatPlan(plan) {
     });
     return acc;
   }, new Map());
-  return { selected, skipped, reasonCounts };
+  const requests = (plan?.selectionRequests ?? []).map(({ id, reason }) => `${reason} → ${id}`);
+  return { selected, skipped, reasonCounts, requests };
 }
 
 export function printPlan(plan) {
   const summary = formatPlan(plan);
+  if (summary.requests.length) {
+    console.log(`Selection requests (not execution results): ${summary.requests.join(', ')}`);
+  }
   if (summary.selected.length) {
     console.log(`Selected skills (${summary.selected.length}): ${summary.selected.join(', ')}`);
   } else {
@@ -504,6 +508,14 @@ function formatPlanBodyMarkdown(summary) {
     ? summary.selected.map((id) => `- \`${id}\``).join('\n')
     : '- _none_';
   const lines = [`**選択されたスキル (${summary.selected.length})**`, '', selected];
+  if (summary.requests.length) {
+    lines.push(
+      '',
+      '**選択要求（実行結果とは別）**',
+      '',
+      ...summary.requests.map((request) => `- ${request}`)
+    );
+  }
   if (summary.skipped.length) {
     lines.push(
       '',
@@ -981,6 +993,9 @@ export function printExplain(result, { log = console.error } = {}) {
     `- Planner: ${formatPlannerStatus(result?.plan ?? {})}` +
       (result?.manualReviewMode ? ` / review mode: ${result.manualReviewMode}` : '')
   );
+  if (summary.requests.length) {
+    log(`- Selection requests (not execution results): ${summary.requests.join(', ')}`);
+  }
   if (summary.selected.length) {
     log(`- Selected skills (${summary.selected.length}): ${summary.selected.join(', ')}`);
   } else {
