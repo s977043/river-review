@@ -32502,6 +32502,18 @@ function evaluateSkill(skill, options) {
   };
 }
 
+// Phase escalation never grants permission to execute a routing or LLM-only skill.
+function executionBlockReason(meta, { dryRun, llmEnabled }) {
+  if (review_runner_ensureArray(meta.tags).includes('routing'))
+    return 'routing skill: not an executable review skill';
+  if ((dryRun || !llmEnabled) && !heuristic_review/* HEURISTIC_SKILL_IDS */.y2.includes(meta.id)) {
+    return dryRun
+      ? 'dry-run: LLM必須スキル（ヒューリスティック未対応）'
+      : 'LLM disabled: LLM必須スキル（APIキー未設定）';
+  }
+  return null;
+}
+
 function selectSkills(skills, options) {
   const changedFiles = review_runner_ensureArray(options.changedFiles);
   const availableContexts = review_runner_ensureArray(options.availableContexts);
@@ -32513,22 +32525,9 @@ function selectSkills(skills, options) {
 
   for (const skill of skills) {
     const meta = skill.metadata ?? skill;
-    const skillId = meta.id;
-
-    // ルーティングスキル（エントリポイント）は実行対象外
-    const tags = review_runner_ensureArray(meta.tags);
-    if (tags.includes('routing')) {
-      skipped.push({ skill, reasons: ['routing skill: not an executable review skill'] });
-      continue;
-    }
-
-    // dry-run または LLM 無効時はヒューリスティック対応スキルのみ選択
-    const isLlmRestricted = dryRun || !llmEnabled;
-    if (isLlmRestricted && !heuristic_review/* HEURISTIC_SKILL_IDS */.y2.includes(skillId)) {
-      const reason = dryRun
-        ? 'dry-run: LLM必須スキル（ヒューリスティック未対応）'
-        : 'LLM disabled: LLM必須スキル（APIキー未設定）';
-      skipped.push({ skill, reasons: [reason] });
+    const blocked = executionBlockReason(meta, { dryRun, llmEnabled });
+    if (blocked) {
+      skipped.push({ skill, reasons: [blocked] });
       continue;
     }
 
@@ -32615,12 +32614,14 @@ function isTestSkillEscalationEnabled() {
 
 const STATE_TRANSITION_SKILL_IDS = ['river-review-testing', 'unknown-coverage-review'];
 
-function forceSelectSkills(selection, skills, ids) {
+function forceSelectSkills(selection, skills, ids, reason, limits) {
   const selectedIds = new Set(selection.selected.map((s) => getMeta(s).id));
   for (const id of ids) {
-    if (selectedIds.has(id)) continue;
     const skill = skills.find((s) => getMeta(s).id === id);
     if (!skill) continue;
+    // Record intent before filtering. Only the final plan describes selection.
+    selection.selectionRequests.push({ id, reason });
+    if (selectedIds.has(id) || executionBlockReason(getMeta(skill), limits)) continue;
     selection.selected.push(skill);
     selection.skipped = selection.skipped.filter((entry) => getMeta(entry.skill).id !== id);
   }
@@ -32653,14 +32654,15 @@ async function buildExecutionPlan(options) {
     Array.isArray(skillIds) && skillIds.length > 0
       ? loadedSkills.filter((skill) => skillIds.includes(skill.metadata?.id ?? skill.id))
       : loadedSkills;
+  const limits = { dryRun, llmEnabled };
   const selection = selectSkills(skills, {
     phase,
     changedFiles,
     availableContexts,
     availableDependencies,
-    dryRun,
-    llmEnabled,
+    ...limits,
   });
+  selection.selectionRequests = [];
   const impactTags = inferImpactTags(changedFiles, { diffText });
   const fileTypes = (0,file_classifier/* classifyChangedFiles */.qS)(changedFiles);
   // #1565 Stage 1 (observe): deterministically infer a phase from fileTypes and
@@ -32678,13 +32680,13 @@ async function buildExecutionPlan(options) {
   // test-impact risk diffs. Injects regardless of phase; default off so the
   // baseline selection (and dry-run heuristic behavior) is unchanged.
   if (testImpact.riskLevel === 'high' && isTestSkillEscalationEnabled()) {
-    forceSelectSkills(selection, skills, ESCALATION_TEST_SKILL_IDS);
+    forceSelectSkills(selection, skills, ESCALATION_TEST_SKILL_IDS, 'test-impact', limits);
   }
-  // #2875: diffs dense in exception / resume / state-rewrite paths always get
+  // #2875: diffs dense in exception / resume / state-rewrite paths request
   // the testing and unknown-coverage reviews, regardless of phase.
   const stateTransition = detectStateTransitionSignal(diffText);
   if (stateTransition.triggered) {
-    forceSelectSkills(selection, skills, STATE_TRANSITION_SKILL_IDS);
+    forceSelectSkills(selection, skills, STATE_TRANSITION_SKILL_IDS, 'state-transition', limits);
   }
   if (selection.selected.length === 0) {
     // #878 A2-3-runners: even when no skills are selected, expose the
@@ -32693,6 +32695,7 @@ async function buildExecutionPlan(options) {
     return {
       selected: [],
       skipped: selection.skipped,
+      selectionRequests: selection.selectionRequests,
       fileTypes,
       riskAssessment,
       testImpact,
@@ -32742,6 +32745,7 @@ async function buildExecutionPlan(options) {
     return {
       selected: ranked,
       skipped: selection.skipped,
+      selectionRequests: selection.selectionRequests,
       plannerMode: effectivePlannerMode,
       plannerReasons: reasons,
       plannerFallback: fallback,
@@ -32773,6 +32777,7 @@ async function buildExecutionPlan(options) {
   return {
     selected: ordered,
     skipped: selection.skipped,
+    selectionRequests: selection.selectionRequests,
     impactTags,
     fileTypes,
     relatedADRs,
@@ -116586,11 +116591,15 @@ function formatPlan(plan) {
     });
     return acc;
   }, new Map());
-  return { selected, skipped, reasonCounts };
+  const requests = (plan?.selectionRequests ?? []).map(({ id, reason }) => `${reason} → ${id}`);
+  return { selected, skipped, reasonCounts, requests };
 }
 
 function printPlan(plan) {
   const summary = formatPlan(plan);
+  if (summary.requests.length) {
+    console.log(`Selection requests (not execution results): ${summary.requests.join(', ')}`);
+  }
   if (summary.selected.length) {
     console.log(`Selected skills (${summary.selected.length}): ${summary.selected.join(', ')}`);
   } else {
@@ -117019,6 +117028,14 @@ function formatPlanBodyMarkdown(summary) {
     ? summary.selected.map((id) => `- \`${id}\``).join('\n')
     : '- _none_';
   const lines = [`**選択されたスキル (${summary.selected.length})**`, '', selected];
+  if (summary.requests.length) {
+    lines.push(
+      '',
+      '**選択要求（実行結果とは別）**',
+      '',
+      ...summary.requests.map((request) => `- ${request}`)
+    );
+  }
   if (summary.skipped.length) {
     lines.push(
       '',
@@ -117496,6 +117513,9 @@ function printExplain(result, { log = console.error } = {}) {
     `- Planner: ${formatPlannerStatus(result?.plan ?? {})}` +
       (result?.manualReviewMode ? ` / review mode: ${result.manualReviewMode}` : '')
   );
+  if (summary.requests.length) {
+    log(`- Selection requests (not execution results): ${summary.requests.join(', ')}`);
+  }
   if (summary.selected.length) {
     log(`- Selected skills (${summary.selected.length}): ${summary.selected.join(', ')}`);
   } else {
