@@ -22,11 +22,11 @@ river review plan [options]
 ### Minimal examples
 
 ```bash
-# Auto-detect input artifacts from the current directory and run
-river review plan
+# Auto-detect input artifacts from the current directory and generate the plan
+river review plan --plan-only
 
 # Specify artifacts explicitly and write JSON output to a file
-river review plan \
+river review plan --plan-only \
   --artifact pbi-input=./artifacts/pbi-input.md \
   --artifact plan=./artifacts/plan.md \
   --artifact diff=./artifacts/diff.patch \
@@ -36,6 +36,8 @@ river review plan \
 # Generate the plan only (do not execute skills)
 river review plan --plan-only --output json
 ```
+
+The current implementation (Phase 3) works only with `--plan-only`. Without it, the command fails with an error saying skill execution is not yet wired, and exits 3 (`src/lib/review-plan.mjs`).
 
 ## Arguments
 

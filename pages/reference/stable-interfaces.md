@@ -13,7 +13,7 @@ River Review は OSS として成長中であり、内部実装は変更され�
 - スキル定義（`schemas/skill.schema.json`）と、その意味論（severity/confidence など）
 - `--output json` が出す成果物（`schemas/output.schema.json`）の最上位構造（`issues[]` / `summary` / `decision`）と各フィールドの意味
 - GitHub Actions（`runners/github-action/action.yml`）のinputs / outputsと動作
-- GitHub Action の step / job の終了コードと、gate 判定用の終了コード `0` / `1` / `2` / `3` の意味。`gate: true` の run では、step の終了コードがそのまま job の成否になる（`runners/github-action/action.yml` の `gate` input）。GO / GO_WITH_OBSERVATION は `0`、NO_GO は `1`、ESCALATE は `3` である。Action から到達するのは `0` / `1` / `3` であり、`2` は CLI の `--warn-on`（Internal）経由でのみ到達する。4 値すべての意味が Stable である点は変わらない
+- GitHub Action の step / job の終了コードと、gate 判定用の終了コード `0` / `1` / `2` / `3` の意味。`gate: true` の run では、step の終了コードがそのまま job の成否になる（`runners/github-action/action.yml` の `gate` input）。GO / GO_WITH_OBSERVATION は `0`、NO_GO は `1`、ESCALATE は `3` である。Action から到達するのは `0` / `1` / `3` である。Action は `--warn-on` を渡さないため、`2` には CLI で `--warn-on` を指定したときだけ到達する。4 値すべての意味が Stable である点は変わらない。gate は `dry_run: false` と組み合わせて使う。`dry_run: true`（既定）ではレビューが実行されないため gate は GO にならず、`NO_GO`（`NOT_EXECUTED`）の exit 1 になる（エスカレーション条件に当たれば `ESCALATE` の exit 3）
 - PR コメントの idempotent 更新方式（marker）
 
 終了コードは用途で粒度を分けています。CI がゲート結果として読む上記の値だけを Stable Contract に含めます。利用者はこの終了コードへ GitHub Action 経由で到達し、step の終了コードがジョブの成否になります。usage error（引数の解釈失敗）の終了コードは含めず、CLI サーフェス全体のラベルである Internal に従います。後述の「終了コードの安定性」の表は、同じ終了コードを CLI リファレンスの文脈で宣言したものです。Stable Contract が保証するのは、そこへ GitHub Action 経由で到達する面になります。裁定の根拠も同じ節にあります。
@@ -115,14 +115,18 @@ Critic は既定で off です。経路や実行可否によって、この観�
 
 ### 終了コード
 
-findings に基づく exit code は `--fail-on` / `--warn-on` を指定した場合のみ 0 以外になります。**`--fail-on` を指定しない場合、findings があっても正常終了は `0` です。** なお usage error と実行エラーは、`--fail-on` の指定と無関係に `1` で終了します（#1709。下表の「入力不正」行に対応）。usage error には未知オプション・余剰 positional・オプション値の欠落や不正値が含まれます。
+findings に基づく exit code は `--fail-on` / `--warn-on` / `--gate` を指定した場合のみ 0 以外になります。**`--fail-on` と `--gate` を指定しない場合、findings があっても正常終了は `0` です。** なお usage error と実行エラーは、`--fail-on` の指定と無関係に `1` で終了します（#1709。下表の「入力不正」行に対応）。usage error には未知オプション・余剰 positional・オプション値の欠落や不正値が含まれます。
 
 | exit code | 条件                                                                    | 説明                             |
 | --------- | ----------------------------------------------------------------------- | -------------------------------- |
 | `0`       | `--fail-on` 未指定 / `--advisory-only` / max severity < warn rank       | pass（常に 0）                   |
 | `1`       | `--fail-on <sev>` 指定かつ max severity ≥ fail rank                     | fail（ブロック閾値以上）         |
 | `2`       | `--warn-on <sev>` 指定かつ max severity ≥ warn rank かつ fail rank 未満 | warn（warn 閾値以上、fail 未満） |
+| `1`       | `--gate` 指定かつ gate 判定が `NO_GO`（判定を導出できない場合を含む）   | gate fail                        |
+| `3`       | `--gate` 指定かつ gate 判定が `ESCALATE`                                | escalate（人間の承認が必要）     |
 | `1`       | 入力不正 / git 差分取得失敗 / スキル検証失敗 / `--max-cost` 超過など    | エラー終了                       |
+
+`--gate` と `--fail-on` / `--warn-on` を併用した場合は、厳しい方の終了コードを返します（`3` > `1` > `2` > `0`。`src/lib/gate-exit.mjs`）。
 
 severity の rank（低→高）: `info`=0 / `minor`=1 / `major`=2 / `critical`=3
 
@@ -151,11 +155,22 @@ usage error の終了コードはレビュー結果を含みません。表す�
 - `planner`: `off|order|prune`
 - `target`: レビュー対象のリポジトリパス
 - `comment`: PR コメントを投稿するか（`pull_request` のみ）
-- `dry_run`: 外部 API を呼ばずに実行するか
+- `dry_run`: 外部 API を呼ばずに実行するか（既定 `true`。LLM レビューには `false` を指定する）
 - `debug`: デバッグ情報を出すか
 - `estimate`: コスト見積もりのみ実行するか
 - `max_cost`: 見積もりが上限を超える場合に中断する
 - `node_version`: Action 実行に用いる Node.js バージョン
+
+### inputs（安定性ラベル未宣言）
+
+`action.yml` には次の inputs もあります。このページではまだ安定性ラベルを宣言していません。既定値と説明は [GitHub Actions ガイドの inputs 一覧](../guides/github-actions.md#inputs-と-outputs) を参照してください。
+
+- `reviewers`: 観点別レビュアーのロール（カンマ区切り、または `auto`）
+- `inline_comments`: 変更行へのインラインコメントを投稿するか（`true` で出力形式は内部で `json` になる）
+- `output_format`: 出力形式（`text|markdown|json|yaml|html`、既定 `markdown`）
+- `gate`: gate 判定を job の成否にするか（既定 `false`）。終了コードの意味は上の Stable Contract のとおり。`dry_run: false` と組み合わせて使う
+- `deterministic_exec`: skill の `deterministicGate.command` をサンドボックスで実行する opt-in（既定 `false`）
+- `trusted_tree`: `deterministic_exec` が allowlist を読む、信頼できるベース checkout の絶対パス
 
 ### inputs（Beta）
 
