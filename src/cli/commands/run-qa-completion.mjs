@@ -167,6 +167,7 @@ export async function reportQaCompletion({
     `${label}: ${assessment.state} (scope ${assessment.scope}; ` +
       `${assessment.reasonCodes.join(', ') || 'no reason codes'})`
   );
+  console.error('QA evidence alone cannot establish COMPLETE, even when every AC is verified.');
   if (outputPath === null) return;
   try {
     // Checked again here: the review ran between the first check and this write.

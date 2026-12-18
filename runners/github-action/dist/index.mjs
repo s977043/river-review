@@ -32502,6 +32502,18 @@ function evaluateSkill(skill, options) {
   };
 }
 
+// Phase escalation never grants permission to execute a routing or LLM-only skill.
+function executionBlockReason(meta, { dryRun, llmEnabled }) {
+  if (review_runner_ensureArray(meta.tags).includes('routing'))
+    return 'routing skill: not an executable review skill';
+  if ((dryRun || !llmEnabled) && !heuristic_review/* HEURISTIC_SKILL_IDS */.y2.includes(meta.id)) {
+    return dryRun
+      ? 'dry-run: LLM必須スキル（ヒューリスティック未対応）'
+      : 'LLM disabled: LLM必須スキル（APIキー未設定）';
+  }
+  return null;
+}
+
 function selectSkills(skills, options) {
   const changedFiles = review_runner_ensureArray(options.changedFiles);
   const availableContexts = review_runner_ensureArray(options.availableContexts);
@@ -32513,22 +32525,9 @@ function selectSkills(skills, options) {
 
   for (const skill of skills) {
     const meta = skill.metadata ?? skill;
-    const skillId = meta.id;
-
-    // ルーティングスキル（エントリポイント）は実行対象外
-    const tags = review_runner_ensureArray(meta.tags);
-    if (tags.includes('routing')) {
-      skipped.push({ skill, reasons: ['routing skill: not an executable review skill'] });
-      continue;
-    }
-
-    // dry-run または LLM 無効時はヒューリスティック対応スキルのみ選択
-    const isLlmRestricted = dryRun || !llmEnabled;
-    if (isLlmRestricted && !heuristic_review/* HEURISTIC_SKILL_IDS */.y2.includes(skillId)) {
-      const reason = dryRun
-        ? 'dry-run: LLM必須スキル（ヒューリスティック未対応）'
-        : 'LLM disabled: LLM必須スキル（APIキー未設定）';
-      skipped.push({ skill, reasons: [reason] });
+    const blocked = executionBlockReason(meta, { dryRun, llmEnabled });
+    if (blocked) {
+      skipped.push({ skill, reasons: [blocked] });
       continue;
     }
 
@@ -32615,12 +32614,14 @@ function isTestSkillEscalationEnabled() {
 
 const STATE_TRANSITION_SKILL_IDS = ['river-review-testing', 'unknown-coverage-review'];
 
-function forceSelectSkills(selection, skills, ids) {
+function forceSelectSkills(selection, skills, ids, reason, limits) {
   const selectedIds = new Set(selection.selected.map((s) => getMeta(s).id));
   for (const id of ids) {
-    if (selectedIds.has(id)) continue;
     const skill = skills.find((s) => getMeta(s).id === id);
     if (!skill) continue;
+    // Record intent before filtering. Only the final plan describes selection.
+    selection.selectionRequests.push({ id, reason });
+    if (selectedIds.has(id) || executionBlockReason(getMeta(skill), limits)) continue;
     selection.selected.push(skill);
     selection.skipped = selection.skipped.filter((entry) => getMeta(entry.skill).id !== id);
   }
@@ -32653,14 +32654,15 @@ async function buildExecutionPlan(options) {
     Array.isArray(skillIds) && skillIds.length > 0
       ? loadedSkills.filter((skill) => skillIds.includes(skill.metadata?.id ?? skill.id))
       : loadedSkills;
+  const limits = { dryRun, llmEnabled };
   const selection = selectSkills(skills, {
     phase,
     changedFiles,
     availableContexts,
     availableDependencies,
-    dryRun,
-    llmEnabled,
+    ...limits,
   });
+  selection.selectionRequests = [];
   const impactTags = inferImpactTags(changedFiles, { diffText });
   const fileTypes = (0,file_classifier/* classifyChangedFiles */.qS)(changedFiles);
   // #1565 Stage 1 (observe): deterministically infer a phase from fileTypes and
@@ -32678,13 +32680,13 @@ async function buildExecutionPlan(options) {
   // test-impact risk diffs. Injects regardless of phase; default off so the
   // baseline selection (and dry-run heuristic behavior) is unchanged.
   if (testImpact.riskLevel === 'high' && isTestSkillEscalationEnabled()) {
-    forceSelectSkills(selection, skills, ESCALATION_TEST_SKILL_IDS);
+    forceSelectSkills(selection, skills, ESCALATION_TEST_SKILL_IDS, 'test-impact', limits);
   }
-  // #2875: diffs dense in exception / resume / state-rewrite paths always get
+  // #2875: diffs dense in exception / resume / state-rewrite paths request
   // the testing and unknown-coverage reviews, regardless of phase.
   const stateTransition = detectStateTransitionSignal(diffText);
   if (stateTransition.triggered) {
-    forceSelectSkills(selection, skills, STATE_TRANSITION_SKILL_IDS);
+    forceSelectSkills(selection, skills, STATE_TRANSITION_SKILL_IDS, 'state-transition', limits);
   }
   if (selection.selected.length === 0) {
     // #878 A2-3-runners: even when no skills are selected, expose the
@@ -32693,6 +32695,7 @@ async function buildExecutionPlan(options) {
     return {
       selected: [],
       skipped: selection.skipped,
+      selectionRequests: selection.selectionRequests,
       fileTypes,
       riskAssessment,
       testImpact,
@@ -32742,6 +32745,7 @@ async function buildExecutionPlan(options) {
     return {
       selected: ranked,
       skipped: selection.skipped,
+      selectionRequests: selection.selectionRequests,
       plannerMode: effectivePlannerMode,
       plannerReasons: reasons,
       plannerFallback: fallback,
@@ -32773,6 +32777,7 @@ async function buildExecutionPlan(options) {
   return {
     selected: ordered,
     skipped: selection.skipped,
+    selectionRequests: selection.selectionRequests,
     impactTags,
     fileTypes,
     relatedADRs,
@@ -116586,11 +116591,15 @@ function formatPlan(plan) {
     });
     return acc;
   }, new Map());
-  return { selected, skipped, reasonCounts };
+  const requests = (plan?.selectionRequests ?? []).map(({ id, reason }) => `${reason} → ${id}`);
+  return { selected, skipped, reasonCounts, requests };
 }
 
 function printPlan(plan) {
   const summary = formatPlan(plan);
+  if (summary.requests.length) {
+    console.log(`Selection requests (not execution results): ${summary.requests.join(', ')}`);
+  }
   if (summary.selected.length) {
     console.log(`Selected skills (${summary.selected.length}): ${summary.selected.join(', ')}`);
   } else {
@@ -117019,6 +117028,14 @@ function formatPlanBodyMarkdown(summary) {
     ? summary.selected.map((id) => `- \`${id}\``).join('\n')
     : '- _none_';
   const lines = [`**選択されたスキル (${summary.selected.length})**`, '', selected];
+  if (summary.requests.length) {
+    lines.push(
+      '',
+      '**選択要求（実行結果とは別）**',
+      '',
+      ...summary.requests.map((request) => `- ${request}`)
+    );
+  }
   if (summary.skipped.length) {
     lines.push(
       '',
@@ -117496,6 +117513,9 @@ function printExplain(result, { log = console.error } = {}) {
     `- Planner: ${formatPlannerStatus(result?.plan ?? {})}` +
       (result?.manualReviewMode ? ` / review mode: ${result.manualReviewMode}` : '')
   );
+  if (summary.requests.length) {
+    log(`- Selection requests (not execution results): ${summary.requests.join(', ')}`);
+  }
   if (summary.selected.length) {
     log(`- Selected skills (${summary.selected.length}): ${summary.selected.join(', ')}`);
   } else {
@@ -117859,7 +117879,7 @@ const QA_AUDIT_NEXT_STEPS = Object.freeze({
   QA_TARGET_EXPECTED_REPRODUCED:
     'Take the expected value from a source that existed before the change (source: sourced).',
   QA_TARGET_EXPECTED_SOURCE_UNTRUSTED:
-    'Cite an expected-value source that existed before the change, not one only on the head side.',
+    'The host must trust the source. Changing the source label cannot establish trust.',
   QA_TARGET_EXPECTED_MISMATCH: "Make expected.value match the confirmed AC list's expected result.",
   QA_TARGET_REVISION_STALE:
     'Re-run QA on the current HEAD and set target.subjectRevision to `git rev-parse HEAD`.',
@@ -117916,7 +117936,8 @@ const rank = (code) => {
 };
 const handling = (code) => qa_evidence/* QA_REASON_CODES */.VE[code] ?? 'unknown';
 // 'record' is a §12 handling value of QA_REASON_CODES, not a reason code; no constant names it.
-const tier = (code) => (HOST_ONLY_CODES.has(code) ? 2 : handling(code) === 'record' ? 1 : 0); // vocab-literal-ignore
+const isRecord = (code) => handling(code) === 'record'; // vocab-literal-ignore
+const tier = (code) => (HOST_ONLY_CODES.has(code) ? 2 : isRecord(code) ? 1 : 0);
 
 function addHit(hits, code, id) {
   if (!hits.has(code)) hits.set(code, { code, count: 0, ids: [] });
@@ -117957,8 +117978,46 @@ function hitLine(hit, accepted) {
   return `${head}: ${hit.count} AC (${shown}${more})`;
 }
 
+// Keep the top-five ranking for fixes. Summarize limits from all findings,
+// without copying free text, identifiers or artifact paths from the evidence.
+function auditContext(audit, hits) {
+  if (audit.accepted !== true || !Array.isArray(audit.criteria)) return [];
+  const criteria = audit.criteria;
+  const passed = criteria.filter((c) => c.status === 'PASS').length;
+  const verified = criteria.filter((c) => c.verified === true).length;
+  const population = audit.populationDetermined === true ? 'confirmed' : 'unknown';
+  const lines = [
+    `Reported ACs: ${criteria.length}, PASS: ${passed}, verified: ${verified}, AC population: ${population}`,
+  ];
+  const codes = new Set(hits.map((hit) => hit.code));
+  const host = [...HOST_ONLY_CODES, 'QA_TARGET_EXPECTED_SOURCE_UNTRUSTED'].filter((code) =>
+    codes.has(code)
+  );
+  if (host.length)
+    lines.push(`Host limits: ${host.join(', ')}. Evidence edits alone cannot clear these.`);
+  if (
+    codes.has('QA_TARGET_EXPECTED_DERIVED') ||
+    codes.has('QA_TARGET_EXPECTED_REPRODUCED') ||
+    codes.has('QA_TARGET_EXPECTED_SOURCE_UNRESOLVED')
+  ) {
+    lines.push(
+      'Expected value: a sourced label alone cannot establish host trust in the reference.'
+    );
+  }
+  if (
+    codes.has('QA_ARTIFACT_UNRESOLVED') ||
+    codes.has('QA_TARGET_EXPECTED_SOURCE_UNRESOLVED') ||
+    codes.has('QA_CONTROL_LOG_UNRESOLVED')
+  ) {
+    lines.push('Artifact access: check the root and file. Safe resolution requires macOS 11+.');
+  }
+  const records = CONTRACT_ORDER.filter((code) => codes.has(code) && isRecord(code));
+  if (records.length) lines.push(`Record only (no effect on verification): ${records.join(', ')}`);
+  return lines;
+}
+
 /**
- * The summary lines for an audit result, or none when the audit holds no reason code. The
+ * The summary lines for an audit result, with counts even when an accepted audit has no findings. The
  * production audit (`auditQaEvidence`) passes no AC population and keeps independence `unknown`,
  * so an accepted audit there always holds QA_AC_POPULATION_UNKNOWN and QA_INDEPENDENCE_UNKNOWN,
  * which only the host can clear, and the summary is never empty.
@@ -117970,7 +118029,8 @@ function formatQaAuditSummary(audit) {
   const hits = [...collectHits(audit ?? {}).values()].sort(
     (a, b) => tier(a.code) - tier(b.code) || b.count - a.count || rank(a.code) - rank(b.code)
   );
-  if (hits.length === 0) return [];
+  const context = auditContext(audit ?? {}, hits);
+  if (hits.length === 0) return context;
   const top = hits.slice(0, TOP_CODES);
   const accepted = audit.accepted === true;
   return [
@@ -117978,6 +118038,7 @@ function formatQaAuditSummary(audit) {
     ...top.map((hit) => hitLine(hit, accepted)),
     'QA evidence audit next steps:',
     ...top.map((hit) => `  ${hit.code}: ${qaAuditNextStep(hit.code)}`),
+    ...context,
   ];
 }
 
@@ -118805,6 +118866,7 @@ async function reportQaCompletion({
     `${label}: ${assessment.state} (scope ${assessment.scope}; ` +
       `${assessment.reasonCodes.join(', ') || 'no reason codes'})`
   );
+  console.error('QA evidence alone cannot establish COMPLETE, even when every AC is verified.');
   if (outputPath === null) return;
   try {
     // Checked again here: the review ran between the first check and this write.
