@@ -39,16 +39,16 @@ Assessment is from each vendor's public docs, pricing pages, and repositories as
 
 Cells are intentionally terse; see the per-tool profiles below for the qualified version.
 
-| Axis               | CodeRabbit                              | Qodo / PR-Agent                        | Greptile                            | Codacy                                 | Copilot review                       | Graphite                     | River Review                                         |
-| ------------------ | --------------------------------------- | -------------------------------------- | ----------------------------------- | -------------------------------------- | ------------------------------------ | ---------------------------- | ---------------------------------------------------- |
-| Primary input      | Diff + cached repo                      | Diff (agentic)                         | Whole-repo graph                    | Whole-repo scan                        | Diff / changed files                 | Diff (stack-aware)           | Plan, diff, tests, JUnit, prior reviews              |
-| Rule ownership     | Vendor-hosted config                    | Config; BYO model                      | Vendor-hosted config                | Policy / quality gates                 | Custom-instruction files             | Vendor-hosted config         | Repo-owned versioned `SKILL.md`                      |
-| OSS / self-host    | Closed; self-host Enterprise-only       | Hybrid — PR-Agent OSS, Qodo Merge SaaS | Closed; on-prem/air-gap Enterprise  | Closed platform; self-host option      | Proprietary; GitHub-native           | Closed SaaS                  | OSS; repo-owned; provider-agnostic                   |
-| Analysis type      | LLM + embedded linters/SAST             | LLM (agentic)                          | LLM + code graph + confidence       | Deterministic SAST/SCA + AI Guardrails | LLM                                  | LLM (low-noise)              | Agent-applied skills + regex heuristics              |
-| Platform / CI      | GitHub/GitLab/Azure/Bitbucket, IDE, CLI | PR bots, IDE, self-host                | PR review, self-host Enterprise     | Gates across ~40+ languages            | Native GitHub PR + IDE               | Graphite stack + merge queue | Claude Code/Codex plugin, GitHub Action, in-repo CLI |
-| Reproducibility    | Per-run variance                        | Per-run variance                       | Confidence scores; per-run variance | Deterministic (its strength)           | Per-run variance                     | Tuned for fewer comments     | Suppression memory, fixtures, deterministic scoring  |
-| Human-review model | Advises; human decides                  | Advises; human decides                 | Advises; human decides              | Enforceable gates                      | Optional/required reviewer           | Explicit human complement    | Human-in-the-loop; verdict only, no auto-merge       |
-| Pricing (short)    | Seat-based; free for OSS                | OSS free self-host; managed ~$30/user  | ~$30/dev/mo + overage; free tier    | Free OSS/small; ~$15-25/committer      | Bundled w/ Copilot; consumes credits | Bundled in plans; free Hobby | Free OSS; you pay provider LLM usage                 |
+| Axis               | CodeRabbit                              | Qodo / PR-Agent                        | Greptile                            | Codacy                                 | Copilot review                       | Graphite                     | River Review                                                      |
+| ------------------ | --------------------------------------- | -------------------------------------- | ----------------------------------- | -------------------------------------- | ------------------------------------ | ---------------------------- | ----------------------------------------------------------------- |
+| Primary input      | Diff + cached repo                      | Diff (agentic)                         | Whole-repo graph                    | Whole-repo scan                        | Diff / changed files                 | Diff (stack-aware)           | Plan, diff, tests, JUnit, prior reviews                           |
+| Rule ownership     | Vendor-hosted config                    | Config; BYO model                      | Vendor-hosted config                | Policy / quality gates                 | Custom-instruction files             | Vendor-hosted config         | Repo-owned versioned `SKILL.md`                                   |
+| OSS / self-host    | Closed; self-host Enterprise-only       | Hybrid — PR-Agent OSS, Qodo Merge SaaS | Closed; on-prem/air-gap Enterprise  | Closed platform; self-host option      | Proprietary; GitHub-native           | Closed SaaS                  | OSS; repo-owned; Action/`river run` LLM is OpenAI-compatible only |
+| Analysis type      | LLM + embedded linters/SAST             | LLM (agentic)                          | LLM + code graph + confidence       | Deterministic SAST/SCA + AI Guardrails | LLM                                  | LLM (low-noise)              | Agent-applied skills + regex heuristics                           |
+| Platform / CI      | GitHub/GitLab/Azure/Bitbucket, IDE, CLI | PR bots, IDE, self-host                | PR review, self-host Enterprise     | Gates across ~40+ languages            | Native GitHub PR + IDE               | Graphite stack + merge queue | Claude Code/Codex plugin, GitHub Action, in-repo CLI              |
+| Reproducibility    | Per-run variance                        | Per-run variance                       | Confidence scores; per-run variance | Deterministic (its strength)           | Per-run variance                     | Tuned for fewer comments     | Suppression memory, fixtures, deterministic scoring               |
+| Human-review model | Advises; human decides                  | Advises; human decides                 | Advises; human decides              | Enforceable gates                      | Optional/required reviewer           | Explicit human complement    | Human-in-the-loop; verdict only, no auto-merge                    |
+| Pricing (short)    | Seat-based; free for OSS                | OSS free self-host; managed ~$30/user  | ~$30/dev/mo + overage; free tier    | Free OSS/small; ~$15-25/committer      | Bundled w/ Copilot; consumes credits | Bundled in plans; free Hobby | Free OSS; you pay provider LLM usage                              |
 
 ## Tool profiles
 
@@ -113,8 +113,8 @@ Every profile uses the same template: what it is, best fit, notable strengths, l
 - **What it is** — an OSS "Review Judgment as Code" framework. Your team's review criteria are versioned, repo-owned `SKILL.md` skills that run across the SDLC (upstream design/plan, midstream diff/plan-conformance/tests, downstream report). Perspective-based reviewer roles (bug-hunter, security-scanner, test-gap, dependency-reviewer, frontend-reviewer, ci-cd-reviewer) run in parallel in one orchestrator and merge findings via connected-components. Distributed as a Claude Code / Codex plugin and a GitHub Action.
 - **Best fit** — teams doing AI-assisted development that want a team-owned audit layer checking agent-written code against their own rules; teams that want review criteria versioned and diffable in the repo; reviews that need more than the diff (plan-conformance, test-boundary coverage, migration/dependency policy).
 - **Notable strengths** — repo-owned, reviewable rules (judgment travels with the code, not a vendor-hosted config store); cross-artifact input via an explicit contract; phase-aware gates; reproducibility engineering (Riverbed suppression memory, fixture + golden-output tests, deterministic scoring); runs on the agent's own model, so no separate River Review LLM key is usually needed, and some security/quality checks run key-less via deterministic regex heuristics.
-- **Limitations** — see [Honest limitations](#honest-limitations-of-river-review) below and the [Known Limitations](../reference/known-limitations.en.md) reference. In short: local `river run` is preview-oriented; bundled skills mix samples and production-intended definitions; the `verify` SDLC gate is not implemented yet; no official curated skill-pack registry yet; no npm distribution by design; solo-maintained and early-stage; it is not a replacement for static analysis.
-- **License & pricing** — OSS and repo-owned; provider-agnostic (pick OpenAI/Anthropic/Google). You pay only your provider's LLM usage, and the mechanical checks run key-less. No npm distribution — install via the bundled plugin (Claude Code / Codex) or the GitHub Action.
+- **Limitations** — see [Honest limitations](#honest-limitations-of-river-review) below and the [Known Limitations](../reference/known-limitations.en.md) reference. In short: local `river run` is preview-oriented; bundled skills mix samples and production-intended definitions; the `verify` SDLC gate is not implemented yet; of the 9 [Skill Packs](../guides/use-skill-packs.en.md), only `typescript` is `official` tier and the rest are `community`; no npm distribution by design; solo-maintained and early-stage; it is not a replacement for static analysis.
+- **License & pricing** — OSS and repo-owned. Agent-driven runs use the agent's own model; the GitHub Action and `river run` currently call an LLM only through an OpenAI-compatible API. You pay only your provider's LLM usage, and the mechanical checks run key-less. No npm distribution — install via the bundled plugin (Claude Code / Codex) or the GitHub Action.
 - **Official link** — [What is River Review](../explanation/what-is-river-review.en.md).
 
 ## When to use what
@@ -137,11 +137,11 @@ River Review is deliberately narrow. Consider a different tool when:
 - **You need deterministic syntactic, type, style, or known-pattern security checks** — use ESLint, a type checker, SonarQube, or Semgrep. River Review complements but does not replace them.
 - **You want fully automated approve-and-merge with no human in the loop** — River Review deliberately refuses auto-merge and is the wrong fit.
 - **You need an npm-installable or standalone local CLI as the primary workflow** — npm distribution is out of scope and local `river run` is preview-oriented.
-- **You need the `verify` gate, mature evaluation dashboards, or an official curated skill pack available today** — those are still planned or partial.
+- **You need the `verify` gate available today** — it is not implemented yet. Evaluation dashboards and `official`-tier Skill Packs are also limited.
 - **You require enterprise SLAs, vendor support, or a large maintainer team** — this is a solo-maintained, early-stage OSS project.
 - **Your team will not invest in authoring and tuning skills** — the core value depends on repo-owned skills, and the out-of-box samples need adaptation.
 
-River Review fits best when the review pain is **team-specific judgment on AI-assisted changes**: you want the rules versioned and diffable in the repo, you need more than the diff (plan-conformance, test boundaries, dependency/migration policy), and you want risk-tiered human-in-the-loop review that concentrates human attention on auth, payments, data, and irreversible changes — never auto-merge.
+River Review fits best when the review pain is **team-specific judgment on AI-assisted changes**: you want the rules versioned and diffable in the repo, you need more than the diff (plan-conformance, test boundaries, dependency/migration policy), and you want risk-tiered human-in-the-loop review that concentrates human attention on auth, payments, data, and irreversible changes — never auto-merge. It also fits teams that use a design/plan gate such as PlanGate and want review during design and implementation, not only at PR time.
 
 ## Honest limitations of River Review
 
@@ -151,13 +151,13 @@ Consistent with our [Known Limitations](../reference/known-limitations.en.md) re
 - Bundled skills mix samples and production-intended definitions; tune them for your repo before relying on them.
 - Pin the GitHub Action to release tags — breaking changes can land between versions.
 - The `verify` SDLC gate is not implemented yet (only `plan` and `exec` gates exist; `verify` is planned, issue #802).
-- No official curated Skill Pack registry yet; skill-authoring governance/contribution policy is still planned.
-- Evaluation observability (dashboards, per-skill badges, broad CI regression) is largely planned, not shipped.
+- `skills/registry.yaml` lists 9 Skill Packs, but only `typescript` is `official` tier; the other 8 are `community` tier.
+- Evaluation observability is partial. The [dashboard](../dashboard.en.md) shows the skill count and deterministic detector coverage, but operational metrics such as review count and cost are not populated yet. `river runs diff --output html` renders loop trends as HTML.
 - No npm distribution by design — distribution is the bundled plugin (Claude Code / Codex) and the GitHub Action; the CLI runs only from inside the repo.
 - Solo-maintained and early-stage; the OpenSSF Passing badge reflects basic OSS best practices, not a security guarantee.
 - Not a replacement for static analysis — deterministic syntax/type/style/known-security-pattern checks still belong to ESLint, type checkers, or SonarQube.
 
-River Review does **not** claim to fully automate review, and it never auto-approves or auto-merges. It outputs findings plus a verdict (merge-ready / human-review / block) as decision material for a human.
+River Review does **not** claim to fully automate review, and it never auto-approves or auto-merges. It outputs findings plus two kinds of decision output as material for a human: a scoring verdict (`auto-approve` / `human-review-recommended` / `human-review-required`) and a gate decision (`GO` / `GO_WITH_OBSERVATION` / `NO_GO` / `ESCALATE`). `auto-approve` is a recommendation label, not a GitHub pull-request approval.
 
 ## How to evaluate for yourself
 
@@ -179,7 +179,7 @@ Yes. River Review is OSS and repo-owned (you pay only your LLM provider usage, a
 River Review is designed as an audit layer over agent-written code (Claude Code / Codex / Cursor) with repo-owned rules and human-in-the-loop gates. Codacy added AI "Guardrails" aimed at AI-generated code. Any LLM reviewer can comment on AI-written diffs; the differentiator is whether the _review rules_ are yours and versioned.
 
 **Can I self-host or air-gap?**
-Yes, depending on the tool. River Review is repo-owned and provider-agnostic, so the data boundary is yours. PR-Agent (Qodo) is self-hostable OSS. Greptile and Codacy offer on-prem/self-hosted deployments at higher tiers. CodeRabbit self-hosting is Enterprise-only. Copilot code review runs only inside GitHub.
+Yes, depending on the tool. River Review is repo-owned, so the data boundary is yours (agent-driven runs use the agent's model; the GitHub Action and `river run` call an OpenAI-compatible API). PR-Agent (Qodo) is self-hostable OSS. Greptile and Codacy offer on-prem/self-hosted deployments at higher tiers. CodeRabbit self-hosting is Enterprise-only. Copilot code review runs only inside GitHub.
 
 **Does River Review auto-merge or replace human review?**
 No. It never auto-approves or auto-merges. It emits findings and a verdict as decision material; a human makes the call, with risk-tiered focus on high-stakes areas.
