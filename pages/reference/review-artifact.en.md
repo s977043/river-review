@@ -41,6 +41,36 @@ The Review Artifact schema provides a complete record of a review execution.
 | `plannerReasons` | `array`  | Per-skill reasoning from the AI planner. Each item has `id` (required) and `reason` (required).                                                            |
 | `impactTags`     | `array`  | Tags describing the impact area of changes (e.g. `security`, `performance`).                                                                               |
 
+### Items of the `findings` Array
+
+Each item is compatible with the `issue` definition in `output.schema.json`; `$defs/finding` in `review-artifact.schema.json` is authoritative. `id`, `ruleId`, `title`, `message`, `severity`, `phase`, and `file` are required.
+
+| Field                | Type            | Required | Description                                                                                                                                               |
+| -------------------- | --------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                 | `string`        | Yes      | Identifier unique within the run scope.                                                                                                                   |
+| `ruleId`             | `string`        | Yes      | Identifier of the rule / skill that produced the finding.                                                                                                 |
+| `title`              | `string`        | Yes      | Short title of the finding.                                                                                                                               |
+| `message`            | `string`        | Yes      | Detailed description of the problem.                                                                                                                      |
+| `severity`           | `string`        | Yes      | Severity. `critical` / `major` / `minor` / `info`.                                                                                                        |
+| `phase`              | `string`        | Yes      | SDLC phase. `upstream` / `midstream` / `downstream`.                                                                                                      |
+| `file`               | `string`        | Yes      | Target file path.                                                                                                                                         |
+| `line`               | `integer`       | No       | Starting line number related to the finding.                                                                                                              |
+| `lineEnd`            | `integer`       | No       | Ending line number for a multi-line finding (optional).                                                                                                   |
+| `confidence`         | `string`        | No       | Confidence of the finding. `high` / `medium` / `low` (optional).                                                                                          |
+| `status`             | `string`        | No       | Lifecycle status. `open` / `suppressed` / `verified` (optional).                                                                                          |
+| `evidence`           | `array<string>` | No       | Evidence snippets supporting the finding (optional).                                                                                                      |
+| `reviewer`           | `string`        | No       | Identifier of the skill / agent that produced the finding.                                                                                                |
+| `suggestion`         | `string`        | No       | Hint for a fix or a follow-up action.                                                                                                                     |
+| `scope`              | `string`        | No       | `in-diff` (added lines of this diff) / `pre-existing` (in a changed file but outside the added lines). Read absent or unknown as `in-diff`. Display-only. |
+| `criterionRefs`      | `array<string>` | No       | IDs of linked acceptance criteria / test cases (e.g. `AC-4`). Copied verbatim from the upstream artifact. Display-only.                                   |
+| `artifactRefs`       | `array<string>` | No       | Anchors of linked artifacts (e.g. `plan.md#AC-4`). Copied verbatim from the upstream artifact. Display-only.                                              |
+| `sourceKind`         | `string`        | No       | Provenance kind in synthesis layers. `ai-review` / `human-review` / `self-review`. Absent for findings from core skills.                                  |
+| `agreement`          | `array<string>` | No       | Identifiers of reviewers that independently raised this finding after dedup. Auxiliary; not used for majority votes.                                      |
+| `consensusLevel`     | `string`        | No       | Display value derived from the count of `agreement`. `single` / `multi` / `consensus`. Does not override severity.                                        |
+| `sourceExecutionIds` | `array<string>` | No       | IDs of the reviewer executions that produced the merged finding. Provenance only; the count is not a vote.                                                |
+| `validatedStatus`    | `string`        | No       | Synthesis verdict. `confirmed` / `dismissed-hallucination` / `dismissed-duplicate` / `needs-human-judgment`. Distinct from `status`.                      |
+| `validation`         | `object`        | No       | Finding Critic verdict. Present only when the opt-in Evidence-Grounded Adversarial Review ran. Does not override severity or disposition.                 |
+
 ### `context` Object
 
 | Field              | Type     | Description                                                 |
