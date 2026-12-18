@@ -197,7 +197,9 @@ export function stripCommentsAndStrings(source) {
 }
 
 /**
- * ある識別子が「素の関数呼び出し / 関数宣言」として現れるか。
+ * ある識別子が「素の関数呼び出し / 関数宣言 / 別名 import（`name as alias`）」として現れるか。
+ *
+ * 別名 import を数えるのは、呼び出しが別名側の識別子になり `name(` が現れないため。
  *
  * `client.generateReview(` のようなメソッド呼び出しは除外する。AI クライアントの
  * `generateReview` はパイプライン関数と同名の別物であることが
@@ -212,7 +214,7 @@ export function stripCommentsAndStrings(source) {
  * @returns {boolean}
  */
 export function hasBareCall(strippedSource, name) {
-  return new RegExp(String.raw`(?<![.\w$])${name}\(`).test(strippedSource);
+  return new RegExp(String.raw`(?<![.\w$])${name}(?:\(| as [\w$])`).test(strippedSource);
 }
 
 /**
