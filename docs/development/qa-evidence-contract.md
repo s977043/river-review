@@ -695,13 +695,13 @@ Issue #2994 の PoC で足した節。異常系の検証を選ぶときの候補
 
 - 雛形（`--skeleton`）: 各 AC の `status` を `NOT_RUN` とし、`notRunReason` を書かない。5 つの理由はどれも「実行していない原因」を主張するため、生成側は選べない。欠落は `QA_VERIFICATION_REASON_MISSING`（記録のみ）であり、AC はもともと数えない（§3.4）
 - JUnit からの変換（`--map`）: AC とテストケースの対応は、利用者が渡す対応表だけで決める。テスト名から AC を推測しない
-  - テストケースの名前は `name` か、親の `testsuite` の名前を前後に空白を付けた `>` でつないだもの（例: `api > auth > rejects expired token`）。`{ "glob": "..." }` の `*` は任意の文字列に一致する
+  - テストケースの名前は `name` か、親の `testsuite` の名前を前後に空白を付けた `>` でつないだもの（例: `api > auth > rejects expired token`）。文字列はこの 2 種類の名前と完全一致する。`classname` とルートの `testsuites` の名前は照合に使わない。`{ "glob": "..." }` の `*` は任意の文字列に一致する
   - `failure` と `error` は `FAIL`、`skipped` は `SKIP`、対応表が挙げたテストのうちレポートから欠けたものは `NOT_RUN` とする。AC の `status` は、対応するテストの最も悪い結果とする（§3.4.1 の順）
   - testcase の `status` / `result` 属性が実行済みを表す値（`run`・`passed`・`completed` など）でなければ、子要素が無くても `SKIP` とする（GoogleTest の `status="notrun"` など）
   - suite の直下の `failure` / `error`（setup の失敗など）は、その suite 配下のすべての testcase を `FAIL` にする
   - 問題のある AC の記録を先に、各 AC が一致した testcase の一覧を後に、gaps へ残す
   - JUnit のファイルを artifact `junit` とし、そのバイト列の sha256 を書く
-  - 試行の `startedAt` には `testsuite` の `timestamp` を使う。タイムゾーン付きの RFC 3339 でない suite（node:test の reporter は `timestamp` を書かない）の testcase には、利用者が `--started-at`（API では `startedAt`）で渡した実行の開始時刻を使う。`timestamp` を持つ suite では `timestamp` が優先する。AC の試行は、一致した testcase の時刻のうち最も早いものとする
+  - 試行の `startedAt` には最も近い有効な祖先 `testsuite` の `timestamp` を使う。有効な祖先の `timestamp` が無い testcase（node:test の reporter は `timestamp` を書かない）には、利用者が `--started-at`（API では `startedAt`）で渡した実行の開始時刻を使う。有効な祖先の `timestamp` があればその値を優先する。AC の試行は、一致した testcase の時刻のうち最も早いものとする
   - `--started-at` は現在時刻などで補わない。渡さなければ、時刻を持たない testcase に一致した AC は試行を書かず、その理由と `--started-at` を gaps に残す。値は `timestamp` と同じ規則（タイムゾーン付きの RFC 3339 で、`Date.parse` が読める）で検査し、満たさなければ無視せずに失敗させる（CLI は使用法の誤りとして終了コード 2、API は `JUNIT_STARTED_AT_INVALID`）。時刻の不足で試行を省いたときは、個別の gap が件数の上限で省かれても分かるよう、先頭の gap に `startedAt` の不足、該当する AC の数、`--started-at` を記す
   - 試行の `assertions` は 0 / 0 とする（JUnit に無いため）
   - 試行の `command` と `exitCode` は JUnit に無いので、利用者が `--command` と `--exit-code`（API では `command` と `exitCode`）で渡したときだけ、すべての試行に同じ値を書く。片方だけ渡されたら、その片方だけを書く。渡されなければ `command` を書かず、`exitCode` は `null` とする。どちらも既定値で補わない。値は §2.1 の上限で検査する。`command` は空白だけでない 8,192 字以内の文字列、`exitCode` は -2147483648〜4294967295 の整数とし、CLI は 10 進の整数だけを受け付ける。CLI は値を 10 進の整数として読むので、`-0` や `007` のような符号付きゼロ・先頭ゼロは数値（`0`、`7`）に正規化して書く。満たさなければ無視せずに失敗させる（CLI は使用法の誤りとして終了コード 2、API は `JUNIT_COMMAND_INVALID` と `JUNIT_EXIT_CODE_INVALID`）。先頭の gaps には、埋まらなかった項目だけを挙げる。試行を書けなかった `PASS` / `FAIL` の AC があるとき、または試行を持つ AC が 1 件も無いときは、渡された `command` / `exitCode` も未記入として挙げ、記録しなかった AC の数（一部の AC には記録したときはその旨）を添える
