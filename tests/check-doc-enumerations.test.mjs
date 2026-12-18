@@ -23,6 +23,7 @@ import {
 } from '../scripts/check-doc-enumerations.mjs';
 import {
   hasBareCall,
+  hasInjectedDefault,
   parseChecklistPaths,
   stripCommentsAndStrings,
 } from '../scripts/lib/pipeline-call-sites.mjs';
@@ -1115,6 +1116,26 @@ test('hasBareCall ignores method calls and same-prefixed identifiers', () => {
   assert.equal(hasBareCall('await client.generateReview(s, d);', 'generateReview'), false);
   assert.equal(hasBareCall('buildExecutionPlanImpl(args);', 'buildExecutionPlan'), false);
   assert.equal(hasBareCall('export async function generateReview({', 'generateReview'), true);
+});
+
+test('hasInjectedDefault detects only a function passed as its own Impl default', () => {
+  assert.equal(
+    hasInjectedDefault('  generateReviewImpl = generateReview,', 'generateReview'),
+    true
+  );
+  assert.equal(
+    hasInjectedDefault('({ generateReviewImpl = generateReview })', 'generateReview'),
+    true
+  );
+  assert.equal(
+    hasInjectedDefault('generateReviewImpl: async () => review,', 'generateReview'),
+    false
+  );
+  assert.equal(
+    hasInjectedDefault('generateReviewImpl = generateReviewStub,', 'generateReview'),
+    false
+  );
+  assert.equal(hasInjectedDefault('const review = generateReview;', 'generateReview'), false);
 });
 
 test('parseChecklistPaths returns null when the section heading is gone', () => {
