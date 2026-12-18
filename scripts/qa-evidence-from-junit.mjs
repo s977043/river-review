@@ -46,6 +46,7 @@ const OPTIONS = {
   map: { type: 'string' },
   'artifact-root': { type: 'string' },
   'artifact-path': { type: 'string' },
+  'show-match-examples': { type: 'boolean' },
   'started-at': { type: 'string' },
   command: { type: 'string' },
   'exit-code': { type: 'string' },
@@ -58,6 +59,7 @@ const USAGE = [
   '  qa-evidence-from-junit --skeleton --repository <owner/name> --revision <sha> --ac <id>...',
   '  qa-evidence-from-junit --map <map.json> --repository <owner/name> --revision <sha>',
   '    [--junit <file>] [--artifact-root repository|artifacts] [--artifact-path <path>]',
+  '    [--show-match-examples]  include up to three report names in gaps on a complete AC miss',
   '    [--started-at <RFC 3339 with offset>]  start time for suites without a timestamp',
   '    [--command <string>] [--exit-code <integer>]  command and exit code of the whole run',
   'Common: [--output <new file>] (default: stdout)',
@@ -84,6 +86,7 @@ const CONFLICTS = [
   ['skeleton', 'junit'],
   ['skeleton', 'artifact-root'],
   ['skeleton', 'artifact-path'],
+  ['skeleton', 'show-match-examples'],
   ['skeleton', 'started-at'],
   ['skeleton', 'command'],
   ['skeleton', 'exit-code'],
@@ -174,6 +177,7 @@ export function main(argv, io = {}) {
         root: values['artifact-root'] ?? 'repository',
         path: values['artifact-path'] ?? junitPath,
       },
+      showMatchExamples: values['show-match-examples'],
       startedAt,
       command,
       exitCode,
@@ -183,6 +187,11 @@ export function main(argv, io = {}) {
   if (!result.ok) {
     for (const { code, message } of result.errors) stderr(`${code}: ${message}\n`);
     return 1;
+  }
+  if (result.noMappingHits) {
+    stderr(
+      'Warning: No mapped entry matched a JUnit testcase. Check name or suite > name (not classname). Use --show-match-examples to include report names in gaps.\n'
+    );
   }
   const text = `${JSON.stringify(result.evidence, null, 2)}\n`;
   if (!values.output) {
