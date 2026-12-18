@@ -63,7 +63,7 @@ const USAGE = [
   '  qa-evidence-from-junit --map <map.json> --repository <owner/name> --revision <sha>',
   '    [--junit <file>] [--artifact-root repository|artifacts] [--artifact-path <path>]',
   '    [--runner <name>] [--os <name>]  actual test environment, never inferred from this host',
-  '    [--show-match-examples]  include up to three report names in gaps on a complete AC miss',
+  '    [--show-match-examples]  include up to three potentially sensitive report names in gaps on a complete AC miss',
   '    [--started-at <RFC 3339 with offset>]  fallback only when no usable zoned suite timestamp exists',
   '    [--command <string>] [--exit-code <integer>]  command and exit code of the whole run',
   'Common: [--output <new file>] (default: stdout)',

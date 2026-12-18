@@ -672,7 +672,11 @@ export function convertJunitToQaEvidence({
     // Unmapped names may be sensitive. Include them once, only by request.
     const examples = parsed.testcases
       .slice(0, 3)
-      .map(({ fullName }) => (fullName.length > 96 ? fullName.slice(0, 93) + '...' : fullName));
+      .map(({ fullName }) =>
+        fullName.length > 96
+          ? fullName.slice(0, 93).replace(/[\uD800-\uDBFF]$/, '') + '...'
+          : fullName
+      );
     gaps.splice(
       1,
       0,

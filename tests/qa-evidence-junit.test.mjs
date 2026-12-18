@@ -974,6 +974,18 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
     }
   });
 
+  test('truncating a JUnit example keeps surrogate pairs intact within the limit', () => {
+    for (const length of [87, 88, 89]) {
+      const prefix = 'x'.repeat(length);
+      const xml = '<testsuite name="s"><testcase name="' + prefix + '😀yyyyyyy"/></testsuite>';
+      const { evidence } = convert(xml, { 'AC-1': ['miss'] }, { showMatchExamples: true });
+      const hint = evidence.gaps.items.find((item) => item.startsWith('JUnit examples'));
+      const [example] = JSON.parse(hint.slice(hint.indexOf('[')));
+      assert.equal(example, 's > ' + prefix + (length === 87 ? '😀' : '') + '...');
+      assert.ok(example.length <= 96);
+    }
+  });
+
   test('examples are bounded and scoped to a complete miss on at least one AC', () => {
     const xml =
       '<testsuite name="s">' +
