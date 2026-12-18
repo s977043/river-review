@@ -54,3 +54,27 @@ node scripts/experiments/qa-ai/report.mjs replay scripts/experiments/qa-ai/respo
 全回答が P に空文字と q を 1 つだけ含む文字列を選んだ。q が偶数個なら許可する変異は両条件で残った。
 事後に確認した例は qq（期待 R、変異 A）。AI の得点には加えない。
 同じ 9 変異での 2 回の観測に限られ、観点提示の優位性は判断できない。
+
+## 状態遷移の追試を再生する
+
+[追試計画](https://github.com/s977043/river-review/issues/3012#issuecomment-7853275954)の A は前回の観点提示、B は出現回数・順序・遷移前後の状態を明示する指示。
+新規セッションを A1、B1、B2、A2 の順で起動し、[指示](state.mjs)だけを渡した。各 4 入力、ツール使用・再試行なし。
+[全回答](state-responses.json)を回収後、固定した変異で採点した。初回の 9 変異と合算しない。
+
+```bash
+node --test tests/qa-ai-state.test.mjs
+node scripts/experiments/qa-ai/state-report.mjs
+```
+
+失敗数は f で増え、p で維持し、r で 0 に戻る。全 364 入力で正常対照と一致し、6 変異を出力で区別できる。
+
+| 回  | A   | B   | B で追加 | B で喪失  | 共通見逃し                     |
+| --- | --- | --- | -------- | --------- | ------------------------------ |
+| 1   | 4/6 | 4/6 | collapse | decrement | firstReset                     |
+| 2   | 3/6 | 3/6 | なし     | なし      | exactTwo、collapse、firstReset |
+
+期待値誤りは 0/16。1 回目の B は fffpp で連続した失敗の圧縮を検出したが、ffrrp は 2 回のリセットで 1 件ずつ減らす変異でも 0 になる。
+A の ffpr はこの変異で 1 件残る。検出総数が同じでも内訳は異なるため、B への置換は保留する。
+
+全回答が最初のリセットだけを適用する変異を見逃した。事後に rfr を試すと正常は Z、変異は L になる。
+リセットの間に状態を変える操作を挟む観点は次回の候補とし、事後例を得点にも本評価にも使わない。
