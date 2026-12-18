@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="ignored-root">
+  <testsuite name="api" timestamp="2026-12-18T10:00:00+09:00">
+    <testsuite name="auth">
+      <testcase name="returns 200" classname="legacy.AuthTest"/>
+    </testsuite>
+  </testsuite>
+</testsuites>

@@ -60,13 +60,147 @@ node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json -
   --repository owner/name --revision "$(git rev-parse HEAD)" --output ./qa-evidence.json
 ```
 
+- 照合キーは `<testcase name>` または祖先の `<testsuite name>` をすべて前後に半角スペースを 1 つずつ入れた `>` でつないだ末尾に testcase の名前を付けたもの。文字列は完全一致、`{ "glob": "..." }` は `*` のみをワイルドカードとした一致で、`classname` やルートの `<testsuites name>` は使わない。
 - AC とテストの対応は `map.json` だけで決まる。対応表が挙げたテストのうち JUnit から欠けたものは `NOT_RUN`、skipped は `SKIP`、failure と error は `FAIL` になる
 - 期待値と `basis` は根拠がある場合だけ追記する。`--runner` は `execution.runner` に、`--os` は `environment.os` に記録される
 - `--junit` のパスは、そのまま artifact のパスになる。リポジトリの外にあるファイルは `--artifact-root artifacts --artifact-path <相対パス>` で指定する
-- 試行（`attempts`）の開始時刻は `testsuite` の `timestamp` から取る。node:test の JUnit reporter は `timestamp` を書かないので、テストを実行する直前の時刻を `--started-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"` のようにタイムゾーン付きの RFC 3339 で渡す。渡さなければ試行は書かれず、gaps にその理由が残る
+- 試行（`attempts`）の開始時刻は、タイムゾーン付きの RFC 3339 として有効な `testsuite` の `timestamp` から取る。入れ子の場合は最も近い有効な祖先の値を使う。タイムゾーンの無い値は使わない。node:test の JUnit reporter は `timestamp` を書かないので、テストを実行する直前に `started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)` で時刻を記録し、変換時に `--started-at "$started_at"` で渡す。記録が無ければ推測で補わない。有効な時刻または `--started-at` のどちらかが必要。どちらも無い testcase が一致先に含まれると、その AC の試行は書かれず、gaps にその理由が残る
 - 実行コマンドと終了コードも JUnit に無い。テストを実行したコマンドを `--command "npm test"`、その実行全体の終了コードを `--exit-code "$status"` で渡すと、すべての試行に書かれる。負の値は `--exit-code=-1` の形で渡す。`-` で始まるコマンドも同じく `--command=-x` の形で渡す（`--command -x` は引数の解釈で使用法の誤りになる）。渡さなければ `command` が書かれず `exitCode` が `null` のままになり、その AC を unverified に数える（`QA_EXECUTION_COMMAND_MISSING`、`QA_EXECUTION_EXIT_CODE_UNKNOWN`）。`--command` の値はそのまま証拠に書かれるので、トークンなどを含めない
 - `--command` の値はすべての試行に複製される。1 件が 8,192 字以内でも、AC の数 × コマンドの長さで証拠全体が 1 MiB を超えると、変換は `QA_EVIDENCE_TOO_LARGE` で失敗し終了コード 1 になる。長いコマンドはファイルにして artifact に置く
 - 終了コードは実行全体の 1 つの値で、AC ごとの値ではない。失敗したテストがあれば 0 以外になり、`PASS` の AC とは食い違う。変換器はどちらも書き換えず、監査がその AC を `QA_EXECUTION_EXIT_CODE_MISMATCH` で数えない
+
+### 正しい照合と理由コードを減らす最小の入力例
+
+次は説明用の合成データです。実際の証拠として提出せず、実行済みのテスト結果と置き換えてください。下の XML を `junit.xml`、対応表を `map.json` に保存します。
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="ignored-root">
+  <testsuite name="api" timestamp="2026-12-18T10:00:00+09:00">
+    <testsuite name="auth">
+      <testcase name="returns 200" classname="legacy.AuthTest"/>
+    </testsuite>
+  </testsuite>
+</testsuites>
+```
+
+```json
+{ "AC-1": ["api > auth > returns 200"] }
+```
+
+`"returns 200"` も一致しますが、同名ケースがあると複数に当たるので階層付きの名前を推奨します。`"legacy.AuthTest > returns 200"` は一致せず `NOT_RUN` になります。変換成功（終了コード 0）だけでは照合成功を意味しません。`verification[].status` と `gaps.items` を確認します。
+
+この例では timestamp が有効なため `--started-at` は不要です。次の引数は合成実行記録の値です。実際のテストを実行するコマンドではありません。
+
+```bash
+node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map map.json --junit junit.xml \
+  --repository example/synthetic-qa --revision aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+  --command 'python -m unittest fixture_auth' --exit-code 0 --output qa-evidence.json
+```
+
+実際の QA ではテストを実行したコマンドと終了コード、対象 revision を記録して渡します。QA Flow まで実行する場合は tasks も用意します。
+
+変換後は、次の欄を実際の記録で裏付けられる場合だけ補います。
+
+| 欄                                                                       | 消せる理由コード・注意事項                                                                                         |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `target.acceptanceCriteria[].expected.value`                             | `QA_TARGET_EXPECTED_MISSING`                                                                                       |
+| `expected.source`、`sourceRef` と出所 artifact（実際のファイル・sha256） | `QA_TARGET_EXPECTED_SOURCE_MISSING`。出所が解決できない、信頼を確立できない場合は別の理由が残る                    |
+| `verification[].basis`                                                   | `QA_VERIFICATION_BASIS_MISSING`。探索だけなら `explore`                                                            |
+| `attempts[].assertions`                                                  | `QA_VERIFICATION_ASSERTIONS_MISSING`。実際の assertion 数を記録する。testcase 数を assertion 数に置き換えない      |
+| `execution.runner`、`environment.os`                                     | `QA_EXECUTION_RUNNER_MISSING`、`QA_ENVIRONMENT_INCOMPLETE`。変換ホストではなくテストを実行した環境                 |
+| `attempts[].command`、`exitCode`                                         | `QA_EXECUTION_COMMAND_MISSING`、`QA_EXECUTION_EXIT_CODE_UNKNOWN`。時刻不足で試行が無い場合は先に実行時刻を確認する |
+
+artifact の読取・hash の一致、対象 revision と観測された clean な HEAD の一致も必要です。変更前の対照が無ければ `QA_CONTROL_MISSING` が記録のみとして残ります。対照を実施していないなら作りません。
+
+初版の本番監査では `QA_AC_POPULATION_UNKNOWN` と `QA_INDEPENDENCE_UNKNOWN` は利用者入力で解消できません。さらに信頼済み出所も host から渡されないため、解決済みの sourced の出所でも `QA_TARGET_EXPECTED_SOURCE_UNTRUSTED` が残ります。artifact を読めない環境では `QA_ARTIFACT_UNRESOLVED`、`QA_TARGET_EXPECTED_SOURCE_UNRESOLVED` が残り得ます。理由コードの件数だけを最小化せず、観測できなかった証拠は欠測のままにします。
+
+合成の実行記録では runner を `unittest`、OS を `windows`、assertion を 1 件中 1 件成功、basis を `verified` としています。期待値の出所の例として次の 1 行（末尾 LF 付き）を `spec.txt` に保存します。
+
+```text
+SYNTHETIC pre-change specification: a valid token returns HTTP 200.
+```
+
+次が補完後の証拠 JSON です。hash は例の実ファイルのバイト列から計算した値です。ファイル内容が変われば再計算します。追記後は補完した欄の欠測記述だけを更新し、真の不足を消しません。
+
+```json
+{
+  "schemaVersion": "1",
+  "target": {
+    "repository": "example/synthetic-qa",
+    "subjectRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "acceptanceCriteria": [
+      {
+        "id": "AC-1",
+        "expected": {
+          "value": "a valid token returns HTTP 200",
+          "source": "sourced",
+          "sourceRef": "spec"
+        }
+      }
+    ]
+  },
+  "verification": [
+    {
+      "acId": "AC-1",
+      "status": "PASS",
+      "attempts": [
+        {
+          "startedAt": "2026-12-18T10:00:00+09:00",
+          "status": "PASS",
+          "logRef": "junit",
+          "assertions": {
+            "total": 1,
+            "passed": 1
+          },
+          "command": "python -m unittest fixture_auth",
+          "exitCode": 0,
+          "exitCodeSource": "Given by the caller as the exit code of the whole test run, not of this AC"
+        }
+      ],
+      "basis": "verified"
+    }
+  ],
+  "artifacts": {
+    "refs": [
+      {
+        "id": "junit",
+        "root": "repository",
+        "path": "junit.xml",
+        "sha256": "ea6b90701180567e05f50ae09399e969c428279923a1d674efe1ade59a3df5ff"
+      },
+      {
+        "id": "spec",
+        "root": "repository",
+        "path": "spec.txt",
+        "sha256": "6b081685fa39ccd93abc0461f87c5dd5aa336ce4bb501d162e8ddf689ae7d6e0"
+      }
+    ]
+  },
+  "gaps": {
+    "items": [
+      "Synthetic example: supplied fields from synthetic run metadata; not evidence of an actual QA run.",
+      "AC-1 matched 1 testcases: api > auth > returns 200"
+    ]
+  },
+  "execution": {
+    "runner": "unittest"
+  },
+  "environment": {
+    "os": "windows"
+  }
+}
+```
+
+`node --test tests/qa-minimal-input.test.mjs` は、リポジトリの合成 fixture と一致する内容でこの監査を検証します。観測対象 revision の一致と clean な状態も合成のホスト観測として固定しています。
+
+| 検証経路                                             | 残る理由コード                                                                                                          |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Linux の本番監査関数                                 | `QA_AC_POPULATION_UNKNOWN`、`QA_INDEPENDENCE_UNKNOWN`、`QA_ARTIFACT_UNRESOLVED`、`QA_TARGET_EXPECTED_SOURCE_UNRESOLVED` |
+| artifact 解決済みを仮定した単体テスト                | `QA_AC_POPULATION_UNKNOWN`、`QA_INDEPENDENCE_UNKNOWN`、`QA_TARGET_EXPECTED_SOURCE_UNTRUSTED`                            |
+| 信頼済み出所も仮定した単体テスト（本番経路ではない） | `QA_AC_POPULATION_UNKNOWN`、`QA_INDEPENDENCE_UNKNOWN`                                                                   |
+
+すべて `accepted: true`、`verified: false` です。`QA_CONTROL_MISSING` は記録のみとして残ります。理由コードを 2 件まで減らす目的で、出所の信頼や独立性を自己申告してはいけません。実際の環境や revision によってはさらに理由が残ります。
 
 ## `/river-review:qa` でまとめて実行する（Claude Code）
 
@@ -77,7 +211,7 @@ Claude Code では、証拠の作成から監査・完了判定・要約まで�
 ```
 
 - `--entry review-qa-only` を付けるとコードレビューを行わない。既定は `review-qa`
-- `--started-at` を省くと、JUnit に `timestamp` が無いテストの試行（`attempts`）は書かれない。コマンドが時刻を補うことはない
+- `--started-at` を省くと、JUnit に有効なタイムゾーン付き `timestamp` が無いテストの試行（`attempts`）は書かれない。コマンドが時刻を補うことはない
 - `--command 'npm test'` と `--exit-code 0` を付けると、その値を変換スクリプトへ渡す。省けば渡さず、推測で補うこともない。`--command` の値は記録するだけで実行しない。意味と注意点（秘密値を含めない、`-` で始まる値は `--command=<値>` の形で渡すなど）は[雛形と JUnit XML から作る](#雛形と-junit-xml-から作る)と同じである
 - `--exit-code` には、パイプ越しではないテストコマンド自身の終了コードを数値で渡す。スラッシュコマンドの引数では `$status` などの変数は展開されない
 - `--repository owner/name` を省くと、`git remote get-url origin` から求める。求められなければ尋ねる
