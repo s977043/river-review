@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { snapshotId, toRows, verifyPackets } from './replay-check.mjs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { applyPackets } from './replay-apply.mjs';
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+
 const read = (name) => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
 const s = {
   caseId: 'C1',
@@ -96,13 +102,6 @@ test('reject retries, reused executions, stale blocks and wrong packet', () => {
     assert.throws(() => toRows(s, packets, 1, a));
   }
 });
-
-import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { applyPackets } from './replay-apply.mjs';
 
 test('apply real git, zero-context and hand-written patches without changing index', (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'rr-test-'));
