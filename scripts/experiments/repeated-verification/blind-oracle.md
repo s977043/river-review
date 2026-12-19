@@ -1,0 +1,10 @@
+# Blind calibration (#3061)
+
+Evaluator-only, offline and in memory. Never send the reservation, other tasks, vote history, PR identifiers, results or follow-up changes to a reviewer. No final evaluation or model calls.
+
+1. Use a trusted coordinator with the private reservation bytes and independently recorded pin from #3108. Verify event provenance, policy, contextual leakage and root separation externally. Set checks.event, policy, noLeakage and rootSeparation only after those checks. A flag cannot establish independence or prove sanitization.
+2. Call prepareBlind with the verified inputs (see tests/blind-oracle.test.mjs). snapshot.spec and snapshot.diffDigest are lowercase SHA-256 of the exact UTF-8 specification and patch. Only matching historical calibration IDs or synthetic controls are supported. The whole acquisition pool is excluded, including revision collisions. Keep the coordinator process alive.
+3. Authenticate two independent people with distinct canonical account IDs externally. Send only tasks[i] to person i. Each returns ticket, independent, rationale, defect and humanRequired (separate booleans or null). For a defect, cite evidenceIds using agreed file and line anchors without revealing expected answers. The coordinator calls submit with the authenticated actor and response. Never infer identity from a ticket. Preserve original receipts privately.
+4. Read result only in the coordinator. Missing, disputed or uncertain judgments stay unknown. Positive votes must agree on nonempty evidence sets. Real agreement is a pending-audit candidate only. A human must check semantics and map anchors to actual defect IDs separately. No output grants approval or supplies DAT scores.
+
+Run `node --test tests/blind-oracle.test.mjs`. The synthetic bridge to calibrationRows runs when #3106 is present and otherwise reports a skip. In a combined checkout run all three suites and require zero skips. The synthetic holdout is a test double. No real reservation is an input to these tests.
