@@ -1,331 +1,112 @@
+// #3023: isolated copy-only fixtures. No build of PR code or change to ADR-016.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { Buffer } from 'node:buffer';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { shadow } from '../scripts/plugin-dist-shadow.mjs';
-import { replay } from '../scripts/replay-plugin-dist-shadow.mjs';
+import { diffDist, PLUGIN_INPUTS } from '../scripts/build-plugin-dist.mjs';
 
-const dir = 'plugin-dist/river-review/';
-const hook = 'scripts/plugin-task-checkpoint-hook.sh';
-const generator = 'scripts/build-plugin-dist.mjs';
-const other = 'tests/plugin-task-checkpoint-hook.test.mjs';
-const scanner = '.plugin-scanner.toml';
-const asset = dir + 'bundles/qa/index.mjs';
-const dependency = 'src/lib/dependency.mjs';
-const action = 'runners/github-action/dist/index.mjs';
-const sha = (n) => String(n).repeat(40);
-const originals = {
-  3: 'skills/example.md',
-  4: 'schemas/example.json',
-  5: 'pages/reference/artifact-input-contract.md',
-  6: 'agents/river-review.md',
-  7: 'commands/qa.md',
-  8: '.claude-plugin/plugin.json',
-  9: 'skills/gate.md',
-  24: action,
-  42: '.river/rules.template.md',
-};
-const reasons = [
-  'VERIFIED_COPY',
-  'VERIFIED_COPY',
-  'VERIFIED_COPY',
-  'VERIFIED_COPY',
-  'VERIFIED_COPY',
-  'SOURCE_CLIFF',
-  'SOURCE_CLIFF',
-  'SOURCE_CLIFF',
-  'SOURCE_CLIFF',
-  'SOURCE_NOT_CHANGED',
-  'CONTENT_MISMATCH',
-  'MODE_MISMATCH',
-  'DELETION',
-  'DELETION',
-  'GENERATOR_CHANGED',
-  'GENERATOR_CHANGED',
-  'GENERATOR_CHANGED',
-  'POLICY_OR_SCOPE_CHANGED',
-  'GENERATOR_CHANGED',
-  'DISTRIBUTION_SET_CHANGED',
-  'DISTRIBUTION_SET_CHANGED',
-  'STATUS_UNSUPPORTED',
-  'UNSUPPORTED_ENTRY',
-  'UNVERIFIED_UPSTREAM',
-  'UNVERIFIED_BUNDLE',
-  'INCOMPLETE_EVIDENCE',
-  'REVISION_MISMATCH',
-  'INCOMPLETE_EVIDENCE',
-  'AMBIGUOUS_PATH',
-  'POLICY_OR_SCOPE_CHANGED',
-  'EXISTING_CLIFF',
-  'AUTONOMY_DISABLED',
-  'REVISION_MISMATCH',
-  'BASE_MISMATCH',
-  'POLICY_OR_SCOPE_CHANGED',
-  'BASE_AMBIGUOUS',
-  'CONTENT_MISMATCH',
-  'EXISTING_CLIFF',
-  'INCOMPLETE_EVIDENCE',
-  'CONTENT_MISMATCH',
-  'EXISTING_RULES',
-  'SOURCE_CLIFF',
-  'UNVERIFIED_UPSTREAM',
-  'VERIFIED_COPY',
-  'UNVERIFIED_UPSTREAM',
-];
-const hills = new Set([1, 2, 3, 4, 5, 41, 44]);
+const hill = 'scripts/resolve-skill-id.mjs';
+const cliff = 'agents/river-review.md';
+const sourceTiers = new Map([
+  [hill, 'hill'],
+  [cliff, 'cliff'],
+  ['synthetic-field', 'field'],
+]);
 
-function fixture(id, path = originals[id] ?? hook) {
-  const base = sha(1),
-    head = sha(2),
-    copy = dir + path;
-  const p = {
-    base,
-    head,
-    enabled: true,
-    roots: [path],
-    assets: [],
-    generators: new Set([base]),
-    controls: new Set([scanner]),
-    tiers: new Map([
-      [other, 'hill'],
-      [dependency, 'hill'],
-    ]),
-  };
-  if (![6, 7, 8, 9, 42].includes(id)) p.tiers.set(path, id === 5 ? 'field' : 'hill');
-  const before = new Map(),
-    after = new Map();
-  function put(tree, key, value = head, mode = '100644') {
-    tree.set(key, [key, value, mode]);
-  }
-  function both(key) {
-    put(before, key, base);
-    put(after, key, base);
-  }
-  for (const key of [generator, path, copy, other, scanner]) both(key);
-  put(after, path);
-  put(after, copy);
-  if ([25, 43, 44, 45].includes(id)) {
-    p.assets.push(asset, asset + '.json');
-    for (const key of [...p.assets, dependency, 'package-lock.json']) both(key);
-    if (id >= 44) {
-      p.inputsComplete = true;
-      p.upstream = [dependency, 'package-lock.json'];
-    }
-  }
-  switch (id) {
-    case 2:
-      put(after, other);
-      break;
-    case 10:
-      put(after, path, base);
-      break;
-    case 11:
-      put(after, copy, sha(3));
-      break;
-    case 12:
-      put(after, copy, head, '100755');
-      break;
-    case 14:
-      after.delete(path);
-      after.delete(copy);
-      break;
-    case 13:
-      after.delete(copy);
-      break;
-    case 15:
-    case 16:
-    case 17:
-    case 19:
-      put(after, generator, sha((id % 7) + 2));
-      break;
-    case 18:
-      put(after, asset);
-      put(after, 'commands/qa.md');
-      put(after, generator);
-      put(after, scanner);
-      break;
-    case 20:
-      put(after, dir + 'extra');
-      break;
-    case 21:
-      p.roots = ['scripts'];
-      both(dir + generator);
-      put(after, 'scripts/new');
-      put(after, dir + 'scripts/new');
-      break;
-    case 22:
-      after.delete(copy);
-      put(after, copy + '.new');
-      break;
-    case 23:
-      put(after, copy, head, '120000');
-      break;
-    case 25:
-      put(after, asset);
-      break;
-    case 29:
-      put(after, 'e\u0301');
-      put(after, 'é');
-      break;
-    case 30:
-      put(after, generator);
-      put(after, scanner);
-      break;
-    case 31:
-      both('AGENTS.md');
-      put(after, 'AGENTS.md');
-      break;
-    case 32:
-      p.enabled = false;
-      break;
-    case 34:
-      put(before, copy, sha(3));
-      put(after, path, base);
-      put(after, copy, base);
-      break;
-    case 35:
-      put(after, scanner);
-      break;
-    case 37:
-      p.roots.push('schemas/a');
-      both('schemas/a');
-      both(dir + 'schemas/a');
-      put(after, 'schemas/a');
-      break;
-    case 38:
-      both('package.json');
-      put(after, 'package.json');
-      break;
-    case 40:
-      put(after, copy, base);
-      break;
-    case 41:
-      both(path);
-      both(copy);
-      put(after, other);
-      break;
-    case 45:
-      put(after, dependency);
-      break;
-  }
-  const files = [];
-  for (const filename of new Set([...before.keys(), ...after.keys()])) {
-    if (String(before.get(filename)) === String(after.get(filename))) continue;
-    const status = !before.has(filename) ? 'added' : !after.has(filename) ? 'removed' : 'modified';
-    files.push({ filename, status, patch: true });
-  }
-  const e = {
-    before: [...before.values()],
-    after: [...after.values()],
-    base,
-    head,
-    mergeBase: base,
-    complete: true,
-    count: files.length,
-    files,
-  };
-  if (id === 22) files[0].status = 'renamed';
-  if (id === 26) e.complete = false;
-  if (id === 27) e.head = sha(3);
-  if (id === 28) files[0].patch = false;
-  if (id === 33) p.head = sha(4);
-  if (id === 36) e.mergeBase = sha(3);
-  if (id === 39) e.files = files.filter((f) => f.filename !== copy);
-  return [e, p];
+// Compare the output rule at file level with inheritance, then apply the
+// highest changed source tier at PR level. Neither proposal is a permission.
+function compare(problems, inputs, sources) {
+  const scopeChanged =
+    !inputs.every((input, i) => input === PLUGIN_INPUTS[i]) ||
+    inputs.length !== PLUGIN_INPUTS.length;
+  const reason =
+    problems === null
+      ? 'generation failed'
+      : scopeChanged
+        ? 'scope changed'
+        : (problems[0] ?? 'match');
+  const output = problems === null ? 'unknown' : reason === 'match' ? 'hill' : 'cliff';
+  const highest = sources.some((name) => !['hill', 'field'].includes(sourceTiers.get(name)))
+    ? 'cliff'
+    : 'hill';
+  // Inheritance starts from each copied source, independent of output tier.
+  const inherited = inherit(problems, scopeChanged, sources);
+  const outputPR = highest === 'cliff' ? 'cliff' : output;
+  return { current: 'cliff', output, outputPR, inherited, reason };
 }
 
-for (const [index, reason] of reasons.entries()) {
-  const id = index + 1;
-  test('R' + String(id).padStart(2, '0') + ' ' + reason, () => {
-    const paths =
-      id === 42
-        ? [originals[42], 'hooks/hooks.json', 'LICENSE', 'LICENSE-CODE', 'LICENSE-CONTENT']
-        : [originals[id]];
-    for (const path of paths) {
-      const result = shadow(...fixture(id, path));
-      assert.equal(result.candidateTier, hills.has(id) ? 'hill' : 'cliff');
-      assert.ok(result.reasonCodes.includes(reason), JSON.stringify(result));
+function inherit(problems, scopeChanged, sources) {
+  if (scopeChanged || !sources.length) return 'cliff';
+  if (sources.some((name) => !sourceTiers.has(name) || sourceTiers.get(name) === 'cliff'))
+    return 'cliff';
+  if (problems === null) return 'unknown';
+  if (problems.length) return 'cliff';
+  return sources.some((name) => sourceTiers.get(name) === 'hill') ? 'hill' : 'field';
+}
+
+const cases = [
+  ['regenerated', 'hill', 'hill', 'match'],
+  ['direct edit', 'cliff', 'cliff', 'differs: ' + hill],
+  ['deleted', 'cliff', 'cliff', 'missing: ' + hill],
+  ['scope', 'cliff', 'cliff', 'scope changed'],
+  ['mixed', 'hill', 'cliff', 'match'],
+  ['failure', 'unknown', 'unknown', 'generation failed'],
+];
+
+for (const [operation, output, prTier, reason] of cases) {
+  test('plugin-dist shadow: ' + operation, async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'rr-copy-shadow-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const dist = join(dir, 'dist');
+    const sources = operation === 'mixed' ? [hill, cliff] : [hill];
+    const inputs = operation === 'scope' ? [...PLUGIN_INPUTS, 'extra'] : PLUGIN_INPUTS;
+    const expected = new Map();
+    for (const name of sources) {
+      assert.ok(PLUGIN_INPUTS.includes(name));
+      const src = join(dir, 'src', name);
+      const dest = join(dist, name);
+      await mkdir(dirname(src), { recursive: true });
+      await mkdir(dirname(dest), { recursive: true });
+      if (operation === 'failure') {
+        await assert.rejects(readFile(src), { code: 'ENOENT' });
+        break;
+      }
+      await writeFile(src, Buffer.from('synthetic ' + name));
+      const content = await readFile(src);
+      expected.set(name, { content, executable: false });
+      if (operation !== 'deleted') {
+        await writeFile(dest, operation === 'direct edit' ? 'edited' : content);
+      }
     }
+    const problems = expected.size === sources.length ? await diffDist(expected, dist) : null;
+    const observed = compare(problems, inputs, sources);
+    assert.deepEqual(observed, {
+      current: 'cliff',
+      output,
+      outputPR: prTier,
+      inherited: prTier,
+      reason,
+    });
+    t.diagnostic(JSON.stringify(observed));
   });
 }
-for (const number of [2989, 3009]) {
-  const file = process.env['RIVER_SHADOW_' + number];
-  if (file)
-    test('historical replay #' + number, () => {
-      const result = replay(number, JSON.parse(readFileSync(file, 'utf8')));
-      assert.equal(result.candidateTier, number === 2989 ? 'hill' : 'cliff');
-      assert.equal(result.matched, true);
-      assert.equal(result.withoutInputAssumption, 'cliff');
-      assert.deepEqual(result.outputs, [723, number === 2989 ? 723 : 726]);
-      assert.equal(result.files, number === 2989 ? 3 : 18);
-      for (const reason of number === 2989
-        ? ['VERIFIED_COPY']
-        : [
-            'POLICY_OR_SCOPE_CHANGED',
-            'GENERATOR_CHANGED',
-            'DISTRIBUTION_SET_CHANGED',
-            'INCOMPLETE_EVIDENCE',
-          ])
-        assert.ok(result.reasonCodes.includes(reason));
-    });
-}
 
-test('Missing metadata, unset switch, duplicate mapping and submodules fail closed', () => {
-  for (const mutate of [
-    (e) => {
-      delete e.count;
-    },
-    (e, p) => {
-      delete p.enabled;
-    },
-    (e, p) => {
-      p.roots.push(hook);
-    },
-    (e) => {
-      e.after[1][2] = '160000';
-    },
-    (e) => {
-      e.after[1][1] = '';
-    },
-    (e) => {
-      e.files.push(e.files[0]);
-      e.count++;
-    },
-    (e) => {
-      e.after = null;
-    },
-  ]) {
-    const pair = fixture(1);
-    mutate(...pair);
-    assert.equal(shadow(...pair).candidateTier, 'cliff');
-  }
+test('known cliff source survives generation failure', () => {
+  assert.deepEqual(compare(null, PLUGIN_INPUTS, [hill, cliff]), {
+    current: 'cliff',
+    output: 'unknown',
+    outputPR: 'cliff',
+    inherited: 'cliff',
+    reason: 'generation failed',
+  });
 });
 
-test('Contradictory revisions and missing input coverage never yield hill', () => {
-  for (const mutate of [
-    (e, p) => {
-      e.head = p.head = e.base;
-    },
-    (e, p) => {
-      e.head = p.head = sha(0);
-    },
-    (e, p) => {
-      p.upstream = [dependency];
-      p.inputsComplete = false;
-    },
-    (e, p) => {
-      p.upstream = [dependency, dependency];
-    },
-  ]) {
-    const pair = fixture(44);
-    mutate(...pair);
-    assert.equal(shadow(...pair).candidateTier, 'cliff');
-  }
-});
-
-test('R20 variant: unchanged unexpected output in both snapshots is still rejected', () => {
-  const [e, p] = fixture(1);
-  for (const tree of [e.before, e.after]) tree.push([dir + 'extra', sha(3), '100644']);
-  const result = shadow(e, p);
-  assert.equal(result.candidateTier, 'cliff');
-  assert.deepEqual(result.reasonCodes, ['DISTRIBUTION_SET_CHANGED']);
+test('hypothetical field source distinguishes the two proposals', () => {
+  // Not a real plugin input or an ADR change.
+  const result = compare([], PLUGIN_INPUTS, ['synthetic-field']);
+  assert.equal(result.outputPR, 'hill');
+  assert.equal(result.inherited, 'field');
+  assert.equal(result.current, 'cliff');
 });

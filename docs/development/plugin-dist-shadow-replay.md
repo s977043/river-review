@@ -5,7 +5,7 @@ This offline experiment covers [#3023](https://github.com/s977043/river-review/i
 ## Run the fixtures
 
 ```sh
-node --test tests/plugin-dist-shadow.test.mjs
+node --test tests/plugin-dist-shadow-replay.test.mjs
 ```
 
 The suite models R01 through R45 plus malformed evidence. R02 here uses a small synthetic tree. The two **additional** historical tests require the exports below. The fixtures inject trusted path tiers (including the protected skill in R09), complete input lists and a simulated enabled switch. They do not implement ADR parsing, infer dependencies, or read live settings. Changes to the generator are detected by blob identity, so R15 through R17 and R19 exercise the same rejection path.
@@ -41,7 +41,7 @@ for n in 2989 3009; do
   node scripts/replay-plugin-dist-shadow.mjs "$n" < "$out/$n.json"
 done
 RIVER_SHADOW_2989="$out/2989.json" RIVER_SHADOW_3009="$out/3009.json" \
-  node --test tests/plugin-dist-shadow.test.mjs
+  node --test tests/plugin-dist-shadow-replay.test.mjs
 ```
 
 ## Interpret the results
