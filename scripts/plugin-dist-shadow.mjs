@@ -3,6 +3,7 @@
 const prefix = 'plugin-dist/river-review/';
 const action = 'runners/github-action/dist/';
 const digest = /^[0-9a-f]{40}$/;
+const validId = (x) => typeof x === 'string' && digest.test(x) && x !== '0'.repeat(40);
 const same = (a, b) => a?.sha === b?.sha && a?.mode === b?.mode;
 
 function index(rows, reasons) {
@@ -16,8 +17,7 @@ function index(rows, reasons) {
       tree.has(path)
     )
       reasons.add('AMBIGUOUS_PATH');
-    if (typeof sha !== 'string' || !digest.test(sha) || sha === '0'.repeat(40))
-      reasons.add('INCOMPLETE_EVIDENCE');
+    if (!validId(sha)) reasons.add('INCOMPLETE_EVIDENCE');
     if (!['100644', '100755'].includes(mode)) reasons.add('UNSUPPORTED_ENTRY');
     tree.set(path, { sha, mode });
   }
@@ -65,7 +65,8 @@ function inspect(tree, policy, reasons, base) {
 function check(e, p, reasons) {
   if (p.enabled !== true) reasons.add('AUTONOMY_DISABLED');
   if (
-    ![e.base, e.head, p.base, p.head].every((x) => digest.test(x)) ||
+    ![e.base, e.head, p.base, p.head].every(validId) ||
+    e.base === e.head ||
     e.base !== p.base ||
     e.head !== p.head
   )
@@ -116,7 +117,9 @@ function check(e, p, reasons) {
     reasons.add('UNVERIFIED_UPSTREAM');
   if (touches && (p.assets.length || [...old].some((x) => x.startsWith(action)))) {
     if (
+      p.inputsComplete !== true ||
       !Array.isArray(p.upstream) ||
+      new Set(p.upstream).size !== p.upstream.length ||
       !p.upstream.length ||
       p.upstream.some((x) => !before.has(x) || changed.has(x))
     )

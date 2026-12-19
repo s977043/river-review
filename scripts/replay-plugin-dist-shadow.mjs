@@ -62,6 +62,7 @@ export function replay(number, e) {
       [hook, 'hill'],
       [testPath, 'hill'],
     ]),
+    inputsComplete: Number(number) === 2989, // conditional model only
     upstream: e.before.map(([path]) => path).filter((path) => !excluded.has(path)),
   };
   return {
@@ -80,6 +81,21 @@ export function replay(number, e) {
 }
 
 if (process.argv[1] === import.meta.filename) {
-  const data = JSON.parse(readFileSync(0, 'utf8'));
-  console.log(JSON.stringify(replay(process.argv[2], data)));
+  try {
+    const data = JSON.parse(readFileSync(0, 'utf8'));
+    const result = replay(process.argv[2], data);
+    console.log(JSON.stringify(result));
+    if (
+      !result.matched ||
+      data.complete !== true ||
+      data.head !== result.head ||
+      data.base !== result.base ||
+      data.mergeBase !== result.base ||
+      data.count !== result.files
+    )
+      process.exitCode = 1;
+  } catch {
+    console.log(JSON.stringify({ candidateTier: 'cliff', reasonCodes: ['INCOMPLETE_EVIDENCE'] }));
+    process.exitCode = 1;
+  }
 }

@@ -106,7 +106,10 @@ function fixture(id, path = originals[id] ?? hook) {
   if ([25, 43, 44, 45].includes(id)) {
     p.assets.push(asset, asset + '.json');
     for (const key of [...p.assets, dependency, 'package-lock.json']) both(key);
-    if (id >= 44) p.upstream = [dependency, 'package-lock.json'];
+    if (id >= 44) {
+      p.inputsComplete = true;
+      p.upstream = [dependency, 'package-lock.json'];
+    }
   }
   switch (id) {
     case 2:
@@ -292,6 +295,28 @@ test('Missing metadata, unset switch, duplicate mapping and submodules fail clos
     },
   ]) {
     const pair = fixture(1);
+    mutate(...pair);
+    assert.equal(shadow(...pair).candidateTier, 'cliff');
+  }
+});
+
+test('Contradictory revisions and missing input coverage never yield hill', () => {
+  for (const mutate of [
+    (e, p) => {
+      e.head = p.head = e.base;
+    },
+    (e, p) => {
+      e.head = p.head = sha(0);
+    },
+    (e, p) => {
+      p.upstream = [dependency];
+      p.inputsComplete = false;
+    },
+    (e, p) => {
+      p.upstream = [dependency, dependency];
+    },
+  ]) {
+    const pair = fixture(44);
     mutate(...pair);
     assert.equal(shadow(...pair).candidateTier, 'cliff');
   }
