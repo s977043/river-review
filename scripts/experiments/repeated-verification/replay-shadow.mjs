@@ -65,6 +65,7 @@ export function calibrationRows(packets, holdout) {
     const id = snapshotId(snapshot);
     const { caseId, base, head, mergeBase, pr } = snapshot;
     if (origin !== 'synthetic' || split !== 'calibration') throw new Error('Invalid cohort');
+    if ([base, head, mergeBase].includes('0'.repeat(40))) throw new Error('null revision');
     register(pr, caseId, rootCauseId);
     if (observation.snapshotId !== id) throw new Error('Observation mismatch');
     const { policy, current, operations, plan, evidence } = observation;

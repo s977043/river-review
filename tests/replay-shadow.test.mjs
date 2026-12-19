@@ -125,3 +125,16 @@ test('no empty split, duplicates or shared root cause', () => {
     /duplicate/
   );
 });
+
+test('reject null revisions even with freshly bound evidence', () => {
+  for (const key of ['base', 'head', 'mergeBase']) {
+    const p = packet();
+    p.snapshot[key] = '0'.repeat(40);
+    const id = snapshotId(p.snapshot);
+    p.observation.snapshotId = id;
+    p.observation.policy = p.snapshot.base;
+    p.observation.evidence = { snapshotId: id, revision: p.snapshot.head, complete: true };
+    for (const vote of p.votes) vote.snapshotId = id;
+    assert.throws(() => calibrationRows([p], holdout), /null revision/);
+  }
+});
