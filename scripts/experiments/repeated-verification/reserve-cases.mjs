@@ -27,6 +27,7 @@ export function reserve(pool, seed) {
       !Number.isSafeInteger(pr) ||
       pr < 1 ||
       seen.has(pr) ||
+      [head, merge].includes('0'.repeat(40)) ||
       ![head, merge].every((v) => typeof v === 'string' && /^[a-f0-9]{40}$/.test(v)) ||
       typeof mergedAt !== 'string' ||
       !/^2026-10-(1[5-9]|2[01])T\d\d:\d\d:\d\dZ$/.test(mergedAt) ||

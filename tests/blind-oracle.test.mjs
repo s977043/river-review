@@ -150,3 +150,10 @@ test('positive votes require the same independently cited locations', () => {
     assert.equal(a.result().status, status);
   }
 });
+
+test('reject null revisions before assigning any blind task', () => {
+  for (const key of ['base', 'head', 'mergeBase']) {
+    const invalid = { ...snapshot, [key]: '0'.repeat(40) };
+    assert.throws(() => prepareBlind({ ...options, snapshot: invalid }), /null revision/);
+  }
+});

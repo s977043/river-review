@@ -23,6 +23,8 @@ export function prepareBlind({
   const { split, records } = JSON.parse(bytes);
   const id = snapshotId(snapshot);
   const { pr, caseId, head } = snapshot;
+  if ([snapshot.base, head, snapshot.mergeBase].includes('0'.repeat(40)))
+    throw new Error('null revision');
   const known = split.calibrationOnly.some((c) => c.pr === pr && c.caseId === caseId);
   if (
     records.some(

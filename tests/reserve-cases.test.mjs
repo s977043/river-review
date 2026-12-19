@@ -53,6 +53,8 @@ test('reject partial results, duplicate PRs, leaked labels and invalid metadata'
     { pr: 0 },
     { label: 'clean' },
     { head: 'main' },
+    { head: '0'.repeat(40) },
+    { merge: '0'.repeat(40) },
     { mergedAt: '2026-10-21T24:00:00Z' },
   ]) {
     const p = sample();
