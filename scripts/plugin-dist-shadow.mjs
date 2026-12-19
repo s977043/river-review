@@ -97,7 +97,12 @@ function check(e, p, reasons) {
     if (old.has(path) !== next.has(path)) reasons.add('DISTRIBUTION_SET_CHANGED');
     if (path === 'scripts/build-plugin-dist.mjs') reasons.add('GENERATOR_CHANGED');
     if (p.controls.has(path)) reasons.add('POLICY_OR_SCOPE_CHANGED');
-    if (p.assets.includes(path)) reasons.add('UNVERIFIED_BUNDLE');
+    if (p.assets.includes(path)) {
+      touches = true;
+      reasons.add('UNVERIFIED_BUNDLE');
+      if (!before.has(path) || !after.has(path)) reasons.add('DISTRIBUTION_SET_CHANGED');
+      continue;
+    }
     if (path.startsWith(action) || path.startsWith(prefix + action))
       reasons.add('UNVERIFIED_UPSTREAM');
     if (path.startsWith(prefix)) {

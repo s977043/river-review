@@ -247,25 +247,37 @@ for (const [index, reason] of reasons.entries()) {
     }
   });
 }
-for (const number of [2989, 3009]) {
+const historical = [
+  [2989, 3, 723, 723, 'hill', ['VERIFIED_COPY']],
+  [2990, 3, 723, 723, 'hill', ['VERIFIED_COPY']],
+  [
+    3009,
+    18,
+    723,
+    726,
+    'cliff',
+    [
+      'POLICY_OR_SCOPE_CHANGED',
+      'GENERATOR_CHANGED',
+      'DISTRIBUTION_SET_CHANGED',
+      'INCOMPLETE_EVIDENCE',
+    ],
+  ],
+  [3090, 7, 726, 726, 'cliff', ['UNVERIFIED_UPSTREAM', 'INCOMPLETE_EVIDENCE']],
+  [3093, 6, 726, 726, 'cliff', ['UNVERIFIED_BUNDLE']],
+];
+for (const [number, count, before, after, tier, expected] of historical) {
   const file = process.env['RIVER_SHADOW_' + number];
   if (file)
     test('historical replay #' + number, () => {
       const result = replay(number, JSON.parse(readFileSync(file, 'utf8')));
-      assert.equal(result.candidateTier, number === 2989 ? 'hill' : 'cliff');
       assert.equal(result.matched, true);
+      assert.equal(result.candidateTier, tier);
       assert.equal(result.withoutInputAssumption, 'cliff');
-      assert.deepEqual(result.outputs, [723, number === 2989 ? 723 : 726]);
-      assert.equal(result.files, number === 2989 ? 3 : 18);
-      for (const reason of number === 2989
-        ? ['VERIFIED_COPY']
-        : [
-            'POLICY_OR_SCOPE_CHANGED',
-            'GENERATOR_CHANGED',
-            'DISTRIBUTION_SET_CHANGED',
-            'INCOMPLETE_EVIDENCE',
-          ])
-        assert.ok(result.reasonCodes.includes(reason));
+      assert.deepEqual(result.outputs, [before, after]);
+      assert.equal(result.files, count);
+      for (const reason of expected) assert.ok(result.reasonCodes.includes(reason), reason);
+      if (number === 3093) assert.ok(!result.reasonCodes.includes('DISTRIBUTION_SET_CHANGED'));
     });
 }
 
@@ -328,4 +340,13 @@ test('R20 variant: unchanged unexpected output in both snapshots is still reject
   const result = shadow(e, p);
   assert.equal(result.candidateTier, 'cliff');
   assert.deepEqual(result.reasonCodes, ['DISTRIBUTION_SET_CHANGED']);
+});
+
+test('Changed bundle at a stable path is not a new distribution or a direct copy', () => {
+  const [e, p] = fixture(25);
+  const result = shadow(e, p);
+  assert.equal(result.candidateTier, 'cliff');
+  assert.ok(result.reasonCodes.includes('UNVERIFIED_BUNDLE'));
+  for (const code of ['SOURCE_NOT_CHANGED', 'DISTRIBUTION_SET_CHANGED'])
+    assert.ok(!result.reasonCodes.includes(code), code);
 });
