@@ -30,3 +30,25 @@ test('partial population and legacy coverage remain visible', () => {
   input.base = 'wrong';
   assert.throws(() => projectHandoff(manifest, input));
 });
+test('keep critical issues with empty findings and mark missing scope', () => {
+  const { manifest, input } = fixture();
+  input.issues = [{ id: 'alert', severity: 'critical', file: 'template' }];
+  input.reviewCoverage.fileScope.selected.pop();
+  input.evidence[0].method = 'grep';
+  const report = projectHandoff(manifest, input);
+  assert.equal(report.scopeComplete, false);
+  assert.equal(report.rows[1].execution, 'unknown');
+  assert.equal(report.rows[1].findings[0].severity, 'critical');
+});
+test('scope detects conflicts, duplicate and extra paths, including a valid space name', () => {
+  const { manifest, input } = fixture();
+  manifest.changes.push({ path: ' ' });
+  const selected = input.reviewCoverage.fileScope.selected;
+  selected.push(' ');
+  assert.equal(projectHandoff(manifest, input).scopeComplete, true);
+  for (const path of [' ', 'other', 'large']) {
+    selected.push(path);
+    assert.equal(projectHandoff(manifest, input).scopeComplete, false);
+    selected.pop();
+  }
+});

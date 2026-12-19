@@ -25,7 +25,7 @@ function resolveEvidence(path, bindings, evidence, manifest) {
       candidates.length !== 1 ||
       record.path !== path ||
       !sameRun(record, manifest) ||
-      !present(record.method) ||
+      !['integration', 'unit', 'e2e', 'startup', 'manual'].includes(record.method) ||
       !['observed', 'blocked', 'unexecuted'].includes(record.execution)
     ) {
       incomplete = true;
@@ -45,7 +45,10 @@ export function projectHandoff(manifest, input) {
   if (!sameRun(manifest, input)) throw new Error('Review identity mismatch');
   const { changes, base, head, runId } = manifest;
   const paths = new Set(changes.map((c) => c.path));
-  if (paths.size !== changes.length || [...paths].some((p) => !present(p)))
+  if (
+    paths.size !== changes.length ||
+    [...paths].some((p) => typeof p !== 'string' || !p.length || p.includes('\0'))
+  )
     throw new Error('Invalid change list');
   const coverage = input.reviewCoverage;
   const scope = coverage?.fileScope;
@@ -71,7 +74,7 @@ export function projectHandoff(manifest, input) {
     'path'
   );
   const findings = indexBy(
-    (input.findings ?? input.issues ?? []).map((f, i) => ({
+    [...(input.findings ?? []), ...(input.issues ?? [])].map((f, i) => ({
       path: f.file ?? f.location?.file ?? f.path,
       id: f.id ?? '#' + (i + 1),
       severity: f.severity ?? 'unknown',
@@ -105,6 +108,18 @@ export function projectHandoff(manifest, input) {
     head,
     complete: manifest.complete === true,
     scopeAvailable: !!scope,
+    scopeComplete:
+      Array.isArray(scope?.selected) &&
+      Array.isArray(scope?.excluded) &&
+      selected.size === scope.selected.length &&
+      selected.size + scope.excluded.length === paths.size &&
+      rows.every(
+        (row) =>
+          ['selected', 'configured_exclusion', 'diff_optimization'].includes(row.selection) &&
+          (row.selection === 'selected' || !row.units.length)
+      ) &&
+      !unmatched(units).length,
+    unmatchedBindings: unmatched(bindings).map(({ path, ref }) => ({ path, ref })),
     rows,
     unmatchedQuestions: unmatched(questions),
     unmatchedFindings: unmatched(findings),
