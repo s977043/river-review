@@ -64,6 +64,7 @@ function collect() {
     JSON.parse(
       execFileSync('gh', ['api', '--hostname', 'github.com', ...args], {
         encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
         timeout: 30000,
       })
     );
@@ -86,19 +87,30 @@ export function freeze(pool, seed) {
   return JSON.stringify({ seed, records, split }, null, 2) + '\n';
 }
 export function verify(bytes, pin) {
-  const { seed, records } = JSON.parse(bytes);
-  if (sha(bytes) !== pin || freeze(records, seed) !== bytes)
-    throw new Error('reservation mismatch');
+  if (sha(bytes) !== pin) throw new Error('reservation mismatch');
+  let parsed;
+  try {
+    parsed = JSON.parse(bytes);
+  } catch {
+    throw new Error('invalid private JSON');
+  }
+  const { seed, records } = parsed;
+  if (freeze(records, seed) !== bytes) throw new Error('reservation mismatch');
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [mode, path, pin] = process.argv.slice(2);
-  if (mode === 'verify') verify(readFileSync(path, 'utf8'), pin);
-  else if (mode === 'collect' || mode === 'freeze') {
-    const bytes = freeze(
-      mode === 'collect' ? collect() : JSON.parse(readFileSync(pin, 'utf8')),
-      randomBytes(32).toString('hex')
-    );
-    writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
-    console.log(sha(bytes));
-  } else throw new Error('expected collect, freeze or verify');
+  try {
+    const [mode, path, pin] = process.argv.slice(2);
+    if (mode === 'verify') verify(readFileSync(path, 'utf8'), pin);
+    else if (mode === 'collect' || mode === 'freeze') {
+      const bytes = freeze(
+        mode === 'collect' ? collect() : JSON.parse(readFileSync(pin, 'utf8')),
+        randomBytes(32).toString('hex')
+      );
+      writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
+      console.log(sha(bytes));
+    } else throw new Error('expected collect, freeze or verify');
+  } catch {
+    console.error('reservation failed');
+    process.exitCode = 1;
+  }
 }

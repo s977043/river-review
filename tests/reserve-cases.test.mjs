@@ -1,3 +1,8 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -70,4 +75,27 @@ function reserve(p) {
 test('requires a private draw seed', () => {
   assert.throws(() => draw(sample()), /seed/);
   assert.notDeepEqual(reserve(sample()).reserved, draw(sample(), '2'.repeat(64)).reserved);
+});
+
+test('reject malformed private JSON without logging any content', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'private-draw-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const input = join(folder, 'private.json');
+  const data = '{"pr":123,"SYNTHETIC_SECRET":bad}';
+  writeFileSync(input, data);
+  const tool = fileURLToPath(
+    new URL('../scripts/experiments/repeated-verification/reserve-cases.mjs', import.meta.url)
+  );
+  for (const args of [
+    ['verify', input, hash(data)],
+    ['freeze', join(folder, 'out'), input],
+  ]) {
+    const r = spawnSync(process.execPath, [tool, ...args], { encoding: 'utf8', timeout: 10000 });
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.doesNotMatch(r.stderr, /SYNTHETIC_SECRET|private\.json/);
+    assert.match(r.stderr, /reservation failed/);
+  }
+  assert.throws(() => verify(data, 'wrong'), /reservation mismatch/);
+  assert.throws(() => verify(data, hash(data)), /invalid private JSON/);
 });
