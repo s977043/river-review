@@ -11,7 +11,11 @@ export function applyPackets(cwd, snapshot, patches) {
   if (patches.length !== 4) throw new Error('expected four patches');
   const dir = mkdtempSync(join(tmpdir(), 'rr-replay-'));
   try {
-    const env = { ...process.env, GIT_INDEX_FILE: join(dir, 'index') };
+    const env = {
+      ...process.env,
+      GIT_NO_REPLACE_OBJECTS: '1',
+      GIT_INDEX_FILE: join(dir, 'index'),
+    };
     const git = (args, input) =>
       execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], {
         cwd,

@@ -47,6 +47,8 @@ const packets = routes.map((route, i) => ({
 }));
 test('reject altered results, duplicate routes and leaked fields', () => {
   assert.equal(verifyPackets(s, packets).length, 4);
+  const duplicate = { ...packets[3], digest: packets[1].digest };
+  assert.throws(() => verifyPackets(s, [...packets.slice(0, 3), duplicate]), /indistinguishable/);
   for (const delta of [
     { endTree: tree },
     { startTree: 'c'.repeat(40) },
@@ -148,6 +150,9 @@ test('apply real git, zero-context and hand-written patches without changing ind
     Buffer.concat([Buffer.from('manual patch\n'), plain]),
   ];
   assert.equal(applyPackets(cwd, snapshot, inputs).length, 4);
+  git('replace', head, base);
+  assert.equal(applyPackets(cwd, snapshot, inputs).length, 4);
+  git('replace', '-d', head);
   inputs[3] = Buffer.from(plain.toString().replace('+z', '+w'));
   assert.throws(() => applyPackets(cwd, snapshot, inputs), /unexpected patched tree/);
   assert.equal(git('status', '--porcelain').toString(), '');
@@ -188,6 +193,7 @@ test('canonical packet bytes reject equivalent patches carrying extra informatio
   assert.equal(checkRoutes(cwd, snap, inputs, ['C6-D1']).length, 4);
   assert.throws(() => checkRoutes(cwd, snap, inputs, ['+new']), /marker/);
   assert.throws(() => checkRoutes(cwd, snap, inputs, []), /missing/);
+  assert.throws(() => checkRoutes(cwd, snap, inputs, Array(1)), /missing/);
   assert.throws(
     () => checkRoutes(cwd, snap, [inputs[1], inputs[0], ...inputs.slice(2)], ['C6-D1']),
     /noncanonical/

@@ -60,3 +60,18 @@ Expected SHA-256: f5816c40d1ee53c57576997041a8fe5b28d9d2386447f4375141e6e5070298
 Use checkRoutes from replay-routes.mjs before accepting receipts. Supply four independently collected Buffers and evaluator-only forbidden strings. Canonical Git U3 and U0 plus system diff U3 and U1 constrain exact bytes on modified UTF-8 text files. U1 only constrains the hand-written input. Generated reference bytes never qualify as manual provenance. Unsupported files, extra headers, markers and identical routes stop this comparison. A miss on the marker list is not proof of semantic isolation. Inspect context separately. Never expose receipts or this directory to a reviewer.
 
 Use joinLedger from replay-ledger.mjs for ordered independent execution evidence, as illustrated by replay-dat-smoke.mjs. Bind the base instruction digest separately from packet bytes. Preserve exclusions and both ledgers for audit. DAT receives the six slots, including missing and timeout states. Retained IDs and correctness still require independent matching. No live data is sent by these helpers.
+
+## Eligibility audit (evaluator only, #3061 / DAT #370)
+
+Keep these notes out of reviewer packets. All nine labels remain unknown.
+For the final PR file lists, C1, C2, C3, C5 and C8 include source maps outside
+the renderer allowlist. C9 adds files and lacks confirmed event provenance.
+Exclude these full changes from the current route comparison. Do not silently
+drop files or treat a projection as a whole PR. Recheck at the exact event SHA.
+
+C4, C6 and C7 are format candidates only. For C6 the tests for missing option
+values and a thrown library error do not establish CLI exit codes for invalid
+refs or counts. C4 and C7 still need independent clean adjudication.
+C7 includes contemporary tests. Check contextual hints separately from literal
+marker scanning. Four distinct digests do not attest independent authorship.
+Require a separately sourced manual patch before admitting a B3 block.

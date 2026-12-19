@@ -76,7 +76,7 @@ export function checkRoutes(cwd, snapshot, inputs, forbidden) {
   if (
     !Array.isArray(forbidden) ||
     !forbidden.length ||
-    forbidden.some((x) => typeof x !== 'string' || !x.trim())
+    Array.from(forbidden).some((x) => typeof x !== 'string' || !x.trim())
   )
     throw new Error('missing evaluator markers');
   const expected = renderRoutes(cwd, snapshot);
