@@ -874,3 +874,25 @@ describe('profile persistence under unknown QA independence', () => {
     });
   }
 });
+
+test('production audit retains reported failures when the AC population is undetermined', async () => {
+  const { evidence, population } = twoCriteria();
+  const audit = await auditQaEvidence({
+    evidence: JSON.stringify(evidence),
+    population,
+    observed: BASE.context.observed,
+    roots: ROOTS,
+  });
+  assert.equal(audit.accepted, true);
+  const qa = classifyQaAudit(audit);
+  assert.equal(qa.outcome, 'population-undetermined');
+  assert.deepEqual(qa.confirmedFailures, []);
+  // An empty confirmed list must not erase a reported FAIL from the audit.
+  assert.deepEqual(
+    audit.criteria.map(({ acId, status, verified }) => ({ acId, status, verified })),
+    [
+      { acId: 'AC-1', status: 'PASS', verified: false },
+      { acId: 'AC-2', status: 'FAIL', verified: false },
+    ]
+  );
+});
