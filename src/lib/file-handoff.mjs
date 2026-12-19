@@ -88,7 +88,9 @@ export function projectHandoff(manifest, input) {
       ? 'conflict'
       : selected.has(path)
         ? 'selected'
-        : (reasons[0]?.reasonCode ?? 'unknown');
+        : ['configured_exclusion', 'diff_optimization'].includes(reasons[0]?.reasonCode)
+          ? reasons[0].reasonCode
+          : 'unknown';
     return {
       path,
       status,

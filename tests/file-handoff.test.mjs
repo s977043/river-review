@@ -52,3 +52,10 @@ test('scope detects conflicts, duplicate and extra paths, including a valid spac
     selected.pop();
   }
 });
+test('unknown exclusion reasons cannot assert selection', () => {
+  const { manifest, input } = fixture();
+  input.reviewCoverage.fileScope.excluded[0].reasonCode = 'selected';
+  const result = projectHandoff(manifest, input);
+  assert.equal(result.rows[2].selection, 'unknown');
+  assert.equal(result.scopeComplete, false);
+});
