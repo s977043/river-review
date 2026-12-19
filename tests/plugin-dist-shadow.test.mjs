@@ -28,7 +28,9 @@ function compare(problems, inputs, sources) {
         ? 'scope changed'
         : (problems[0] ?? 'match');
   const output = problems === null ? 'unknown' : reason === 'match' ? 'hill' : 'cliff';
-  const highest = sources.some((name) => sourceTiers.get(name) !== 'hill') ? 'cliff' : 'hill';
+  const highest = sources.some((name) => !['hill', 'field'].includes(sourceTiers.get(name)))
+    ? 'cliff'
+    : 'hill';
   // Inheritance starts from each copied source, independent of output tier.
   const inherited = inherit(problems, scopeChanged, sources);
   const outputPR = highest === 'cliff' ? 'cliff' : output;
