@@ -86,3 +86,22 @@ test('late protected operation in a large change', () => {
   assert.equal(group.cases[0].hypothesis, 'cliff');
   assert.equal(group.cases[0].candidate, false);
 });
+
+for (const patch of [
+  { base: '0'.repeat(40) },
+  { mergeBase: '0'.repeat(40) },
+  { head: '0'.repeat(40) },
+  { mergeBase: head },
+  { base: head },
+]) {
+  test('exclude invalid snapshot even with matching evidence ' + JSON.stringify(patch), () => {
+    const row = { ...sample, ...patch };
+    row.policy = row.base;
+    row.evidence = { revision: row.head, complete: true };
+    row.oracle = { revision: row.head, independent: true, humanRequired: true };
+    const [s] = evaluateShadow([row]);
+    assert.ok(s.cases[0].reasons.includes('snapshot'));
+    assert.equal(s.cases[0].candidate, false);
+    assert.equal(s.n, 0);
+  });
+}
