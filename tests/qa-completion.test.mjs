@@ -889,7 +889,9 @@ test('production audit retains reported failures when the AC population is undet
   assert.deepEqual(qa.confirmedFailures, []);
   // An empty confirmed list must not erase a reported FAIL from the audit.
   assert.deepEqual(
-    audit.criteria.map(({ acId, status, verified }) => ({ acId, status, verified })),
+    audit.criteria
+      .map(({ acId, status, verified }) => ({ acId, status, verified }))
+      .sort((a, b) => a.acId.localeCompare(b.acId)),
     [
       { acId: 'AC-1', status: 'PASS', verified: false },
       { acId: 'AC-2', status: 'FAIL', verified: false },
