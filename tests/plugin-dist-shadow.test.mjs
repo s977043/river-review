@@ -12,6 +12,7 @@ const cliff = 'agents/river-review.md';
 const sourceTiers = new Map([
   [hill, 'hill'],
   [cliff, 'cliff'],
+  ['synthetic-field', 'field'],
 ]);
 
 // Compare the output rule at file level with inheritance, then apply the
@@ -28,9 +29,19 @@ function compare(problems, inputs, sources) {
         : (problems[0] ?? 'match');
   const output = problems === null ? 'unknown' : reason === 'match' ? 'hill' : 'cliff';
   const highest = sources.some((name) => sourceTiers.get(name) !== 'hill') ? 'cliff' : 'hill';
-  const inherited = highest === 'cliff' ? 'cliff' : output;
+  // Inheritance starts from each copied source, independent of output tier.
+  const inherited = inherit(problems, scopeChanged, sources);
   const outputPR = highest === 'cliff' ? 'cliff' : output;
   return { current: 'cliff', output, outputPR, inherited, reason };
+}
+
+function inherit(problems, scopeChanged, sources) {
+  if (scopeChanged || !sources.length) return 'cliff';
+  if (sources.some((name) => !sourceTiers.has(name) || sourceTiers.get(name) === 'cliff'))
+    return 'cliff';
+  if (problems === null) return 'unknown';
+  if (problems.length) return 'cliff';
+  return sources.some((name) => sourceTiers.get(name) === 'hill') ? 'hill' : 'field';
 }
 
 const cases = [
@@ -88,4 +99,12 @@ test('known cliff source survives generation failure', () => {
     inherited: 'cliff',
     reason: 'generation failed',
   });
+});
+
+test('hypothetical field source distinguishes the two proposals', () => {
+  // Not a real plugin input or an ADR change.
+  const result = compare([], PLUGIN_INPUTS, ['synthetic-field']);
+  assert.equal(result.outputPR, 'hill');
+  assert.equal(result.inherited, 'field');
+  assert.equal(result.current, 'cliff');
 });
