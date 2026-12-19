@@ -9,6 +9,8 @@ DAT_ROOT=/absolute/path/to/dynamic-agent-topology bash replay-dat-smoke.sh
 
 Expected synthetic output: six attempts, 18 tokens, 60 micro-units, zero recall deltas and B3 aggregation loss of a. The smoke test rekeys the fixture and runs the RR ledger with synthetic evidence before measuring. A1 is a reference to the first A3 pass.
 
+The same command checks incremental gains, equal recall with a lost critical ID, zero deltas with a shared critical miss, and rejection of reused execution references. These synthetic assignments test the transport and scoring contract only. A nonempty finding list does not establish that a particular ID was correctly matched.
+
 ## Evidence boundaries
 
 - review-sources.json is evaluator-only inventory from PR metadata and review events. unavailableAt is a failed Copilot request. None of the reported bases, final heads or timestamps establish the reviewed revision. C9 is an ancestor of the PR head (two commits behind). Keep all cases unknown until the review event, exact revisions, specification, evidence visibility and independent adjudication are verified. Never distribute this inventory or cases.json to reviewers.

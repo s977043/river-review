@@ -32,6 +32,12 @@ export function joinLedger(snapshot, packets, repeat, slots, condition, passes) 
       if (row.status === 'timeout' && pass.status !== 'timed_out')
         throw new Error('timeout mismatch');
       if (row.status === 'failed' && pass.status !== 'failed') throw new Error('failure mismatch');
+      if (
+        row.status === 'ok' &&
+        !pass.findings?.length &&
+        (row.matches.length || row.falsePositives.length)
+      )
+        throw new Error('adjudication without findings');
       group.push(pass);
     }
     const ledger = evaluateRepeatedReview({

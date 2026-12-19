@@ -63,6 +63,7 @@ export function verifyPackets(snapshot, packets) {
       'tree mismatch'
     );
   }
+  requireValid(new Set(packets.map((p) => p.digest)).size === 4, 'indistinguishable routes');
   requireValid(first.digest === snapshot.diffDigest, 'diff mismatch');
   return packets.map((p) => p.digest);
 }
@@ -105,6 +106,7 @@ export function toRows(snapshot, packets, repeat, slots) {
       requireValid(
         typeof row.executionRef === 'string' &&
           row.executionRef.trim() &&
+          row.executionRef === row.executionRef.trim() &&
           !refs.has(row.executionRef),
         'invalid execution reference'
       );
@@ -117,6 +119,7 @@ export function toRows(snapshot, packets, repeat, slots) {
           m.condition === condition &&
           typeof m.runId === 'string' &&
           m.runId.trim() &&
+          m.runId === m.runId.trim() &&
           !runs.has(m.runId),
         'invalid run'
       );

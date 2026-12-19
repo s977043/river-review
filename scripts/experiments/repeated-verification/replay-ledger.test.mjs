@@ -108,3 +108,29 @@ test('missing and timed out attempts remain visible', () => {
   assert.equal(b.validPassCount, 1);
   assert.equal(b.excluded[0].reason, 'timed-out');
 });
+
+test('reject adjudications without any observed finding', () => {
+  for (const key of ['matches', 'falsePositives']) {
+    const f = fixture();
+    f.slots[0].row[key] = ['a'];
+    assert.throws(f.measure, /without findings/);
+  }
+});
+
+test('reject indistinguishable packet receipts before slot binding', () => {
+  const { slots, passes } = fixture();
+  const repeated = packets.map((p) => ({ ...p, digest: s.diffDigest }));
+  for (const entry of [...slots, ...passes]) entry.digest = s.diffDigest;
+  assert.throws(() => joinLedger(s, repeated, 1, slots, condition, passes), /indistinguishable/);
+});
+
+test('reject duplicate and padded execution and run IDs across arms', () => {
+  for (const pad of ['', ' ', '\t']) {
+    const f = fixture();
+    f.slots[3].row.executionRef = f.passes[3].pass.executionId = '0' + pad;
+    assert.throws(f.measure, /invalid execution reference/);
+    const g = fixture();
+    g.slots[3].row.evaluation.metadata.runId = g.passes[3].runId = 'run0' + pad;
+    assert.throws(g.measure, /invalid run/);
+  }
+});
