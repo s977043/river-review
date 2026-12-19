@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { evaluateShadow } from '../scripts/experiments/risk-shadow.mjs';
 import { snapshotId } from '../scripts/experiments/repeated-verification/replay-check.mjs';
 import {
   inventoryRows,
@@ -93,31 +94,24 @@ test('defect and human oversight are independent axes', () => {
   assert.equal(row.oracle.humanRequired, true);
 });
 
-// #3102 may land after this adapter. Run automatically when co-installed.
-const shadow = new URL('../scripts/experiments/risk-shadow.mjs', import.meta.url);
-test(
-  'replay to #3100 shadow denominator',
-  { skip: existsSync(shadow) ? false : 'requires #3102' },
-  async () => {
-    const { evaluateShadow } = await import(shadow.href);
-    const missing = packet(103);
-    missing.votes = [];
-    const stale = packet(104);
-    stale.observation.evidence.snapshotId = 'stale';
-    const [s, r] = evaluateShadow([
-      ...inventoryRows(inventory),
-      ...calibrationRows([packet(), packet(102, true), missing, stale], holdout),
-    ]);
-    assert.equal(r.unknown, 9);
-    assert.equal(
-      r.cases.some((c) => c.candidate),
-      false
-    );
-    assert.deepEqual([r.n, r.rate, r.wilson95], [0, null, null]);
-    assert.deepEqual([s.n, s.errors, s.unknown, s.rate], [2, ['C102'], 1, 0.5]);
-    assert.ok(s.cases[3].reasons.includes('evidence'));
-  }
-);
+test('replay to #3100 shadow denominator', () => {
+  const missing = packet(103);
+  missing.votes = [];
+  const stale = packet(104);
+  stale.observation.evidence.snapshotId = 'stale';
+  const [s, r] = evaluateShadow([
+    ...inventoryRows(inventory),
+    ...calibrationRows([packet(), packet(102, true), missing, stale], holdout),
+  ]);
+  assert.equal(r.unknown, 9);
+  assert.equal(
+    r.cases.some((c) => c.candidate),
+    false
+  );
+  assert.deepEqual([r.n, r.rate, r.wilson95], [0, null, null]);
+  assert.deepEqual([s.n, s.errors, s.unknown, s.rate], [2, ['C102'], 1, 0.5]);
+  assert.ok(s.cases[3].reasons.includes('evidence'));
+});
 
 test('no empty split, duplicates or shared root cause', () => {
   assert.throws(() => calibrationRows([packet()], []), /holdout/);
