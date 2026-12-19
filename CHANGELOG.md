@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.148.0](https://github.com/s977043/river-review/compare/v1.147.1...v1.148.0) (2026-12-19)
+
+
+### Features
+
+* **cli:** QAのPASS・検証済み件数・完了判定とホスト側の制約を区別する ([#3090](https://github.com/s977043/river-review/issues/3090)) ([bf0013e](https://github.com/s977043/river-review/commit/bf0013ed3239d94f741fa7eea975793ed599f1d1))
+* JUnitの全件不一致を警告し、指定時に照合例を表示する ([#3092](https://github.com/s977043/river-review/issues/3092)) ([706f171](https://github.com/s977043/river-review/commit/706f1719c7cd879fac8bf9c8f6e8944dc40221db))
+* JUnit変換時に実行元のrunnerとOSを指定できるようにする ([#3093](https://github.com/s977043/river-review/issues/3093)) ([5322ac7](https://github.com/s977043/river-review/commit/5322ac7aa5e25eeef4e3914c58cc91d0c16c9c41))
+
+
+### Bug Fixes
+
+* **cli:** create skill の指定版を両方の生成ファイルに反映する ([#3036](https://github.com/s977043/river-review/issues/3036)) ([#3064](https://github.com/s977043/river-review/issues/3064)) ([da19e3f](https://github.com/s977043/river-review/commit/da19e3f5bd0f6598b2b82879830435ebd8fe6955))
+* **cli:** npm link 後も差分が出ないよう CLI を実行可能にする ([#3037](https://github.com/s977043/river-review/issues/3037)) ([#3063](https://github.com/s977043/river-review/issues/3063)) ([92904ab](https://github.com/s977043/river-review/commit/92904abe7a52dc4b40bb09e645907843b12d9a5f))
+* 強制選択に実行制限を適用し、CLI の diffText 配線を回帰検証 ([#3086](https://github.com/s977043/river-review/issues/3086)) ([0353f41](https://github.com/s977043/river-review/commit/0353f413f339f6d583e2c6a9ca5f356c02b578f0))
+
 ## [1.147.1](https://github.com/s977043/river-review/compare/v1.147.0...v1.147.1) (2026-12-17)
 
 
