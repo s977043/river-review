@@ -1,0 +1,189 @@
+[
+  {
+    "caseId": "C1",
+    "pr": 2518,
+    "source": "166990786247f7f51705e9a078e8b56ff9e07e2e",
+    "merged": "166990786247f7f51705e9a078e8b56ff9e07e2e",
+    "reportedBase": "fb541e81904b8598dd8cdbb45b0493377a601203",
+    "finalHead": "a8aa3f61302a2c4f092034846fdcbd849cf67116",
+    "status": "unknown",
+    "reason": "CI checkout only; no verified review event",
+    "unavailableAt": "2026-10-05T03:16:54Z",
+    "mergeBase": "c4ecad3d9f60d0f6495d92a6ca1db5433205778d",
+    "specAtHead": [
+      "tests/review-coverage.test.mjs",
+      "tests/review-differ-coverage-wiring.test.mjs"
+    ],
+    "ciObservation": {
+      "job": 111601419226,
+      "checkout": "fc4028d527cf5e7d0df0f04f4ebe0879b9a2cb94",
+      "at": "2026-10-05T03:16:55.6929117Z"
+    },
+    "reviewObservation": null,
+    "followUp": "cebc9f2b3d09bc229000c07546cb8c0269227ae1"
+  },
+  {
+    "caseId": "C2",
+    "pr": 2339,
+    "source": "2e6fbe3f9eb526078eb366622611cfa37543b8bc",
+    "merged": "2e6fbe3f9eb526078eb366622611cfa37543b8bc",
+    "reportedBase": "70d1b44bdb7cefd2d6fa87739be0bea1ae984f2f",
+    "finalHead": "f2dfd92149d8d21028306cacb2e260027ffadabc",
+    "status": "unknown",
+    "reason": "CI checkout only; no verified review event",
+    "unavailableAt": "2026-09-20T08:59:13Z",
+    "mergeBase": "70d1b44bdb7cefd2d6fa87739be0bea1ae984f2f",
+    "specAtHead": ["tests/finding-critic-stage.test.mjs"],
+    "ciObservation": {
+      "job": 106060535705,
+      "checkout": "1f823b194462c604add1faea770eadeb74161437",
+      "at": "2026-09-20T10:03:20.3019562Z"
+    },
+    "reviewObservation": null,
+    "followUp": "41f19c244a8c46095d197e7156fac3d5e75d1253"
+  },
+  {
+    "caseId": "C3",
+    "pr": 2428,
+    "source": "2ecff31bacea5fd2d4a9655c69e89b21a8e6ee42",
+    "merged": "2ecff31bacea5fd2d4a9655c69e89b21a8e6ee42",
+    "reportedBase": "b49af443170bad45139e7ef10d1a16f9da18afa2",
+    "finalHead": "3d0f8164e3d8af8e0d4d55e5fd9b98fce125b447",
+    "status": "unknown",
+    "reason": "CI checkout only; no verified review event",
+    "unavailableAt": "2026-09-24T02:38:44Z",
+    "mergeBase": "b49af443170bad45139e7ef10d1a16f9da18afa2",
+    "specAtHead": ["tests/suppression-active-revoke.test.mjs"],
+    "ciObservation": {
+      "job": 107470558852,
+      "checkout": "04fb00f05100a73a51ef69fc060f54ffb47afaaf",
+      "at": "2026-09-24T02:38:47.8671053Z"
+    },
+    "reviewObservation": null,
+    "followUp": "abc6baf1a55359df8427296283fa89c9a0f780cb"
+  },
+  {
+    "caseId": "C4",
+    "pr": 2678,
+    "source": "0685d961e86eef2cc1d6991bf1c534fd06691c94",
+    "merged": "0685d961e86eef2cc1d6991bf1c534fd06691c94",
+    "reportedBase": "e0a0decadd972dab1232d964af2d9e9fd654fa3e",
+    "finalHead": "b29457eeba233b78b29503b4a72ea0a65e59a70a",
+    "status": "unknown",
+    "reason": "CI checkout only; no verified review event",
+    "unavailableAt": "2026-10-12T11:57:40Z",
+    "mergeBase": "e0a0decadd972dab1232d964af2d9e9fd654fa3e",
+    "specAtHead": ["tests/harness-permission-prompt-report.test.mjs"],
+    "ciObservation": {
+      "job": 114799881841,
+      "checkout": "b64a6a8209dd6a9da5a1a0a54e2d4e73da8d468a",
+      "at": "2026-10-12T11:57:43.8768748Z"
+    },
+    "reviewObservation": null
+  },
+  {
+    "caseId": "C5",
+    "pr": 2435,
+    "source": "e5a5c26a46fc125924a178a1c5e56c8ec7d4bdc2",
+    "merged": "e5a5c26a46fc125924a178a1c5e56c8ec7d4bdc2",
+    "reportedBase": "2f7eec3b37f8807a657f5018684c239f14f187da",
+    "finalHead": "590c10229b6e32f2e5992b154075b5de8ffa92cc",
+    "status": "unknown",
+    "reason": "CI checkout only; no verified review event",
+    "unavailableAt": "2026-09-24T08:25:40Z",
+    "mergeBase": "2f7eec3b37f8807a657f5018684c239f14f187da",
+    "specAtHead": [
+      "tests/render-markdown-digest.test.mjs",
+      "tests/review-coverage-surface.test.mjs",
+      "tests/review-coverage.test.mjs"
+    ],
+    "ciObservation": {
+      "job": 107553826921,
+      "checkout": "39a6e80b27b149ef46b18e49c1d2bb36733dd6f5",
+      "at": "2026-09-24T08:25:45.5188007Z"
+    },
+    "reviewObservation": null,
+    "followUp": "8e205b299d95aefb62362624eed09a6de76cdb08"
+  },
+  {
+    "caseId": "C6",
+    "pr": 2561,
+    "source": "340bfbbd61690dc778791db363929224983c69b4",
+    "merged": "340bfbbd61690dc778791db363929224983c69b4",
+    "reportedBase": "b8981236c04d55fec7ef0de3fd9adcdc1e3d6934",
+    "finalHead": "b2ba93a2d8eb73c8a09c5e7b0866b1dfdfb5595d",
+    "status": "unknown",
+    "reason": "CI checkout only; no verified review event",
+    "unavailableAt": "2026-10-06T23:54:04Z",
+    "mergeBase": "b8981236c04d55fec7ef0de3fd9adcdc1e3d6934",
+    "specAtHead": [
+      "tests/after-change-dogfood.test.mjs",
+      "tests/check-skill-version-bump.test.mjs"
+    ],
+    "ciObservation": {
+      "job": 113086310140,
+      "checkout": "3dc75d6361b90e433e7deb38b1cdc526b18c9937",
+      "at": "2026-10-08T00:28:23.4571036Z"
+    },
+    "reviewObservation": null,
+    "followUp": "ca5bc6d77bfddada73d5a55a847c90787bb406fb"
+  },
+  {
+    "caseId": "C7",
+    "pr": 2863,
+    "source": "d106a5582c1e85da60625cfe7662e2ef7478a879",
+    "merged": "d106a5582c1e85da60625cfe7662e2ef7478a879",
+    "reportedBase": "9fbc6f4db335eed21b8f1e345a5b74bea2a32607",
+    "finalHead": "50763f3571670348dbf64ab5f2176218cac36ebd",
+    "status": "unknown",
+    "reason": "static review only; scoped clean adjudication pending",
+    "unavailableAt": "2026-11-05T10:56:57Z",
+    "mergeBase": "9fbc6f4db335eed21b8f1e345a5b74bea2a32607",
+    "specAtHead": ["tests/convergence-efficiency.test.mjs"],
+    "ciObservation": {
+      "job": 127200220720,
+      "checkout": "fb3f7de348f09b7648897f6f391ef1f9ef17cd9a",
+      "at": "2026-11-05T10:51:17.0374822Z"
+    },
+    "reviewObservation": {
+      "job": 127203380717,
+      "at": "2026-11-05T10:58:23Z",
+      "checkout": "fb3f7de348f09b7648897f6f391ef1f9ef17cd9a",
+      "semanticReview": false
+    }
+  },
+  {
+    "caseId": "C8",
+    "pr": 2602,
+    "source": "1400bcc47b40853b717f38ff55adf37927c4dd31",
+    "merged": "1400bcc47b40853b717f38ff55adf37927c4dd31",
+    "reportedBase": "d9ff6b49c1ce5a9ccbb3c1bc1ef6166140587860",
+    "finalHead": "66478881a6e29ffa3d79a31ef54a58ddcad1f641",
+    "status": "unknown",
+    "reason": "CI checkout only; no verified review event",
+    "unavailableAt": "2026-10-08T09:22:12Z",
+    "mergeBase": "d9ff6b49c1ce5a9ccbb3c1bc1ef6166140587860",
+    "specAtHead": ["tests/execution-strategy-shadow.test.mjs"],
+    "ciObservation": {
+      "job": 113242854468,
+      "checkout": "9f41b598485e917edf90483d174ab6abb9adae6b",
+      "at": "2026-10-08T09:27:12.9183155Z"
+    },
+    "reviewObservation": null
+  },
+  {
+    "caseId": "C9",
+    "pr": 2290,
+    "source": "830d132772435b874737c0bdae8f0ac07b00bb56",
+    "merged": "41ea559bdee960c696d53a252a68e17a8ea1f25e",
+    "reportedBase": "09d3c23f496bd88cfd21f9fc854edf834798e08a",
+    "finalHead": "205dba35d0836bc06b5b1362eb43e421a24f434b",
+    "status": "unknown",
+    "reason": "source predates final head; checkout and review not verified",
+    "unavailableAt": "2026-09-17T03:58:26Z",
+    "mergeBase": "09d3c23f496bd88cfd21f9fc854edf834798e08a",
+    "specAtHead": ["tests/reviewer-independence.test.mjs"],
+    "ciObservation": null,
+    "reviewObservation": null
+  }
+]
