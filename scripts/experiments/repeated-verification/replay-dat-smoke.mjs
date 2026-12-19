@@ -1,6 +1,7 @@
 // Run from this directory with DAT's synthetic fixture on stdin.
+import { joinLedger } from './replay-ledger.mjs';
 import { readFileSync } from 'node:fs';
-import { snapshotId, toRows } from './replay-check.mjs';
+import { snapshotId } from './replay-check.mjs';
 const fixture = JSON.parse(readFileSync(0, 'utf8'));
 const snapshot = {
   caseId: 'C1',
@@ -26,4 +27,36 @@ const slots = ['A3', 'B3'].flatMap((condition) =>
     return { condition, pass: i + 1, attempt: 1, blockId, route, digest, row };
   })
 );
-process.stdout.write(JSON.stringify(toRows(snapshot, packets, 1, slots)));
+// Synthetic execution evidence only. Production callers must supply real pass records.
+const condition = {
+  instructionDigest: 'fixture',
+  skillVersion: '1',
+  model: 'fixture',
+  harness: 'fixture',
+};
+const passes = slots.map(({ condition: name, pass: slot, route, digest, row }) => ({
+  condition: name,
+  slot,
+  route,
+  digest,
+  blockId,
+  runId: row.evaluation.metadata.runId,
+  pass: {
+    snapshotDigest: snapshotId(snapshot),
+    executionId: row.executionRef,
+    condition,
+    cached: false,
+    status: 'completed',
+    findings: [{ title: 'fixture', severity: 'major', file: 'demo.js', line: 1 }],
+    record: {
+      llmNotExecuted: false,
+      reviewCoverage: { status: 'complete', requiredUnits: 1, completedRequiredUnits: 1 },
+    },
+  },
+}));
+const { rows, ledgers } = joinLedger(snapshot, packets, 1, slots, condition, passes);
+for (const l of Object.values(ledgers)) {
+  if (l.validPassCount !== 3 || l.findings.length !== 1 || l.findings[0].occurrences.length !== 3)
+    throw new Error('unexpected ledger aggregation');
+}
+process.stdout.write(JSON.stringify(rows));

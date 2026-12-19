@@ -1,3 +1,4 @@
+import { checkRoutes, renderRoutes } from './replay-routes.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { snapshotId, toRows, verifyPackets } from './replay-check.mjs';
@@ -150,4 +151,47 @@ test('apply real git, zero-context and hand-written patches without changing ind
   inputs[3] = Buffer.from(plain.toString().replace('+z', '+w'));
   assert.throws(() => applyPackets(cwd, snapshot, inputs), /unexpected patched tree/);
   assert.equal(git('status', '--porcelain').toString(), '');
+});
+
+test('canonical packet bytes reject equivalent patches carrying extra information', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'rr-input-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=test',
+        '-c',
+        'user.email=test@example.invalid',
+        '-c',
+        'commit.gpgsign=false',
+        '-c',
+        'core.hooksPath=/dev/null',
+        ...args,
+      ],
+      { cwd }
+    );
+  git('init', '-q', '--object-format=sha1');
+  const commit = (v) => {
+    writeFileSync(join(cwd, 'file.js'), 'a\nb\nc\n' + v + '\nd\ne\nf\n');
+    git('add', 'file.js');
+    git('commit', '-qm', 'fixture');
+    return git('rev-parse', 'HEAD').toString().trim();
+  };
+  const base = commit('old'),
+    head = commit('new');
+  const snap = { ...s, base, head, mergeBase: base };
+  const inputs = renderRoutes(cwd, snap);
+  snap.diffDigest = createHash('sha256').update(inputs[0]).digest('hex');
+  inputs[3] = Buffer.from('--- a/file.js\n+++ b/file.js\n@@ -3,3 +3,3 @@\n c\n-old\n+new\n d\n');
+  assert.equal(checkRoutes(cwd, snap, inputs, ['C6-D1']).length, 4);
+  assert.throws(() => checkRoutes(cwd, snap, inputs, ['+new']), /marker/);
+  assert.throws(() => checkRoutes(cwd, snap, inputs, []), /missing/);
+  assert.throws(
+    () => checkRoutes(cwd, snap, [inputs[1], inputs[0], ...inputs.slice(2)], ['C6-D1']),
+    /noncanonical/
+  );
+  inputs[3] = Buffer.concat([Buffer.from('fixedBy: later\n'), inputs[3]]);
+  assert.throws(() => checkRoutes(cwd, snap, inputs, ['C6-D1']), /noncanonical/);
 });
