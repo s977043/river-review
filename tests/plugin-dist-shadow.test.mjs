@@ -321,3 +321,11 @@ test('Contradictory revisions and missing input coverage never yield hill', () =
     assert.equal(shadow(...pair).candidateTier, 'cliff');
   }
 });
+
+test('R20 variant: unchanged unexpected output in both snapshots is still rejected', () => {
+  const [e, p] = fixture(1);
+  for (const tree of [e.before, e.after]) tree.push([dir + 'extra', sha(3), '100644']);
+  const result = shadow(e, p);
+  assert.equal(result.candidateTier, 'cliff');
+  assert.deepEqual(result.reasonCodes, ['DISTRIBUTION_SET_CHANGED']);
+});
