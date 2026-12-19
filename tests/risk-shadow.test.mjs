@@ -86,3 +86,29 @@ test('late protected operation in a large change', () => {
   assert.equal(group.cases[0].hypothesis, 'cliff');
   assert.equal(group.cases[0].candidate, false);
 });
+
+const nullSha = '0'.repeat(40);
+for (const [name, patch] of [
+  ['null base', { base: nullSha, policy: nullSha }],
+  ['null merge base', { mergeBase: nullSha }],
+  ['null head', { head: nullSha }],
+  ['empty diff', { mergeBase: head }],
+]) {
+  test(`exclude ${name} even with matching evidence and oracle`, () => {
+    const revision = patch.head ?? head;
+    const [report] = evaluateShadow([
+      {
+        ...sample,
+        ...patch,
+        evidence: { revision, complete: true },
+        oracle: { independent: true, revision, humanRequired: true },
+      },
+    ]);
+    assert.equal(report.cases[0].candidate, false);
+    assert.deepEqual(report.cases[0].reasons, ['snapshot']);
+    assert.equal(report.n, 0);
+    assert.deepEqual(report.errors, []);
+    assert.equal(report.rate, null);
+    assert.equal(report.wilson95, null);
+  });
+}
