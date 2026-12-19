@@ -27,7 +27,7 @@ const writer = `
   const [path, stop] = process.argv.slice(1);
   const row = JSON.parse(readFileSync(0, 'utf8'));
   const db = new DatabaseSync(path);
-  db.exec('PRAGMA synchronous=FULL; BEGIN IMMEDIATE');
+  db.exec('PRAGMA synchronous=FULL; PRAGMA cache_size=5; BEGIN IMMEDIATE');
   const result = db.prepare('INSERT INTO captures VALUES (?, ?, ?, ?) ON CONFLICT(slot) DO NOTHING')
     .run(...row);
   if (!result.changes) {
@@ -35,6 +35,8 @@ const writer = `
     db.close();
     process.exitCode = 24;
   } else {
+    // Force dirty pages out before interruption so recovery needs the rollback journal.
+    if (stop === 'before') db.exec("UPDATE captures SET bytes=zeroblob(262144) WHERE slot='B'");
     if (stop === 'after') db.exec('COMMIT');
     process.kill(process.pid, 'SIGKILL');
   }
@@ -52,7 +54,8 @@ function capture(path, row, stop, duplicate = false) {
 }
 
 function read(path, slot, version) {
-  const db = new DatabaseSync(path, { readOnly: true });
+  // SQLite may need to roll back an interrupted writer before the first SELECT.
+  const db = new DatabaseSync(path);
   try {
     const row = db.prepare('SELECT * FROM captures WHERE slot = ?').get(slot);
     if (!row || row.version !== version || digest(row.bytes) !== row.sha) return null;
@@ -79,6 +82,7 @@ async function checkCompletion(bytes, expected) {
   } else {
     assert.equal(finalAudit, null);
   }
+  const scopes = [];
   for (const purpose of ['task-completion', 'final-convergence']) {
     const task = purpose === 'task-completion';
     const parts = task
@@ -102,9 +106,11 @@ async function checkCompletion(bytes, expected) {
     assert.equal(prepared.ok, true, prepared.message);
     assert.equal(Boolean(prepared.qaArtifact), expected !== null);
     const { assessment } = prepared.capability({ document: { intent: { purpose } } });
+    scopes.push(assessment.scope);
     assert.equal(assessment.state, 'UNVERIFIED');
     assert.equal(assessment.verification.acceptanceCriteria.verified, 0);
   }
+  assert.deepEqual(scopes, ['task', 'final']);
 }
 
 test('restart keeps B failure across a duplicate commit without falling back to A', async (t) => {
@@ -136,6 +142,18 @@ test('restart keeps B failure across a duplicate commit without falling back to 
   capture(path, ['B', 'retry', pass, digest(pass)], 'after', true);
   await checkCompletion(read(path, 'B', 'vB'), 'FAIL');
   await checkCompletion(read(path, 'B', 'vA'), null);
+  const reopened = new DatabaseSync(path);
+  try {
+    assert.throws(
+      () =>
+        reopened
+          .prepare('INSERT INTO captures VALUES (?, ?, ?, ?)')
+          .run('C', 'vB', pass, digest(pass)),
+      /UNIQUE constraint failed: captures.version/
+    );
+  } finally {
+    reopened.close();
+  }
   capture(path, ['C', 'vC', pass, digest(fail)], 'after');
   await checkCompletion(read(path, 'C', 'vC'), null);
 });
