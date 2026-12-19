@@ -93,6 +93,7 @@ for (const [name, patch] of [
   ['null merge base', { mergeBase: nullSha }],
   ['null head', { head: nullSha }],
   ['empty diff', { mergeBase: head }],
+  ['identical endpoints with inconsistent merge base', { base: head, policy: head }],
 ]) {
   test(`exclude ${name} even with matching evidence and oracle`, () => {
     const revision = patch.head ?? head;

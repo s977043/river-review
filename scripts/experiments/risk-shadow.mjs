@@ -26,7 +26,8 @@ function observe(row) {
   const hypothesis = validOperations
     ? tiers[operations.reduce((max, op) => Math.max(max, tiers.indexOf(risk.get(op))), 0)]
     : 'unknown';
-  if (![base, mergeBase, head].every(sha) || policy !== base || mergeBase === head) {
+  const emptyRange = base === head || mergeBase === head;
+  if (![base, mergeBase, head].every(sha) || policy !== base || emptyRange) {
     reasons.push('snapshot');
   }
   if (!validOperations) reasons.push('operation');
