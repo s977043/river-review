@@ -1,0 +1,101 @@
+[
+  {
+    "caseId": "C1",
+    "pr": 2518,
+    "source": "166990786247f7f51705e9a078e8b56ff9e07e2e",
+    "merged": "166990786247f7f51705e9a078e8b56ff9e07e2e",
+    "reportedBase": "fb541e81904b8598dd8cdbb45b0493377a601203",
+    "finalHead": "a8aa3f61302a2c4f092034846fdcbd849cf67116",
+    "status": "unknown",
+    "reason": "review-time snapshot and independent adjudication pending",
+    "unavailableAt": "2026-10-05T03:16:54Z"
+  },
+  {
+    "caseId": "C2",
+    "pr": 2339,
+    "source": "2e6fbe3f9eb526078eb366622611cfa37543b8bc",
+    "merged": "2e6fbe3f9eb526078eb366622611cfa37543b8bc",
+    "reportedBase": "70d1b44bdb7cefd2d6fa87739be0bea1ae984f2f",
+    "finalHead": "f2dfd92149d8d21028306cacb2e260027ffadabc",
+    "status": "unknown",
+    "reason": "review-time snapshot and independent adjudication pending",
+    "unavailableAt": "2026-09-20T08:59:13Z"
+  },
+  {
+    "caseId": "C3",
+    "pr": 2428,
+    "source": "2ecff31bacea5fd2d4a9655c69e89b21a8e6ee42",
+    "merged": "2ecff31bacea5fd2d4a9655c69e89b21a8e6ee42",
+    "reportedBase": "b49af443170bad45139e7ef10d1a16f9da18afa2",
+    "finalHead": "3d0f8164e3d8af8e0d4d55e5fd9b98fce125b447",
+    "status": "unknown",
+    "reason": "review-time snapshot and independent adjudication pending",
+    "unavailableAt": "2026-09-24T02:38:44Z"
+  },
+  {
+    "caseId": "C4",
+    "pr": 2678,
+    "source": "0685d961e86eef2cc1d6991bf1c534fd06691c94",
+    "merged": "0685d961e86eef2cc1d6991bf1c534fd06691c94",
+    "reportedBase": "e0a0decadd972dab1232d964af2d9e9fd654fa3e",
+    "finalHead": "b29457eeba233b78b29503b4a72ea0a65e59a70a",
+    "status": "unknown",
+    "reason": "review-time snapshot and independent adjudication pending",
+    "unavailableAt": "2026-10-12T11:57:40Z"
+  },
+  {
+    "caseId": "C5",
+    "pr": 2435,
+    "source": "e5a5c26a46fc125924a178a1c5e56c8ec7d4bdc2",
+    "merged": "e5a5c26a46fc125924a178a1c5e56c8ec7d4bdc2",
+    "reportedBase": "2f7eec3b37f8807a657f5018684c239f14f187da",
+    "finalHead": "590c10229b6e32f2e5992b154075b5de8ffa92cc",
+    "status": "unknown",
+    "reason": "review-time snapshot and independent adjudication pending",
+    "unavailableAt": "2026-09-24T08:25:40Z"
+  },
+  {
+    "caseId": "C6",
+    "pr": 2561,
+    "source": "340bfbbd61690dc778791db363929224983c69b4",
+    "merged": "340bfbbd61690dc778791db363929224983c69b4",
+    "reportedBase": "b8981236c04d55fec7ef0de3fd9adcdc1e3d6934",
+    "finalHead": "b2ba93a2d8eb73c8a09c5e7b0866b1dfdfb5595d",
+    "status": "unknown",
+    "reason": "review-time snapshot and independent adjudication pending",
+    "unavailableAt": "2026-10-06T23:54:04Z"
+  },
+  {
+    "caseId": "C7",
+    "pr": 2863,
+    "source": "d106a5582c1e85da60625cfe7662e2ef7478a879",
+    "merged": "d106a5582c1e85da60625cfe7662e2ef7478a879",
+    "reportedBase": "9fbc6f4db335eed21b8f1e345a5b74bea2a32607",
+    "finalHead": "50763f3571670348dbf64ab5f2176218cac36ebd",
+    "status": "unknown",
+    "reason": "review-time snapshot and independent adjudication pending",
+    "unavailableAt": "2026-11-05T10:56:57Z"
+  },
+  {
+    "caseId": "C8",
+    "pr": 2602,
+    "source": "1400bcc47b40853b717f38ff55adf37927c4dd31",
+    "merged": "1400bcc47b40853b717f38ff55adf37927c4dd31",
+    "reportedBase": "d9ff6b49c1ce5a9ccbb3c1bc1ef6166140587860",
+    "finalHead": "66478881a6e29ffa3d79a31ef54a58ddcad1f641",
+    "status": "unknown",
+    "reason": "review-time snapshot and independent adjudication pending",
+    "unavailableAt": "2026-10-08T09:22:12Z"
+  },
+  {
+    "caseId": "C9",
+    "pr": 2290,
+    "source": "830d132772435b874737c0bdae8f0ac07b00bb56",
+    "merged": "41ea559bdee960c696d53a252a68e17a8ea1f25e",
+    "reportedBase": "09d3c23f496bd88cfd21f9fc854edf834798e08a",
+    "finalHead": "205dba35d0836bc06b5b1362eb43e421a24f434b",
+    "status": "unknown",
+    "reason": "source is two commits before finalHead; review-time snapshot and adjudication pending",
+    "unavailableAt": "2026-09-17T03:58:26Z"
+  }
+]
