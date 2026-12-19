@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { calibrationRows } from '../scripts/experiments/repeated-verification/replay-shadow.mjs';
 import { freeze } from '../scripts/experiments/repeated-verification/reserve-cases.mjs';
 import { prepareBlind } from '../scripts/experiments/repeated-verification/blind-oracle.mjs';
 const hash = (x) => createHash('sha256').update(x).digest('hex');
@@ -108,14 +109,7 @@ test('reject reserved ancestry and keep real-shaped controls out of synthetic vo
   assert.equal(a.result().candidate.defect, false);
 });
 
-test('combined checkout: synthetic agreement and disagreement through replay shadow', async (t) => {
-  const modulePath = new URL(
-    '../scripts/experiments/repeated-verification/replay-shadow.mjs',
-    import.meta.url
-  );
-  const { existsSync } = await import('node:fs');
-  if (!existsSync(modulePath)) return t.skip('requires #3106');
-  const { calibrationRows } = await import(modulePath.href);
+test('combined checkout: synthetic agreement and disagreement through replay shadow', () => {
   for (const agree of [true, false]) {
     const a = prepareBlind(options);
     a.submit('one', vote(a.tasks[0]));
