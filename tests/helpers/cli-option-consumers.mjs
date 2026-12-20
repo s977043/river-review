@@ -146,6 +146,7 @@ export const MAIN_CONSUMED_FIELDS = Object.freeze({
  * @type {Record<string, {value?: string[], pre?: string[]}>}
  */
 export const OPTION_SAMPLES = {
+  '--target': { value: ['sample-repo'] },
   // suppression
   '--fingerprint': { value: ['fedcba9876543210'] },
   '--fingerprint-algo': { value: ['v2'] },
