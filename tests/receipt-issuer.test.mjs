@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync } from 'node:crypto';
@@ -141,4 +143,63 @@ test('resume requires the original ledger and initialization is exclusive', (t) 
   assert.throws(() => openIssuer({ ...config, exercise: 'another' }), /policy changed/);
   rmSync(config.path);
   assert.throws(() => openIssuer(config), /ENOENT/);
+});
+
+test('lost response after process exit recovers the committed receipt without reissuing', (t) => {
+  const { config, events, bytes } = fixture(t);
+  const moduleUrl = new URL(
+    '../scripts/experiments/repeated-verification/receipt-issuer.mjs',
+    import.meta.url
+  );
+  const child = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `
+        import { createPrivateKey, createPublicKey } from 'node:crypto';
+        import { readFileSync } from 'node:fs';
+        const { openIssuer } = await import(${JSON.stringify(moduleUrl.href)});
+        const { settings, event, pem } = JSON.parse(readFileSync(0, 'utf8'));
+        const privateKey = createPrivateKey(pem);
+        const host = openIssuer({
+          ...settings,
+          privateKey,
+          hostKey: createPublicKey(privateKey),
+          initialize: true,
+          readSealedSession: () => JSON.stringify(event),
+        });
+        host.issue('sealed');
+        process.exit(37);
+      `,
+    ],
+    {
+      timeout: 15000,
+      input: JSON.stringify({
+        settings: { ...config, privateKey: undefined, hostKey: undefined },
+        event: events[0],
+        pem: config.privateKey.export({ format: 'pem', type: 'pkcs8' }),
+      }),
+    }
+  );
+  assert.equal(child.status, 37, child.stderr?.toString());
+  const host = openIssuer(config);
+  try {
+    assert.throws(() => host.issue(0), /UNIQUE/);
+    const ledger = new DatabaseSync(config.path, { readOnly: true });
+    let recovered;
+    try {
+      const rows = ledger.prepare('SELECT evidence FROM issued').all();
+      assert.equal(rows.length, 1);
+      recovered = JSON.parse(rows[0].evidence);
+    } finally {
+      ledger.close();
+    }
+    const receipts = [recovered, ...events.slice(1).map((_, i) => host.issue(i + 1))];
+    const result = auditReviewers(bytes, { ...config, pin: hash(bytes) }, receipts);
+    assert.equal(result.hostEvidence, 'complete');
+    assert.equal(result.eligible, 0);
+  } finally {
+    host.close();
+  }
 });
