@@ -101,14 +101,14 @@ META finding の severity 語彙は [`schemas/output.schema.json`](../../schemas
 
 `river review verify` は [Artifact Input Contract](./artifact-input-contract.md) の解決結果を消費します。`verify` スコープで特に重要なのは既存レビュー結果と、そのレビューが依拠した上流 artifact の対応付けです。
 
-| Artifact ID                       | 使用観点                                                        | 欠損時挙動                                                                                                                                                |
-| --------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `review-self`                     | セルフレビュー結果。W チェックの主要対象。                      | `review-external` も解決できない場合、`status: error` + Exit `1`。                                                                                        |
-| `review-external`                 | 外部（AI/人間）レビュー結果。W チェックの主要対象。             | `review-self` も解決できない場合、`status: error` + Exit `1`。                                                                                            |
-| `plan`                            | 上流の実行計画。レビューが前提とした設計意図の参照元。          | 任意。欠損時は該当観点 skill を `plan.skippedSkills` に記録しスキップ。                                                                                   |
-| `diff`                            | レビュー対象差分。ハルシネーション検知に必要。                  | 未指定なら `git diff <mergeBase>..HEAD` で取得。空なら W チェックの意味が薄いが `no-changes` ではなく `ok` とし verify を継続（レビュー監査自体は可能）。 |
-| `test-cases`                      | テスト観点と既存レビューの整合性検証に使用。                    | 任意。欠損時は該当観点 skill を `plan.skippedSkills` に記録しスキップ。                                                                                   |
-| `pbi-input` / `todo` / `junit` 等 | 文脈補強に使用（contract の「対象アーティファクト一覧」参照）。 | 任意。欠損時は contract に従う。                                                                                                                          |
+| Artifact ID                       | 使用観点                                                        | 欠損時挙動                                                                                   |
+| --------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `review-self`                     | セルフレビュー結果。W チェックの主要対象。                      | `review-external` も解決できない場合、`status: error` + Exit `1`。                           |
+| `review-external`                 | 外部（AI/人間）レビュー結果。W チェックの主要対象。             | `review-self` も解決できない場合、`status: error` + Exit `1`。                               |
+| `plan`                            | 上流の実行計画。レビューが前提とした設計意図の参照元。          | 任意。欠損時は該当観点 skill を `plan.skippedSkills` に記録しスキップ。                      |
+| `diff`                            | レビュー対象差分。ハルシネーション検知に必要。                  | 未指定なら `git diff <mergeBase>..HEAD` で取得。空でも監査を続行し、結果に応じて終了します。 |
+| `test-cases`                      | テスト観点と既存レビューの整合性検証に使用。                    | 任意。欠損時は該当観点 skill を `plan.skippedSkills` に記録しスキップ。                      |
+| `pbi-input` / `todo` / `junit` 等 | 文脈補強に使用（contract の「対象アーティファクト一覧」参照）。 | 任意。欠損時は contract に従う。                                                             |
 
 - `review-self` / `review-external` は **少なくとも一方が必須** である。両方とも解決できない場合は「失敗条件」の最初のケースに該当する。
 - 各 artifact の必須/任意・形式・サイズ目安は [Artifact Input Contract](./artifact-input-contract.md) を SSoT とし、本 spec では再掲しない。
@@ -137,9 +137,9 @@ META finding の severity 語彙は [`schemas/output.schema.json`](../../schemas
 | ---- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `0`  | 成功                              | `status` が `ok` / `skipped-by-label` のいずれかで、予算による中断がない。                                                                                       |
 | `1`  | 失敗（ユーザー入力 / ランタイム） | `review-self` / `review-external` が両方とも解決できない、必須 artifact 解決失敗、`--max-cost` 超過、内部例外。いずれも `status: error` として Exit `1` を返す。 |
-| `2`  | 設定エラー                        | 設定ファイル（自動検出）の読み込み失敗、未知の `--artifact id`、未知の `--phase` / `--planner` 値。                                                              |
+| `2`  | 設定エラー（提案）                | 設定ファイル（自動検出）の読み込み失敗、未知の `--artifact id`、未知の `--phase` / `--planner` 値。                                                              |
+| `3`  | 出力契約エラー                    | 未対応形式、または出力形式の指定が競合。                                                                                                                         |
 
-| `3` | 出力契約エラー | 未対応形式、または出力形式の指定が競合。 |
 `findings` の severity（`critical` / `major` / `minor` / `info`）は終了コードに直接は影響しません。CI 側で Review Artifact の `findings` を読んでゲート判定する運用を推奨します（[Stable Interfaces](./stable-interfaces.md) に準拠）。
 
 > 現行の共通パーサーは不正な phase・planner と区切りのない artifact 指定に 1 を返します。未知の ID はこの段階で拒否されず、現在は未実装の 3 になります。2 への移行は互換性の合意まで保留します。
@@ -235,11 +235,25 @@ META finding の severity 語彙は [`schemas/output.schema.json`](../../schemas
       "status": "skipped-by-label",
       "debug": { "verifyOutcome": "not-run" }
     }
+  },
+  {
+    "mode": "run",
+    "exit": 1,
+    "artifact": {
+      "version": "1",
+      "timestamp": "2026-12-20T00:00:00Z",
+      "phase": "upstream",
+      "status": "error",
+      "debug": { "verifyOutcome": "not-run", "reason": "no-eligible-skill" },
+      "plan": {
+        "skippedSkills": [{ "id": "independent-review-synthesis", "reasons": ["not-verify-skill"] }]
+      }
+    }
   }
 ]
 ```
 
-`verify` は `exec` と異なり **`no-changes` status を採用しません**。差分が空でも既存レビュー自体の監査は意味があるため、`status` は `ok`（Exit `0`）のまま verify を続行します。一方で、レビュー入力そのもの（`review-self` / `review-external`）が両方とも解決できない場合は監査対象が存在しない誤用と見なし、`status: error` + Exit `1` にマップします。
+`verify` は `exec` と異なり **`no-changes` status を採用しません**。差分が空でも既存レビュー自体の監査は意味があるため、監査を続行し、監査に成功した場合に限り `ok` を返します。一方で、レビュー入力そのもの（`review-self` / `review-external`）が両方とも解決できない場合は監査対象が存在しない誤用と見なし、`status: error` + Exit `1` にマップします。
 
 ## 失敗条件（fail conditions）
 
@@ -251,7 +265,7 @@ META finding の severity 語彙は [`schemas/output.schema.json`](../../schemas
 - verify skill 実行中に未捕捉例外が発生し、リトライ可能でない。
 - `--max-cost` を超える見積もりとなった（`--estimate` との併用時は skill を実行しないため中断条件の対象外。`status: ok` + exit `0` を返す）。
 
-`--artifact` / `--phase` / `--planner` の **構文エラー**（未知の値・不正なフォーマット）は Exit `2` とします。
+`--artifact` / `--phase` / `--planner` の **構文エラー**（未知の値・不正なフォーマット）は Exit `2` を提案中です。
 
 ## フォールバック動作
 
