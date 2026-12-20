@@ -1866,7 +1866,7 @@ const CONTROL_CASES = [
   // usage error ではないので CASES ではなく対照群に置く。BEFORE はいずれも
   // `Error: unknown option --.` の exit 1 で、`--` が通るようになった結果、
   // その面が元から持っていた exit 3（Phase 3 未実装）が表に出た。
-  // **本 PR で exit 3 が増えるのはこの 3 形だけ**である。
+  // #3122: verify は未実装の 3 から入力なしの 1 へ移行。
   {
     surface: '(control)',
     kind: 'not-implemented',
@@ -1883,9 +1883,9 @@ const CONTROL_CASES = [
   },
   {
     surface: '(control)',
-    kind: 'not-implemented',
+    kind: 'missing-review-input',
     argv: ['review', 'verify', '--'],
-    contract: 'C4',
+    contract: 'C3',
     invariant: true,
   },
 ];
@@ -1894,7 +1894,7 @@ const CONTROL_CASES = [
  * 対照群の契約ごとの件数。CASES の EXPECTED_CONTRACT_COUNTS と同じ役割の
  * 「第 2 の錠」で、対照群を足し引きしたら必ずここも更新する。
  */
-const EXPECTED_CONTROL_CONTRACT_COUNTS = { C1: 2, C2: 2, C3: 1, C4: 3 };
+const EXPECTED_CONTROL_CONTRACT_COUNTS = { C1: 2, C2: 2, C3: 2, C4: 2 };
 
 // argv 要素には空白のみの値（`--run-id "   "`）が含まれるため、区切り文字連結だと
 // 別ケースと衝突しうる。JSON 表現なら文字列配列に対して単射なので一意性が保たれる。
