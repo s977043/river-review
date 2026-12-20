@@ -89,7 +89,8 @@ const UPDATE_FIXTURE = process.env.RIVER_UPDATE_OPTION_CONSUMERS === '1';
  * 読むようになり、同じフィールドを書く `--artifact` と `--ensemble` の `run` が消費側へ移った
  * （解像度はフィールド単位なので、`run` で `--ensemble` の値が使われるわけではない）。
  */
-const EXPECTED_ACCEPTED_UNCONSUMED = 533;
+// #3122: estimate, maxCost and plannerMode now have a review reader (3 × 4 surfaces).
+const EXPECTED_ACCEPTED_UNCONSUMED = 521;
 
 const CLI_ENV = { RIVER_OFFLINE: '1', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', NO_COLOR: '1' };
 
