@@ -58,7 +58,7 @@ When a recurring finding can be expressed as a reliable rule, consider moving it
 
 The software development lifecycle spans upstream requirements and design, midstream implementation, and downstream QA and operations. The CLI commands `review plan`, `review exec`, and `review verify` define a separate execution contract.
 
-`river review verify` accepts arguments and validates the output format. The audit of an existing review is not implemented. Even with valid arguments, the command exits with code `3` without performing a double-check.
+`river review verify` audits existing reviews against source artifacts. Use `--dry-run` to check inputs without calling a model. An audit does not confer approval.
 
 ```mermaid
 flowchart TD
@@ -68,7 +68,7 @@ flowchart TD
   S --> P["Optional planner and runner"]
   P --> F["Findings and execution record"]
   F --> C["Caller decides how to act"]
-  F -.-> W["Optional double-check<br/>review verify execution is not implemented"]
+  F -.-> W["Optional audit<br/>review verify"]
   W -.-> C
 ```
 
