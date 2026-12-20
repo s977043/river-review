@@ -29,7 +29,7 @@ async function audit(parsed, artifact) {
   const redaction = {
     ...resolveRedactOptions(config),
     allowlist: [],
-    extraDenyGlobs: config.exclude?.files ?? [],
+    extraDenyGlobs: ['**/secrets/**', ...(config.exclude?.files ?? [])],
   };
   const prepared = await prepareVerify({
     target,
@@ -70,6 +70,15 @@ async function audit(parsed, artifact) {
   const model =
     process.env.RIVER_OPENAI_MODEL || process.env.OPENAI_MODEL || config.model?.modelName;
   const apiKey = process.env.RIVER_OPENAI_API_KEY || process.env.OPENAI_API_KEY;
+  if (
+    !parsed.estimate &&
+    !parsed.dryRun &&
+    (!apiKey || isOfflineMode() || parsed.offline || config.model?.provider !== 'openai')
+  ) {
+    artifact.debug.reason = 'provider-unavailable';
+    console.error('rr-cli-verify: provider-unavailable');
+    return;
+  }
   const result = await executeAudit({
     inputs,
     phase: artifact.phase,
