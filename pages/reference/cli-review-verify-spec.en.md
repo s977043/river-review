@@ -137,9 +137,9 @@ These are target codes. See the compatibility note below for current parser beha
 | ---- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `0`  | Success                        | `status` is `ok` or `skipped-by-label`, and no budget check stopped execution.                                                                                           |
 | `1`  | Failure (user input / runtime) | Neither `review-self` nor `review-external` resolved, required artifact unresolved, `--max-cost` exceeded, internal exception. All map to `status: error` with Exit `1`. |
-| `2`  | Configuration error            | Auto-detected config file cannot be loaded; unknown `--artifact id`; unknown `--phase` / `--planner` value.                                                              |
+| `2`  | Configuration error (proposed) | Auto-detected config file cannot be loaded; unknown `--artifact id`; unknown `--phase` / `--planner` value.                                                              |
+| `3`  | Output contract                | Unsupported format or conflicting output flags.                                                                                                                          |
 
-| `3` | Output contract | Unsupported format or conflicting output flags. |
 `findings` severity (`critical` / `major` / `minor` / `info`) does not directly affect the exit code. CI should read the Review Artifact `findings` and gate there ([Stable Interfaces](./stable-interfaces.en.md)).
 
 > The shared parser currently returns 1 for invalid phase or planner values and malformed artifact arguments without a separator. Unknown IDs pass parsing and currently reach the unimplemented path (3). Moving to 2 requires a compatibility decision.
@@ -235,11 +235,25 @@ Use `complete` for full success, `partial` for recoverable partial success, `fai
       "status": "skipped-by-label",
       "debug": { "verifyOutcome": "not-run" }
     }
+  },
+  {
+    "mode": "run",
+    "exit": 1,
+    "artifact": {
+      "version": "1",
+      "timestamp": "2026-12-20T00:00:00Z",
+      "phase": "upstream",
+      "status": "error",
+      "debug": { "verifyOutcome": "not-run", "reason": "no-eligible-skill" },
+      "plan": {
+        "skippedSkills": [{ "id": "independent-review-synthesis", "reasons": ["not-verify-skill"] }]
+      }
+    }
   }
 ]
 ```
 
-Unlike `exec`, `verify` **does not use the `no-changes` status**. Even when the diff is empty, auditing the existing review remains meaningful, so `status` stays `ok` (Exit `0`) and verify proceeds. Conversely, when no review input exists at all (neither `review-self` nor `review-external` resolves), verify is considered misused and returns `status: error` + Exit `1`.
+Unlike `exec`, `verify` **does not use the `no-changes` status**. Even when the diff is empty, auditing the existing review remains meaningful, so verify proceeds and only reports `ok` if the audit succeeds. Conversely, when no review input exists at all (neither `review-self` nor `review-external` resolves), verify is considered misused and returns `status: error` + Exit `1`.
 
 ## Fail conditions
 
@@ -251,7 +265,7 @@ Unlike `exec`, `verify` **does not use the `no-changes` status**. Even when the 
 - An uncaught, non-retryable exception occurs during verify skill execution.
 - The cost estimate exceeds `--max-cost` (not applicable when combined with `--estimate` — skills do not execute, so verify returns `status: ok` + exit `0`).
 
-Syntax errors for `--artifact` / `--phase` / `--planner` (unknown values, invalid format) return Exit `2`.
+Syntax errors for `--artifact` / `--phase` / `--planner` (unknown values, invalid format) would return Exit `2` under the proposal above.
 
 ## Fallback behavior
 
