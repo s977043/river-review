@@ -2,6 +2,8 @@
 title: CLI Spec — `river review verify`
 ---
 
+> #3122 の実装予定仕様です。現在は引数検証までで、正常な指定でも監査は実行されず exit 3 です。
+
 `river review verify` は、既に生成されたレビュー結果（`review-self` / `review-external`）と元の上流アーティファクト（`plan` / `diff` / `test-cases` など）を入力として受け取る CLI コマンドです。verify 系 skill を走らせて **W チェック（レビューの再監査）** を行い、既存レビューの抜け・誤検知・ハルシネーションを再点検し、META finding（レビューに対するレビュー）を [Review Artifact](./review-artifact.md) として出力します。本ドキュメントはコマンドの引数・入力・出力・終了コードを spec として固定し、CI から安定して呼び出せる契約を定義します。
 
 > 関連 Issue: #575（Task）/ #509（Capability）/ #507（Epic）
@@ -42,10 +44,6 @@ river review verify --plan ./artifacts/plan.json \
 # 3) コスト見積もりのみ
 river review verify --estimate \
   --artifact review-self=./artifacts/review-self.md
-
-# 4) advisory モードで CI を落とさず監査のみ実施
-river review verify --advisory-only \
-  --artifact review-external=./artifacts/review-external.md
 ```
 
 ## 引数とオプション
@@ -71,18 +69,18 @@ river review verify --advisory-only \
 
 | オプション         | 型     | 既定値  | 説明                                                                                                                                                                |
 | ------------------ | ------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--dry-run`        | bool   | `false` | 外部 LLM API を呼ばず、入力解決と plan のみを実行する。`status` は `ok` または `no-review-input`。                                                                  |
+| `--dry-run`        | bool   | `false` | 外部 LLM API を呼ばず、入力解決と plan のみを実行する。`status` は `ok` または `error`。                                                                            |
 | `--estimate`       | bool   | `false` | コスト見積もりのみを行う。skill 実行は行わず、見積結果を Review Artifact の `debug` に格納し `status` は `ok` とする。                                              |
 | `--max-cost <usd>` | number | （無）  | 見積もりが上限を超えた場合に skill 実行を中断する（exit `1`）。`--estimate` と併用した場合は見積結果のみを出力し中断せず exit `0`（skill 実行は元々行わないため）。 |
 | `--debug`          | bool   | `false` | 詳細ログを stderr に出す。Review Artifact の `debug` も拡充される。                                                                                                 |
 
 ### 出力
 
-| オプション             | 型                   | 既定値  | 説明                                                                                                                                         |
-| ---------------------- | -------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--output <format>`    | `json` \| `markdown` | `json`  | 出力形式。`json` が machine-readable 契約（既定）、`markdown` は #976 実装済み、`text` は未実装（exit 3）。互換 alias: `--format <format>`。 |
-| `--output-file <path>` | string               | -       | Review Artifact の書き出し先。未指定時は標準出力。`-` も標準出力として許容。                                                                 |
-| `--no-write`           | bool                 | `false` | 標準出力にのみ書き出し、ファイルを生成しない。                                                                                               |
+| オプション             | 型                   | 既定値  | 説明                                                                                                                                               |
+| ---------------------- | -------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--output <format>`    | `json` \| `markdown` | `json`  | 出力形式。`json` が machine-readable 契約（既定）、`markdown` は verify では実装予定、`text` は未実装（exit 3）。互換 alias: `--format <format>`。 |
+| `--output-file <path>` | string               | -       | Review Artifact の書き出し先。未指定時は標準出力。`-` も標準出力として許容。                                                                       |
+| `--no-write`           | bool                 | `false` | 標準出力にのみ書き出し、ファイルを生成しない。                                                                                                     |
 
 > 備考（#802 Phase 3、2026-05-18 改訂）: 出力契約は `plan`/`exec`/`verify` で統一され、`--output <format>` = 形式、`--output-file <path>` = 出力先となります（[PlanGate CLI 安定化ロードマップ](./plangate-cli-roadmap.md) の決定）。グローバル `--output <mode>`（`river run`）と意味が一致します。`--format` は review 系の互換 alias として受理されますが canonical は `--output` であり、`--output` と `--format` が両指定かつ不一致なら設定エラー（exit 3）。旧 spec の `--output <path>`（出力先）は撤回されました。
 >
@@ -97,7 +95,7 @@ META finding の severity 語彙は [`schemas/output.schema.json`](../../schemas
 - `id` が `plangate-verification-` で始まる（代表: `plangate-verification-audit`、spec は #577 で完了済み）。
 - skill メタデータの `outputKind` に `review-audit` が含まれる。
 
-非 verify skill は `plan.selectedSkills` には含めず、`plan.skippedSkills` に `reason: "not-verify-skill"` として記録します。Review Artifact を読む CI や Riverbed Memory 側で、`verify` 経由のレビュー監査であることを明示的に判別できるようにするためです。
+非 verify skill は `plan.selectedSkills` には含めず、`plan.skippedSkills` に `reasons: ["not-verify-skill"]` として記録します。Review Artifact を読む CI や Riverbed Memory 側で、`verify` 経由のレビュー監査であることを明示的に判別できるようにするためです。
 
 ## 入力アーティファクト
 
@@ -105,8 +103,8 @@ META finding の severity 語彙は [`schemas/output.schema.json`](../../schemas
 
 | Artifact ID                       | 使用観点                                                        | 欠損時挙動                                                                                                                                                |
 | --------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `review-self`                     | セルフレビュー結果。W チェックの主要対象。                      | `review-external` も解決できない場合、`status: no-review-input` + Exit `1`。                                                                              |
-| `review-external`                 | 外部（AI/人間）レビュー結果。W チェックの主要対象。             | `review-self` も解決できない場合、`status: no-review-input` + Exit `1`。                                                                                  |
+| `review-self`                     | セルフレビュー結果。W チェックの主要対象。                      | `review-external` も解決できない場合、`status: error` + Exit `1`。                                                                                        |
+| `review-external`                 | 外部（AI/人間）レビュー結果。W チェックの主要対象。             | `review-self` も解決できない場合、`status: error` + Exit `1`。                                                                                            |
 | `plan`                            | 上流の実行計画。レビューが前提とした設計意図の参照元。          | 任意。欠損時は該当観点 skill を `plan.skippedSkills` に記録しスキップ。                                                                                   |
 | `diff`                            | レビュー対象差分。ハルシネーション検知に必要。                  | 未指定なら `git diff <mergeBase>..HEAD` で取得。空なら W チェックの意味が薄いが `no-changes` ではなく `ok` とし verify を継続（レビュー監査自体は可能）。 |
 | `test-cases`                      | テスト観点と既存レビューの整合性検証に使用。                    | 任意。欠損時は該当観点 skill を `plan.skippedSkills` に記録しスキップ。                                                                                   |
@@ -127,31 +125,119 @@ META finding の severity 語彙は [`schemas/output.schema.json`](../../schemas
 - `plan`: 採用した実行計画。`selectedSkills` は verify 系のみ、`skippedSkills` に `not-verify-skill` 等の理由を記録。
 - `findings`: verify 系 skill が生成した **META finding** の配列。対象は既存 `review-self` / `review-external` の指摘品質（抜け・誤検知・ハルシネーション・根拠欠落など）であり、元コードへの直接指摘ではない点に留意する。各要素は `output.schema.json` の `issue` と互換。
 - `context`: `repoRoot` / `defaultBranch` / `mergeBase` / `changedFiles` / `tokenEstimate` / `rawTokenEstimate` / `reduction` を埋める（取得不能なフィールドは省略）。
-- `debug`: `--debug` 時または `--estimate` 時に詳細を格納する自由形式オブジェクト。
+- `debug.verifyOutcome` は通常出力にも含める予定です。詳細は下記の例を参照してください。
 
 `status` と CLI 終了コードの対応は次節の通りです。
 
 ## 終了コード
 
-CI から安定して判定できるよう、終了コードを以下の通り固定します。`exec` と同じ 3 値（`0` / `1` / `2`）の shape を採用します。
+以下は実装後の目標値です。現行の引数処理との違いは表の下に示します。
 
 | Exit | 用途                              | 代表的な状況                                                                                                                                                     |
 | ---- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | 成功                              | `status` が `ok` / `skipped-by-label` のいずれかで、`--max-cost` 超過もない。                                                                                    |
+| `0`  | 成功                              | `status` が `ok` / `skipped-by-label` のいずれかで、予算による中断がない。                                                                                       |
 | `1`  | 失敗（ユーザー入力 / ランタイム） | `review-self` / `review-external` が両方とも解決できない、必須 artifact 解決失敗、`--max-cost` 超過、内部例外。いずれも `status: error` として Exit `1` を返す。 |
 | `2`  | 設定エラー                        | 設定ファイル（自動検出）の読み込み失敗、未知の `--artifact id`、未知の `--phase` / `--planner` 値。                                                              |
 
+| `3` | 出力契約エラー | 未対応形式、または出力形式の指定が競合。 |
 `findings` の severity（`critical` / `major` / `minor` / `info`）は終了コードに直接は影響しません。CI 側で Review Artifact の `findings` を読んでゲート判定する運用を推奨します（[Stable Interfaces](./stable-interfaces.md) に準拠）。
 
-> 備考: [Stable Interfaces](./stable-interfaces.md) の最小 CLI 契約では終了コードを `0` / `1` の 2 値に絞っています。本 spec の `2`（設定エラー）は `exec` と共通の拡張であり、CI で `2` を未知扱いとした場合も `!= 0` として失敗扱いになるため後方互換を壊しません。
+> 現行の共通パーサーは不正な phase・planner と区切りのない artifact 指定に 1 を返します。未知の ID はこの段階で拒否されず、現在は未実装の 3 になります。2 への移行は互換性の合意まで保留します。
 
 ### `status` と終了コードの対応
 
-| `status`           | Exit | 意味                                                                  |
-| ------------------ | ---- | --------------------------------------------------------------------- |
-| `ok`               | `0`  | 全 verify skill 実行が正常完了した（META `findings` が空でも `ok`）。 |
-| `skipped-by-label` | `0`  | PR ラベル等の運用ルールにより verify を意図的にスキップした。         |
-| `error`            | `1`  | 実行時エラー。詳細は `debug` および stderr。                          |
+| `status`           | Exit | 意味                                                          |
+| ------------------ | ---- | ------------------------------------------------------------- |
+| `ok`               | `0`  | 監査完了、継続可能な部分成功、または準備のみ成功。            |
+| `skipped-by-label` | `0`  | PR ラベル等の運用ルールにより verify を意図的にスキップした。 |
+| `error`            | `1`  | 実行時エラー。詳細は `debug` および stderr。                  |
+
+### v1 の期待例（#3122）
+
+監査完了は `complete`、一部成功は `partial`、監査を試みて成功なしは `failed`、実行前の停止は `not-run` とします。通常実行で対象がゼロなら error / 1 です。値の欠落から監査成功を推定しません。以下は状態のみを抜粋した試験データで、各 `artifact` が v1 の検証対象です。
+
+```json
+[
+  {
+    "mode": "run",
+    "exit": 0,
+    "artifact": {
+      "version": "1",
+      "timestamp": "2026-12-20T00:00:00Z",
+      "phase": "upstream",
+      "status": "ok",
+      "debug": { "verifyOutcome": "complete" }
+    }
+  },
+  {
+    "mode": "run",
+    "exit": 0,
+    "artifact": {
+      "version": "1",
+      "timestamp": "2026-12-20T00:00:00Z",
+      "phase": "upstream",
+      "status": "ok",
+      "debug": { "verifyOutcome": "partial" }
+    }
+  },
+  {
+    "mode": "dry-run",
+    "exit": 0,
+    "artifact": {
+      "version": "1",
+      "timestamp": "2026-12-20T00:00:00Z",
+      "phase": "upstream",
+      "status": "ok",
+      "debug": { "verifyOutcome": "not-run" }
+    }
+  },
+  {
+    "mode": "estimate",
+    "exit": 0,
+    "artifact": {
+      "version": "1",
+      "timestamp": "2026-12-20T00:00:00Z",
+      "phase": "upstream",
+      "status": "ok",
+      "debug": { "verifyOutcome": "not-run" }
+    }
+  },
+  {
+    "mode": "dry-run",
+    "exit": 1,
+    "artifact": {
+      "version": "1",
+      "timestamp": "2026-12-20T00:00:00Z",
+      "phase": "upstream",
+      "status": "error",
+      "debug": { "verifyOutcome": "not-run", "reason": "no-review-input" }
+    },
+    "stderr": "rr-cli-verify: review-self / review-external のいずれも解決できませんでした"
+  },
+  {
+    "mode": "run",
+    "exit": 1,
+    "artifact": {
+      "version": "1",
+      "timestamp": "2026-12-20T00:00:00Z",
+      "phase": "upstream",
+      "status": "error",
+      "debug": { "verifyOutcome": "failed" }
+    }
+  },
+  {
+    "mode": "run",
+    "exit": 0,
+    "artifact": {
+      "version": "1",
+      "timestamp": "2026-12-20T00:00:00Z",
+      "phase": "upstream",
+      "status": "skipped-by-label",
+      "debug": { "verifyOutcome": "not-run" }
+    }
+  }
+]
+```
 
 `verify` は `exec` と異なり **`no-changes` status を採用しません**。差分が空でも既存レビュー自体の監査は意味があるため、`status` は `ok`（Exit `0`）のまま verify を続行します。一方で、レビュー入力そのもの（`review-self` / `review-external`）が両方とも解決できない場合は監査対象が存在しない誤用と見なし、`status: error` + Exit `1` にマップします。
 
@@ -174,7 +260,7 @@ CI から安定して判定できるよう、終了コードを以下の通り�
 - **`diff` 未指定**: contract に従い `git diff <mergeBase>..HEAD` を内部実行する。`mergeBase` は `context.defaultBranch` から推定する。
 - **`--plan` 未指定**: `verify` 内部で `plan` 相当処理を実行し、verify 系 skill のみを選択対象とする（`--planner` の値を尊重する）。
 - **LLM 呼び出し失敗**: skill 単位にリトライする。リトライ後も失敗した skill は `plan.skippedSkills` に理由付きで記録し、`findings` に reporter 由来の `info` レベル通知を残す。**少なくとも 1 つの verify skill が正常完了**し、かつパイプラインが継続可能であれば `status: ok` + exit `0` とする（部分的成功を許容）。すべての verify skill が失敗、または回復不能な内部例外が発生した場合のみ `status: error` + exit `1` とする。
-- **非 verify skill が plan 候補に混入した場合**: `plan.skippedSkills` へ `reason: "not-verify-skill"` で記録し、実行はしない。Exit への影響はない。
+- **非 verify skill が plan 候補に混入した場合**: `plan.skippedSkills` へ `reasons: ["not-verify-skill"]` で記録し、実行はしない。他に実行対象があれば除外自体は失敗としない。
 
 ## 安定性と互換性
 
