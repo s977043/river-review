@@ -1,7 +1,8 @@
 // #3100. Offline observations only. The caller supplies trusted base policy,
 // current tier and operation labels independently of the reviewed code.
 // caseId is the explicit paired-replay key. Never join by array position.
-const sha = (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value);
+const sha = (value) =>
+  typeof value === 'string' && /^[0-9a-f]{40}$/.test(value) && value !== '0'.repeat(40);
 const tiers = ['field', 'hill', 'cliff'];
 const risk = new Map([
   ['add-test', 'field'],
@@ -25,7 +26,10 @@ function observe(row) {
   const hypothesis = validOperations
     ? tiers[operations.reduce((max, op) => Math.max(max, tiers.indexOf(risk.get(op))), 0)]
     : 'unknown';
-  if (![base, mergeBase, head].every(sha) || policy !== base) reasons.push('snapshot');
+  const emptyRange = base === head || mergeBase === head;
+  if (![base, mergeBase, head].every(sha) || policy !== base || emptyRange) {
+    reasons.push('snapshot');
+  }
   if (!validOperations) reasons.push('operation');
   if (evidence?.revision !== head || evidence?.complete !== true) reasons.push('evidence');
   if (plan !== 'aligned') reasons.push('plan');
