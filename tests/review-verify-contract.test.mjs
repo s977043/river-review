@@ -24,7 +24,7 @@ for (const suffix of ['', '.en']) {
   test('verify v1 spec and examples ' + suffix, () => {
     assert.doesNotMatch(
       doc,
-      /--advisory-only|reason: "not-verify-skill"|status: no-review-input|\x60no-review-input\x60/
+      /--advisory-only|\breason:\s*(?:\[\s*)?"not-verify-skill"|status: no-review-input|\x60no-review-input\x60/
     );
     assert.ok(doc.includes('reasons: ["not-verify-skill"]'));
     assert.match(
