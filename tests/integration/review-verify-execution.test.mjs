@@ -51,6 +51,7 @@ test('verify CLI uses a loopback provider, validates evidence and never changes 
   await check(1, 'not-run', '--max-cost', '0');
   assert.equal(requests.length, 0);
   assert.equal((await run('--output-file', 'notes.md')).code, 1);
+  await check(1, 'not-run', '--offline');
   await check(1, 'failed');
   assert.equal(requests.length, 1);
   assert.match(requests[0].messages[1].content, /Review marker/);
@@ -82,5 +83,15 @@ test('verify CLI uses a loopback provider, validates evidence and never changes 
     'diff --git a/credentials.json b/credentials.json\n--- a/credentials.json\n+++ b/credentials.json\n@@ -1 +1 @@\n-old\n+new\n'
   );
   await check(1, 'not-run');
+  for (const [from, to] of [
+    ['secrets/data.txt', 'safe.txt'],
+    ['safe.txt', 'secrets/data.txt'],
+  ]) {
+    await writeFile(
+      join(cwd, 'diff.patch'),
+      `diff --git a/${from} b/${to}\n--- a/${from}\n+++ b/${to}\n@@ -1 +1 @@\n-old\n+new\n`
+    );
+    await check(1, 'not-run');
+  }
   assert.equal(requests.length, 3);
 });
