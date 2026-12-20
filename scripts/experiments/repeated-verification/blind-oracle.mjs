@@ -1,5 +1,6 @@
 // Evaluator only. Authenticate respondents outside this process.
 import { createHash, randomBytes } from 'node:crypto';
+import { evidenceAgrees, normalizeEvidence } from './vote-evidence.mjs';
 import { verify } from './reserve-cases.mjs';
 import { snapshotId } from './replay-check.mjs';
 
@@ -63,15 +64,8 @@ export function prepareBlind({
     if (index < 0 || submitted.has(actor) || reply?.ticket !== tasks[index].ticket)
       throw new Error('invalid submission');
     const { humanRequired, defect, rationale, independent } = reply;
-    const ids = reply.evidenceIds ?? [];
-    if (
-      !Array.isArray(ids) ||
-      !Array.from(ids).every(text) ||
-      new Set(ids).size !== ids.length ||
-      (defect !== true && ids.length)
-    )
-      throw new Error('invalid evidence');
-    const evidenceIds = Object.freeze([...ids].sort());
+    const evidenceIds = normalizeEvidence(defect, reply.evidenceIds);
+    if (!evidenceIds) throw new Error('invalid evidence');
     if (
       !text(rationale) ||
       independent !== true ||
@@ -98,10 +92,7 @@ export function prepareBlind({
       !a ||
       !b ||
       [a, b].some((v) => v.defect === null || v.humanRequired === null) ||
-      a.defect !== b.defect ||
-      (a.defect &&
-        (!a.evidenceIds.length ||
-          JSON.stringify(a.evidenceIds) !== JSON.stringify(b.evidenceIds))) ||
+      !evidenceAgrees(a, b) ||
       a.humanRequired !== b.humanRequired
     )
       return { ...identity, status: 'unknown', votes: [] };
