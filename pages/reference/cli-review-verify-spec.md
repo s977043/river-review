@@ -2,7 +2,7 @@
 title: CLI Spec — `river review verify`
 ---
 
-> #3122 の実装予定仕様です。現在は引数検証までで、正常な指定でも監査は実行されず exit 3 です。
+> 実験的機能です。まず `--dry-run` で入力を確認してください。実行時は解決した資料を OpenAI 互換の接続先へ送信し、料金が発生する場合があります。
 
 `river review verify` は、既に生成されたレビュー結果（`review-self` / `review-external`）と元の上流アーティファクト（`plan` / `diff` / `test-cases` など）を入力として受け取る CLI コマンドです。verify 系 skill を走らせて **W チェック（レビューの再監査）** を行い、既存レビューの抜け・誤検知・ハルシネーションを再点検し、META finding（レビューに対するレビュー）を [Review Artifact](./review-artifact.md) として出力します。本ドキュメントはコマンドの引数・入力・出力・終了コードを spec として固定し、CI から安定して呼び出せる契約を定義します。
 
@@ -63,7 +63,7 @@ river review verify --estimate \
 | オプション          | 型                                        | 既定値     | 説明                                                                                |
 | ------------------- | ----------------------------------------- | ---------- | ----------------------------------------------------------------------------------- |
 | `--phase <value>`   | `upstream` \| `midstream` \| `downstream` | `upstream` | レビュー対象の SDLC フェーズ。W チェックは基本的に上流監査のため既定は `upstream`。 |
-| `--planner <value>` | `off` \| `order` \| `prune`               | `off`      | プランナーモード。`--plan` を渡した場合はこのオプションは無視される。               |
+| `--planner <value>` | `off`                                     | `off`      | プランナーモード。`--plan` を渡した場合はこのオプションは無視される。               |
 
 ### 実行制御
 
@@ -76,17 +76,17 @@ river review verify --estimate \
 
 ### 出力
 
-| オプション             | 型                   | 既定値  | 説明                                                                                                                                               |
-| ---------------------- | -------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--output <format>`    | `json` \| `markdown` | `json`  | 出力形式。`json` が machine-readable 契約（既定）、`markdown` は verify では実装予定、`text` は未実装（exit 3）。互換 alias: `--format <format>`。 |
-| `--output-file <path>` | string               | -       | Review Artifact の書き出し先。未指定時は標準出力。`-` も標準出力として許容。                                                                       |
-| `--no-write`           | bool                 | `false` | 標準出力にのみ書き出し、ファイルを生成しない。                                                                                                     |
+| オプション             | 型                   | 既定値  | 説明                                                                                                                                    |
+| ---------------------- | -------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `--output <format>`    | `json` \| `markdown` | `json`  | 出力形式。`json` が machine-readable 契約（既定）、`markdown` は 利用可能、`text` は未実装（exit 3）。互換 alias: `--format <format>`。 |
+| `--output-file <path>` | string               | -       | Review Artifact の書き出し先。未指定時は標準出力。`-` も標準出力として許容。                                                            |
+| `--no-write`           | bool                 | `false` | 標準出力にのみ書き出し、ファイルを生成しない。                                                                                          |
 
 > 備考（#802 Phase 3、2026-05-18 改訂）: 出力契約は `plan`/`exec`/`verify` で統一され、`--output <format>` = 形式、`--output-file <path>` = 出力先となります（[PlanGate CLI 安定化ロードマップ](./plangate-cli-roadmap.md) の決定）。グローバル `--output <mode>`（`river run`）と意味が一致します。`--format` は review 系の互換 alias として受理されますが canonical は `--output` であり、`--output` と `--format` が両指定かつ不一致なら設定エラー（exit 3）。旧 spec の `--output <path>`（出力先）は撤回されました。
 >
-> 実装状況（#802 Phase 3 PR-3、2026-05-18）: 現時点では **CLI 引数 / 出力契約の parser・dispatch foundation のみ実装**。`river review verify` は `--plan` / `--artifact <id=path>`（`review-self` / `review-external` 等）/ `--output` / `--format` / `--output-file` を受理し出力契約を検証するが、verify skill 実行・artifact 読み込みは未実装で exit 3 を返す。この parser 契約は [Artifact Input Contract](./artifact-input-contract.md) の artifact ID のみに依存し、**PlanGate には依存しない**。verify skill レイヤ（`plangate-verification-*`）は別レイヤであり parser 契約とは独立。
+> `RIVER_OPENAI_API_KEY` または `OPENAI_API_KEY` を使用します。オフライン時は推論を行いません。見積額には各 Skill の再試行を含めて最大2回分を計上します。料金不明で上限指定があれば停止します。出力先は新規ファイルに限ります。再生以外では planner は off のみ対応します。
 
-META finding の severity 語彙は [`schemas/output.schema.json`](../../schemas/output.schema.json) と `.claude/rules/review-core.md` の severity マッピングに準ずる（`critical` / `major` / `minor` / `info`）。不明な severity 値は fail-safe として `major` に分類される。severity に応じた fail / warn 判定は `exec` と同様に CLI では行わず、Review Artifact の `findings` を読んだ CI 側のゲートで判定する運用を推奨する。
+不正な severity を含む応答は監査失敗として扱います。指摘の重大度で終了コードは変わりません。
 
 ## Skill 選択（verify ファミリー制限）
 
@@ -142,7 +142,7 @@ META finding の severity 語彙は [`schemas/output.schema.json`](../../schemas
 
 `findings` の severity（`critical` / `major` / `minor` / `info`）は終了コードに直接は影響しません。CI 側で Review Artifact の `findings` を読んでゲート判定する運用を推奨します（[Stable Interfaces](./stable-interfaces.md) に準拠）。
 
-> 現行の共通パーサーは不正な phase・planner と区切りのない artifact 指定に 1 を返します。未知の ID はこの段階で拒否されず、現在は未実装の 3 になります。2 への移行は互換性の合意まで保留します。
+> 不正な phase・planner・設定・artifact ID の終了値は現行では 1 です。2 への移行は互換性の合意まで保留します。
 
 ### `status` と終了コードの対応
 
