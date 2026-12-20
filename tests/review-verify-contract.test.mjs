@@ -65,7 +65,7 @@ for (const [flag, value, code, message] of [
   ['--planner', 'invalid', 1, /--planner/],
   ['--artifact', 'malformed', 1, /--artifact/],
   ['--artifact', 'unknown-id=notes.md', 3, /not implemented yet/],
-  ['--output', 'text', 3, /Unsupported output format/],
+  ['--output', 'text', 3, /Output format "text" is not implemented yet/],
 ]) {
   test('current review verify ' + flag + ' ' + value, async () => {
     const { runCliInProcess } = await import('./helpers/cli.mjs');
