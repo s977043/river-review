@@ -1,0 +1,10 @@
+[
+  {
+    "free": ["held", "reason", "audit", "sum"],
+    "axes": { "state": ["held"], "result": ["reason"], "effect": ["audit"], "invariant": ["sum"] }
+  },
+  {
+    "free": ["held", "reason", "audit", "sum"],
+    "axes": { "state": ["held"], "result": ["reason"], "effect": ["audit"], "invariant": ["sum"] }
+  }
+]
