@@ -250,14 +250,10 @@
       "suppression add"
     ]
   },
-  "--entry": {
-    "writes": ["entry"],
-    "readBy": ["review"],
-    "acceptedUnconsumedOn": []
-  },
+  "--entry": { "writes": ["entry"], "readBy": ["review"], "acceptedUnconsumedOn": [] },
   "--estimate": {
     "writes": ["estimate"],
-    "readBy": ["run"],
+    "readBy": ["review", "run"],
     "acceptedUnconsumedOn": [
       "doctor",
       "skills",
@@ -270,10 +266,6 @@
       "runs diff",
       "runs summary",
       "runs digest",
-      "review plan",
-      "review exec",
-      "review route",
-      "review verify",
       "eval",
       "feedback add",
       "suppression add"
@@ -453,16 +445,8 @@
     "readBy": ["promote"],
     "acceptedUnconsumedOn": []
   },
-  "--index": {
-    "writes": ["promoteIndex"],
-    "readBy": ["promote"],
-    "acceptedUnconsumedOn": []
-  },
-  "--input": {
-    "writes": ["promoteInput"],
-    "readBy": ["promote"],
-    "acceptedUnconsumedOn": []
-  },
+  "--index": { "writes": ["promoteIndex"], "readBy": ["promote"], "acceptedUnconsumedOn": [] },
+  "--input": { "writes": ["promoteInput"], "readBy": ["promote"], "acceptedUnconsumedOn": [] },
   "--loose": {
     "writes": ["validationMode"],
     "readBy": ["skills"],
@@ -485,7 +469,7 @@
   },
   "--max-cost": {
     "writes": ["maxCost"],
-    "readBy": ["run"],
+    "readBy": ["review", "run"],
     "acceptedUnconsumedOn": [
       "doctor",
       "skills",
@@ -498,35 +482,16 @@
       "runs diff",
       "runs summary",
       "runs digest",
-      "review plan",
-      "review exec",
-      "review route",
-      "review verify",
       "eval",
       "feedback add",
       "suppression add"
     ]
   },
-  "--min": {
-    "writes": ["evolveMin"],
-    "readBy": ["evolve"],
-    "acceptedUnconsumedOn": []
-  },
-  "--model": {
-    "writes": ["feedbackModel"],
-    "readBy": ["feedback"],
-    "acceptedUnconsumedOn": []
-  },
-  "--month": {
-    "writes": ["evolveMonth"],
-    "readBy": ["evolve"],
-    "acceptedUnconsumedOn": []
-  },
-  "--offline": {
-    "writes": ["offline"],
-    "readBy": ["main"],
-    "acceptedUnconsumedOn": []
-  },
+  "--min": { "writes": ["evolveMin"], "readBy": ["evolve"], "acceptedUnconsumedOn": [] },
+  "--model": { "writes": ["feedbackModel"], "readBy": ["feedback"], "acceptedUnconsumedOn": [] },
+  "--month": { "writes": ["evolveMonth"], "readBy": ["evolve"], "acceptedUnconsumedOn": [] },
+  "--no-write": { "writes": ["noWrite"], "readBy": ["review"], "acceptedUnconsumedOn": [] },
+  "--offline": { "writes": ["offline"], "readBy": ["main", "review"], "acceptedUnconsumedOn": [] },
   "--output": {
     "writes": ["output", "outputExplicit"],
     "readBy": ["evolve", "promote", "review", "run", "runs", "skills"],
@@ -553,11 +518,7 @@
       "suppression add"
     ]
   },
-  "--path": {
-    "writes": ["resolvePaths"],
-    "readBy": ["skills"],
-    "acceptedUnconsumedOn": []
-  },
+  "--path": { "writes": ["resolvePaths"], "readBy": ["skills"], "acceptedUnconsumedOn": [] },
   "--phase": {
     "writes": ["phase", "phaseExplicit"],
     "readBy": ["doctor", "eval", "review", "run", "skills"],
@@ -630,7 +591,7 @@
   },
   "--planner": {
     "writes": ["plannerMode"],
-    "readBy": ["run"],
+    "readBy": ["review", "run"],
     "acceptedUnconsumedOn": [
       "doctor",
       "skills",
@@ -643,10 +604,6 @@
       "runs diff",
       "runs summary",
       "runs digest",
-      "review plan",
-      "review exec",
-      "review route",
-      "review verify",
       "eval",
       "feedback add",
       "suppression add"
@@ -662,11 +619,7 @@
     "readBy": ["feedback", "suppression"],
     "acceptedUnconsumedOn": []
   },
-  "--qa-artifacts": {
-    "writes": ["qaArtifactsDir"],
-    "readBy": ["run"],
-    "acceptedUnconsumedOn": []
-  },
+  "--qa-artifacts": { "writes": ["qaArtifactsDir"], "readBy": ["run"], "acceptedUnconsumedOn": [] },
   "--qa-audit-output": {
     "writes": ["qaAuditOutput"],
     "readBy": ["run"],
@@ -677,11 +630,7 @@
     "readBy": ["run"],
     "acceptedUnconsumedOn": []
   },
-  "--qa-evidence": {
-    "writes": ["qaEvidenceFile"],
-    "readBy": ["run"],
-    "acceptedUnconsumedOn": []
-  },
+  "--qa-evidence": { "writes": ["qaEvidenceFile"], "readBy": ["run"], "acceptedUnconsumedOn": [] },
   "--quiet": {
     "writes": ["quiet"],
     "readBy": ["run"],
@@ -711,16 +660,8 @@
     "readBy": ["suppression"],
     "acceptedUnconsumedOn": []
   },
-  "--reason": {
-    "writes": ["promoteReason"],
-    "readBy": ["promote"],
-    "acceptedUnconsumedOn": []
-  },
-  "--replay": {
-    "writes": ["evolveReplay"],
-    "readBy": ["evolve"],
-    "acceptedUnconsumedOn": []
-  },
+  "--reason": { "writes": ["promoteReason"], "readBy": ["promote"], "acceptedUnconsumedOn": [] },
+  "--replay": { "writes": ["evolveReplay"], "readBy": ["evolve"], "acceptedUnconsumedOn": [] },
   "--reversed-by": {
     "writes": ["feedbackReversedBy"],
     "readBy": ["feedback"],
@@ -757,14 +698,10 @@
   },
   "--rules-only": {
     "writes": ["offline"],
-    "readBy": ["main"],
+    "readBy": ["main", "review"],
     "acceptedUnconsumedOn": []
   },
-  "--run-id": {
-    "writes": ["feedbackRunId"],
-    "readBy": ["feedback"],
-    "acceptedUnconsumedOn": []
-  },
+  "--run-id": { "writes": ["feedbackRunId"], "readBy": ["feedback"], "acceptedUnconsumedOn": [] },
   "--save": {
     "writes": ["save"],
     "readBy": ["run"],
@@ -844,11 +781,7 @@
       "suppression add"
     ]
   },
-  "--spec": {
-    "writes": ["evolveSpec"],
-    "readBy": ["evolve"],
-    "acceptedUnconsumedOn": []
-  },
+  "--spec": { "writes": ["evolveSpec"], "readBy": ["evolve"], "acceptedUnconsumedOn": [] },
   "--strict": {
     "writes": ["validationMode"],
     "readBy": ["skills"],
@@ -889,6 +822,11 @@
       "feedback add",
       "suppression add"
     ]
+  },
+  "--target": {
+    "writes": ["target", "targetConsumed"],
+    "readBy": ["review"],
+    "acceptedUnconsumedOn": []
   },
   "--target-id": {
     "writes": ["promoteTargetId"],
@@ -935,11 +873,7 @@
     "readBy": ["evolve"],
     "acceptedUnconsumedOn": []
   },
-  "--type": {
-    "writes": ["feedbackType"],
-    "readBy": ["feedback"],
-    "acceptedUnconsumedOn": []
-  },
+  "--type": { "writes": ["feedbackType"], "readBy": ["feedback"], "acceptedUnconsumedOn": [] },
   "--verbose": {
     "writes": ["verbose"],
     "readBy": ["eval"],
