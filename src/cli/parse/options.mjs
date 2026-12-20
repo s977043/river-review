@@ -44,6 +44,21 @@ const SKILLS_LIST_SOURCES = ['rr', 'agent', 'all'];
  *   `null` 本関数は扱わない。呼び出し側の連鎖へ落とす。
  */
 export function consumeOption(parsed, arg, args) {
+  if (parsed.command === 'review' && parsed.reviewSubcommand === 'verify') {
+    if (arg === '--no-write') {
+      parsed.noWrite = true;
+      return 'continue';
+    }
+    if (arg === '--target') {
+      if (parsed.targetConsumed || !args[0] || args[0].startsWith('-')) {
+        console.error('Error: --target requires one path');
+        return 'break';
+      }
+      parsed.target = args.shift();
+      parsed.targetConsumed = true;
+      return 'continue';
+    }
+  }
   if (arg === '--plan-only') {
     parsed.planOnly = true;
     return 'continue';
