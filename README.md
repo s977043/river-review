@@ -1,6 +1,7 @@
 # River Review
 
-**レビューを、組織の判断資産へ。**  
+**チームの判断基準を、コードに。**
+
 Review Judgment as Code for AI-assisted development.
 
 [![Documentation](https://img.shields.io/badge/docs-available-blue)](https://river-review.the3396.com/)
@@ -11,7 +12,7 @@ Review Judgment as Code for AI-assisted development.
 
 日本語が正本です。[English README](./README.en.md)
 
-River Review は、レビュー基準を **versioned / repo-owned な Skill** として管理し、計画・差分・テスト・既存レビューの根拠を横断して実行する OSS です。Claude Code / Codex のローカルレビューと GitHub Actions に、同じチームの判断基準を持ち込めます。人間の承認や自動マージの代行はしません。
+River Review は、チームのレビュー基準を **リポジトリでバージョン管理できる Skill** として記述する OSS です。Claude Code・Codex のローカルレビューと GitHub Actions の PR レビューで同じ基準を適用できます。計画と実装のずれを根拠とともに示し、人間の判断を支援します。承認や自動マージは行いません。
 
 **[レビュー例を見る](./examples/plan-conformance-demo/)**（インストール・API キー不要）。入力エラー時に HTTP 400 を返す計画に対し、実装は 500 を返しています。計画・差分・指摘例を見比べられます。
 

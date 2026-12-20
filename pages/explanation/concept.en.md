@@ -1,6 +1,6 @@
 ---
 id: concept-en
-title: 'Concept: turning review into an organizational judgment asset'
+title: 'Concept: codifying your team’s review criteria'
 ---
 
 River Review is an OSS framework that makes a team's own review judgment explicit as versioned, repo-owned, testable Skills, and applies them to the Artifacts of the SDLC. It creates a state where whatever an AI produces can be evaluated against criteria the team owns.
@@ -28,7 +28,7 @@ The vocabulary has four layers. Each layer has a different role, so keep them ap
 
 | Layer               | Wording                                           | Role                                              |
 | ------------------- | ------------------------------------------------- | ------------------------------------------------- |
-| Tagline             | Turn review into an organizational judgment asset | States the value in one line                      |
+| Tagline             | Codify your team’s review criteria                | States the value in one line                      |
 | Core Mechanism      | Review Judgment as Code                           | The core idea. Mechanism explanations belong here |
 | Current Product     | Review Judgment Platform / Team-owned Audit Layer | How to name what ships today                      |
 | Long-term Direction | Engineering Judgment Infrastructure               | A long-term direction, not today's headline       |

@@ -1,6 +1,7 @@
 # River Review
 
-**Turn review into an organizational judgment asset.**  
+**Codify your team’s review criteria.**
+
 Review Judgment as Code for AI-assisted development.
 
 [![Documentation](https://img.shields.io/badge/docs-available-blue)](https://river-review.the3396.com/)
