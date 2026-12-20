@@ -125,7 +125,7 @@ META finding の severity 語彙は [`schemas/output.schema.json`](../../schemas
 - `plan`: 採用した実行計画。`selectedSkills` は verify 系のみ、`skippedSkills` に `not-verify-skill` 等の理由を記録。
 - `findings`: verify 系 skill が生成した **META finding** の配列。対象は既存 `review-self` / `review-external` の指摘品質（抜け・誤検知・ハルシネーション・根拠欠落など）であり、元コードへの直接指摘ではない点に留意する。各要素は `output.schema.json` の `issue` と互換。
 - `context`: `repoRoot` / `defaultBranch` / `mergeBase` / `changedFiles` / `tokenEstimate` / `rawTokenEstimate` / `reduction` を埋める（取得不能なフィールドは省略）。
-- `debug.verifyOutcome` は通常出力にも含める予定です。詳細は下記の例を参照してください。
+- `debug.verifyOutcome`: 詳細ログを無効にした通常出力でも監査の実行状態を示す。
 
 `status` と CLI 終了コードの対応は次節の通りです。
 
@@ -253,7 +253,7 @@ META finding の severity 語彙は [`schemas/output.schema.json`](../../schemas
 ]
 ```
 
-`verify` は `exec` と異なり **`no-changes` status を採用しません**。差分が空でも既存レビュー自体の監査は意味があるため、監査を続行し、監査に成功した場合に限り `ok` を返します。一方で、レビュー入力そのもの（`review-self` / `review-external`）が両方とも解決できない場合は監査対象が存在しない誤用と見なし、`status: error` + Exit `1` にマップします。
+`verify` は `exec` と異なり **`no-changes` status を採用しません**。空の差分でも監査を続けます。監査が成功した場合に限り `ok` を返します。一方で、レビュー入力そのもの（`review-self` / `review-external`）が両方とも解決できない場合は監査対象が存在しない誤用と見なし、`status: error` + Exit `1` にマップします。
 
 ## 失敗条件（fail conditions）
 
