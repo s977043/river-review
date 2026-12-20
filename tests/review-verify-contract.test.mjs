@@ -26,7 +26,15 @@ for (const suffix of ['', '.en']) {
       doc,
       /--advisory-only|reason: "not-verify-skill"|status: no-review-input|\x60no-review-input\x60/
     );
-    assert.ok(doc.includes(JSON.stringify(skipped.reasons)));
+    assert.ok(doc.includes('reasons: ["not-verify-skill"]'));
+    assert.match(
+      doc.split('\n').find((line) => line.startsWith('> ')),
+      /exit(?: with code)? 3/
+    );
+    assert.ok(
+      doc.includes(suffix ? 'zero eligible skills returns error / 1' : '対象がゼロなら error / 1')
+    );
+    assert.match(doc, /\| `2`[^\n]+\n\| `3`/);
     assert.ok(doc.includes(diagnostic));
     const examples = JSON.parse(doc.split('```json\n')[1].split('\n```')[0]);
     assert.deepEqual(
@@ -39,12 +47,15 @@ for (const suffix of ['', '.en']) {
         ['dry-run', 1, 'error', 'not-run'],
         ['run', 1, 'error', 'failed'],
         ['run', 0, 'skipped-by-label', 'not-run'],
+        ['run', 1, 'error', 'not-run'],
       ]
     );
     for (const { artifact } of examples)
       assert.ok(validate(artifact), JSON.stringify(validate.errors));
     assert.equal(examples[4].artifact.debug.reason, 'no-review-input');
     assert.equal(examples[4].stderr, diagnostic);
+    assert.deepEqual(examples[7].artifact.plan.skippedSkills, [skipped]);
+    assert.equal(examples[7].artifact.debug.reason, 'no-eligible-skill');
   });
 }
 
