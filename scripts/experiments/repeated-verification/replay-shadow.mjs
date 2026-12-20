@@ -1,4 +1,5 @@
 // Evaluator only. Caller authenticates reviewer identity and independence.
+import { evidenceAgrees } from './vote-evidence.mjs';
 import { snapshotId } from './replay-check.mjs';
 const text = (value) => typeof value === 'string' && value.trim() !== '' && value.trim() === value;
 const validPR = (pr) => Number.isSafeInteger(pr) && pr > 0;
@@ -35,7 +36,7 @@ function adjudicate(id, head, votes) {
     a.reviewer === b.reviewer
   )
     return { reason: 'unverified adjudication' };
-  if (a.humanRequired !== b.humanRequired || a.defect !== b.defect)
+  if (a.humanRequired !== b.humanRequired || !evidenceAgrees(a, b))
     return { reason: 'disagreement' };
   return { revision: head, independent: true, humanRequired: a.humanRequired, defect: a.defect };
 }

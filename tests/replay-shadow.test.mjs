@@ -138,3 +138,50 @@ test('reject null revisions even with freshly bound evidence', () => {
     assert.throws(() => calibrationRows([p], holdout), /null revision/);
   }
 });
+
+test('direct positive votes require identical nonempty evidence sets', () => {
+  const p = packet(101, true);
+  for (const vote of p.votes) vote.defect = true;
+  for (const ids of [
+    undefined,
+    null,
+    [],
+    'a',
+    ['a'],
+    ['a', 'c'],
+    ['a', 'a', 'b'],
+    ['a', ' b'],
+    ['a', 1],
+    Array(2),
+  ]) {
+    p.votes[0].evidenceIds = ['a', 'b'];
+    p.votes[1].evidenceIds = ids;
+    const rows = calibrationRows([p], holdout);
+    assert.ok(rows[0].oracle.reason);
+    const [s] = evaluateShadow(rows);
+    assert.deepEqual([s.n, s.unknown, s.rate], [0, 1, null]);
+  }
+  for (const ids of [undefined, [], ['a', 'a'], [' '], ['a', 1]]) {
+    for (const v of p.votes) v.evidenceIds = ids;
+    assert.ok(calibrationRows([p], holdout)[0].oracle.reason);
+  }
+});
+
+test('direct evidence is order independent and leaves input untouched', () => {
+  const p = packet();
+  for (const v of p.votes) v.defect = true;
+  p.votes[0].evidenceIds = Object.freeze(['b', 'a']);
+  p.votes[1].evidenceIds = ['a', 'b'];
+  const [row] = calibrationRows([p], holdout);
+  assert.equal(row.oracle.defect, true);
+  assert.equal(row.oracle.humanRequired, false);
+  assert.equal(evaluateShadow([row])[0].n, 1);
+});
+
+test('negative votes cannot claim evidence for a defect', () => {
+  const p = packet();
+  p.votes[0].evidenceIds = ['a'];
+  assert.ok(calibrationRows([p], holdout)[0].oracle.reason);
+  p.votes[0].evidenceIds = [];
+  assert.equal(calibrationRows([p], holdout)[0].oracle.defect, false);
+});
