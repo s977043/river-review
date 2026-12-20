@@ -511,43 +511,20 @@ export async function runReviewCommand(parsed) {
   }
 }
 
-/**
- * `river review verify` — accept the argument/output contract, defer execution.
- *
- * verify (and any future review subcommand that is not exec): the
- * CLI/output contract is fixed and validated here (PR-3), but skill
- * execution and verify-side artifact reading are not implemented
- * yet. The contract depends only on the Artifact Input Contract IDs
- * — it does not depend on PlanGate.
- *
- * @param {Record<string, unknown>} parsed - parseArgs() result.
- * @returns {Promise<number>} process exit code.
- */
 async function runReviewVerify(parsed) {
+  const { ReviewPlanError, resolveReviewOutputFormat } = await import('../../lib/review-plan.mjs');
   try {
-    const { ReviewPlanError, resolveReviewOutputFormat } =
-      await import('../../lib/review-plan.mjs');
-    try {
-      resolveReviewOutputFormat(parsed);
-    } catch (err) {
-      if (err instanceof ReviewPlanError) {
-        console.error(`Error: ${err.message}`);
-        return 3;
-      }
-      throw err;
-    }
+    const format = resolveReviewOutputFormat(parsed);
+    const { runVerify } = await import('./review-verify.mjs');
+    return await runVerify(parsed, format);
   } catch (err) {
-    console.error(`Error: ${err?.message ?? err}`);
+    if (err instanceof ReviewPlanError) {
+      console.error('Error: ' + err.message);
+      return 3;
+    }
+    console.error('rr-cli-verify: execution failed');
     return 1;
   }
-  console.error(
-    `river review ${parsed.reviewSubcommand}: the argument/output contract is accepted, ` +
-      'but execution is not implemented yet (#802 Phase 3). ' +
-      'See pages/reference/cli-review-' +
-      parsed.reviewSubcommand +
-      '-spec.md.'
-  );
-  return 3;
 }
 
 /**
