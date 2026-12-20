@@ -119829,6 +119829,8 @@ Dependencies: ${
     (0,render/* printExplain */.lR)(result);
   }
 
+  // CI auto-save can create untracked .river/runs files after a clean review.
+  await observeHandoff(context, result);
   await persistRunArtifacts(result, parsed, targetPath);
 
   // Regression comparison when --baseline is provided
@@ -119860,7 +119862,6 @@ Dependencies: ${
   }
 
   await renderRunResult(result, parsed);
-  await observeHandoff(context, result);
 
   // #1066 self-review: honor --fail-on / --warn-on / --advisory-only on
   // `river run` too. Previously these were parsed but silently ignored on
