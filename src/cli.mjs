@@ -695,6 +695,8 @@ const KNOWN_OPTION_TOKENS = new Set([
   '--rules-only',
   '--plan',
   '--output-file',
+  '--no-write',
+  '--target',
   '--summary-file',
   '--quiet',
   '--artifacts-dir',
