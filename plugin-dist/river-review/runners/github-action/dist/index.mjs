@@ -58768,7 +58768,9 @@ function consumeOption(parsed, arg, args) {
   }
   if (arg === '--output-file') {
     const value = args.shift();
-    if (!value || value.startsWith('-')) {
+    const stdout =
+      parsed.command === 'review' && parsed.reviewSubcommand === 'verify' && value === '-';
+    if (!value || (!stdout && value.startsWith('-'))) {
       console.error('Error: --output-file option requires a path.');
       return 'break';
     }
