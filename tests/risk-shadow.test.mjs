@@ -87,21 +87,29 @@ test('late protected operation in a large change', () => {
   assert.equal(group.cases[0].candidate, false);
 });
 
-for (const patch of [
-  { base: '0'.repeat(40) },
-  { mergeBase: '0'.repeat(40) },
-  { head: '0'.repeat(40) },
-  { mergeBase: head },
-  { base: head },
+const nullSha = '0'.repeat(40);
+for (const [name, patch] of [
+  ['null base', { base: nullSha, policy: nullSha }],
+  ['null merge base', { mergeBase: nullSha }],
+  ['null head', { head: nullSha }],
+  ['empty diff', { mergeBase: head }],
+  ['identical endpoints with inconsistent merge base', { base: head, policy: head }],
 ]) {
-  test('exclude invalid snapshot even with matching evidence ' + JSON.stringify(patch), () => {
-    const row = { ...sample, ...patch };
-    row.policy = row.base;
-    row.evidence = { revision: row.head, complete: true };
-    row.oracle = { revision: row.head, independent: true, humanRequired: true };
-    const [s] = evaluateShadow([row]);
-    assert.ok(s.cases[0].reasons.includes('snapshot'));
-    assert.equal(s.cases[0].candidate, false);
-    assert.equal(s.n, 0);
+  test(`exclude ${name} even with matching evidence and oracle`, () => {
+    const revision = patch.head ?? head;
+    const [report] = evaluateShadow([
+      {
+        ...sample,
+        ...patch,
+        evidence: { revision, complete: true },
+        oracle: { independent: true, revision, humanRequired: true },
+      },
+    ]);
+    assert.equal(report.cases[0].candidate, false);
+    assert.deepEqual(report.cases[0].reasons, ['snapshot']);
+    assert.equal(report.n, 0);
+    assert.deepEqual(report.errors, []);
+    assert.equal(report.rate, null);
+    assert.equal(report.wilson95, null);
   });
 }
