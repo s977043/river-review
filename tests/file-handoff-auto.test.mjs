@@ -11,6 +11,7 @@ for (const scenario of ['normal', 'optimized', 'excluded', 'empty', 'dirty']) {
   test('run offline file handoff: ' + scenario, async (t) => {
     const { dir, cleanup } = await createTempGitRepo({
       initialFiles: {
+        '.gitignore': '.river/runs/\n',
         '.river-review.json': JSON.stringify({ exclude: { files: ['ignored.js'] } }),
         'start.js': '// start',
       },
@@ -33,6 +34,7 @@ for (const scenario of ['normal', 'optimized', 'excluded', 'empty', 'dirty']) {
     function run(enabled, output = target) {
       const env = { ...process.env };
       delete env.RIVER_FILE_HANDOFF;
+      delete env.GITHUB_STEP_SUMMARY;
       if (enabled) env.RIVER_FILE_HANDOFF = output;
       const result = spawnSyncGuarded(
         process.execPath,
@@ -93,3 +95,30 @@ for (const scenario of ['normal', 'optimized', 'excluded', 'empty', 'dirty']) {
     }
   });
 }
+
+test('GitHub Actions auto-save does not invalidate the just-reviewed clean revision', async (t) => {
+  const { dir, cleanup } = await createTempGitRepo({ initialFiles: { 'start.js': '// start' } });
+  t.after(cleanup);
+  const base = (await runGit(['rev-parse', 'HEAD'], dir)).stdout.trim();
+  writeFileRelative(dir, 'change.js', 'export const value = 1;');
+  await runGit(['add', 'change.js'], dir);
+  await runGit(['commit', '-m', 'add change'], dir);
+  const target = join(dir, '.git', 'handoff.json');
+  const env = {
+    ...process.env,
+    GITHUB_ACTIONS: 'true',
+    RIVER_AUTO_SAVE: 'true',
+    RIVER_FILE_HANDOFF: target,
+  };
+  delete env.GITHUB_STEP_SUMMARY;
+  const result = spawnSyncGuarded(
+    process.execPath,
+    [cli, 'run', '--offline', '--base', base, '--output', 'json'],
+    { cwd: dir, encoding: 'utf8', env, timeout: 30000 }
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(existsSync(join(dir, '.river', 'runs')));
+  assert.ok(existsSync(target), result.stderr);
+  assert.equal(JSON.parse(readFileSync(target, 'utf8')).rows[0].path, 'change.js');
+});
