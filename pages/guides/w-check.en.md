@@ -1,5 +1,7 @@
 # W-Check (Double Review) Guide
 
+To audit an existing review for unsupported claims or omissions, see [review verify](../reference/cli-review-verify-spec.en.md). Use `--dry-run` to inspect the plan before a paid call.
+
 ## Overview
 
 **W-check** (double review) is a feature that passes existing review results from other AI reviewers or human reviewers into River Review for re-verification. River Review cross-references the provided review results against the PR diff, validates the reality of each finding, and outputs a consolidated merge recommendation.
