@@ -728,6 +728,7 @@ Dependencies: ${
     const logNoChanges = parsed.output !== 'text' ? console.error : console.log;
     logNoChanges(`No changes to review compared to ${context.defaultBranch}.`);
     logNoChanges(formatComparisonScopeMarkdown(context));
+    await observeHandoff(context);
     warnBaselineNotCompared(
       parsed,
       `there are no changes to review against ${context.defaultBranch}`
@@ -835,6 +836,7 @@ Dependencies: ${
   }
 
   await renderRunResult(result, parsed);
+  await observeHandoff(context, result);
 
   // #1066 self-review: honor --fail-on / --warn-on / --advisory-only on
   // `river run` too. Previously these were parsed but silently ignored on
@@ -887,4 +889,17 @@ export function formatBaselineRegression(
     currentLlmNotExecuted: result?.llmNotExecuted,
   });
   return formatRegressionSummary(diff);
+}
+
+async function observeHandoff(context, result) {
+  const target = process.env.RIVER_FILE_HANDOFF;
+  if (!target) return;
+  try {
+    const { writeRunHandoff } = await import('../run-handoff.mjs');
+    await writeRunHandoff(target, context, result);
+  } catch {
+    console.error(
+      'File handoff unavailable. Check the clean revision and use a new absolute .json or .md path.'
+    );
+  }
 }
