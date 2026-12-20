@@ -62,7 +62,7 @@ Judgment Placement は、判断の性質に応じて、再現性、説明可能�
 
 ソフトウェア開発ライフサイクル（SDLC）のレビューは、上流（要件・設計・計画）、中流（実装・差分）、下流（テスト・運用・報告）に分かれます。CLI の `review plan`、`review exec`、`review verify` はこれとは別の実行契約です。
 
-`river review verify` は引数を受け付け、出力形式を検証します。既存のレビューを再監査する処理は未実装です。正しい引数を指定しても W チェックは実行されず、終了コード `3` を返します。
+`river review verify` は既存レビューと元資料を照合します。`--dry-run` ではモデルを呼ばずに入力を確認できます。監査結果は承認を意味しません。
 
 ```mermaid
 flowchart TD
@@ -72,7 +72,7 @@ flowchart TD
   S --> P["Planner（任意）・Runner"]
   P --> F["Findings と実行記録"]
   F --> C["Caller が採否を判断"]
-  F -.-> W["任意の W チェック<br/>review verify の実行処理は未実装"]
+  F -.-> W["任意の再監査<br/>review verify"]
   W -.-> C
 ```
 
