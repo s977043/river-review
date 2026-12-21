@@ -31,6 +31,8 @@ AI produces findings and decision inputs; the caller or a human keeps ownership 
 
 ## Fastest trial
 
+Sign in to Claude Code or Codex. In a Git repository, edit a tracked file and check the changes with `git diff`. Run slash commands inside Claude Code and `codex plugin` commands in your terminal.
+
 ### Claude Code
 
 ```text
@@ -47,9 +49,10 @@ Normal plugin usage needs **no additional River Review LLM API key**. Claude Cod
 ```text
 codex plugin marketplace add s977043/river-review
 codex plugin marketplace list
+codex plugin add river-review@river-review-marketplace
 ```
 
-Replace `NAME` in `codex plugin add river-review@NAME` with the marketplace name shown above and run the command. In Codex, try asking “Use the river-review-code skill to review my current changes.” [Installation details](./guides/plugin/install.en.md)
+Start a new Codex session in that repository and ask “Use `$river-review:river-review-code` to review my current changes.” [Installation details](./guides/plugin/install.en.md)
 
 ## What changes in practice
 
