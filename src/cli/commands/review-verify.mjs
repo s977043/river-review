@@ -41,7 +41,20 @@ async function audit(parsed, artifact) {
     planFile: parsed.planFile,
   });
   // A partial diff would invalidate the source line references. Refuse excluded paths.
-  const { files } = parseUnifiedDiff(prepared.artifacts.diff);
+  const diff = prepared.artifacts.diff;
+  const { files } = parseUnifiedDiff(diff);
+  // Rename-only, mode and binary changes have no hunk. Check Git headers
+  // independently and reject ambiguous paths if the parser cannot verify them.
+  for (const section of diff.split(/^(?=diff )/m)) {
+    if (!section.startsWith('diff ')) continue;
+    const header = section.split('\n', 1)[0].replace(/\r$/, '');
+    const paths = header.startsWith('diff --git a/')
+      ? header.slice('diff --git a/'.length).split(' b/')
+      : [];
+    if (paths.length === 2 && paths.every((name) => name && !name.includes('"'))) {
+      if (paths.some((name) => shouldExcludeForContext(name, redaction))) throw new Error();
+    } else if (!parseUnifiedDiff(section).files.length) throw new Error();
+  }
   if (
     files.some((f) =>
       [f.oldPath, f.newPath].some(
@@ -92,6 +105,7 @@ async function audit(parsed, artifact) {
         throw new Error();
       return callChatCompletion({
         ...request,
+        requireComplete: true,
         temperature: 0,
         apiKey,
         endpoint: process.env.RIVER_OPENAI_BASE_URL || 'https://api.openai.com/v1/chat/completions',
