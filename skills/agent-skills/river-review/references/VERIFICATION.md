@@ -12,6 +12,7 @@ River Review が出した finding を確定させる前に、必ずこのチェ�
 - `file:line` 形式の引用、もしくは PR の `artifact / diff hunk / test name / log line` を持つ。
 - 「一般論として〜」「ベストプラクティス的に〜」のみで根拠が示せない finding は reject。
 - 引用する line/range は **diff に含まれていなければならない**（差分外の推測は禁止、`review-core` ルール参照）。
+- `line` は **新側（変更後）ファイルの 1 始まりの行番号**で、diff テキスト内の位置ではない。出力前の自己チェック: 行番号が新側ファイルの行数以内にあり、その行の内容が Evidence と一致することを確かめる。合わなければ reject する。
 
 ### 2. Impact が具体的
 
