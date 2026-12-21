@@ -3,7 +3,9 @@ id: intro
 title: River Review へようこそ
 ---
 
-River Review (RR) は、**チームのレビュー判断を skill として明示化・バージョン管理し、SDLC の各ゲートで実行する OSS フレームワーク**です。
+**チームの判断基準を、コードに。**
+
+River Review (RR) は、チームのレビュー基準を Skill としてリポジトリでバージョン管理できる OSS です。Claude Code・Codex で手元の変更を確認するときも、GitHub Actions で PR をレビューするときも、同じ基準を使えます。承認やマージは行いません。
 
 中核思想は **Review Judgment as Code** です。現在の River Review は、チームの判断基準を所有・実行・改善する **Review Judgment Platform / team-owned audit layer** として位置付けています。
 

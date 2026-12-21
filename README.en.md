@@ -13,7 +13,7 @@ English edition. [日本語 README](./README.md) is the source of truth.
 
 River Review is an OSS framework for keeping review criteria as **versioned, repo-owned Skills** and applying them across plans, diffs, tests, and earlier review evidence. Use the same team criteria in local Claude Code / Codex reviews and in GitHub Actions. It does not replace human approval or auto-merge.
 
-**[See a sample review](./examples/plan-conformance-demo/)** (Japanese, no setup or API key required). The plan calls for HTTP 400 on invalid input, but the implementation returns 500. Compare the plan, diff and expected findings.
+**[See a sample review](./examples/plan-conformance-demo/README.en.md)** (no setup or API key required). The plan calls for HTTP 400 on invalid input, but the implementation returns 500. Compare the plan, diff and expected findings.
 
 - **Skills define judgment** — Own review criteria and evaluate them with fixtures and golden outputs.
 - **Gates execute judgment** — Apply review criteria to plans, diffs, and verification evidence at the review gates that are currently available.
@@ -22,6 +22,8 @@ River Review is an OSS framework for keeping review criteria as **versioned, rep
 [Concept](https://river-review.the3396.com/explanation/concept-en/) / [Capabilities and execution](https://river-review.the3396.com/explanation/what-is-river-review-en/) / [Known limitations](https://river-review.the3396.com/reference/known-limitations.en/)
 
 ## Getting Started
+
+Sign in to Claude Code or Codex. In a Git repository, edit a tracked file and check the changes with `git diff`. Run slash commands inside Claude Code and `codex plugin` commands in your terminal.
 
 ### Claude Code (fastest)
 
@@ -37,9 +39,10 @@ River Review is an OSS framework for keeping review criteria as **versioned, rep
 ```text
 codex plugin marketplace add s977043/river-review
 codex plugin marketplace list
+codex plugin add river-review@river-review-marketplace
 ```
 
-Replace `NAME` in `codex plugin add river-review@NAME` with the marketplace name shown above and run the command. In Codex, try asking “Use the river-review-code skill to review my current changes.”
+Start a new Codex session in that repository and ask “Use `$river-review:river-review-code` to review my current changes.”
 
 Normal plugin usage **does not need an additional River Review LLM API key**. Headless GitHub Actions and standalone `river run` require a configured LLM provider API key.
 
@@ -47,7 +50,7 @@ For installation options and pinning, see [Install the plugin](https://river-rev
 
 <!-- x-release-please-start-version -->
 
-Latest release: [v1.147.1](https://github.com/s977043/river-review/releases/latest)
+Latest release: [v1.149.0](https://github.com/s977043/river-review/releases/latest)
 
 <!-- x-release-please-end -->
 

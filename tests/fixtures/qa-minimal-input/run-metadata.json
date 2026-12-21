@@ -1,0 +1,10 @@
+{
+  "synthetic": true,
+  "command": "python -m unittest fixture_auth",
+  "exitCode": 0,
+  "startedAt": "2026-12-18T09:59:00+09:00",
+  "runner": "unittest",
+  "os": "windows",
+  "assertions": { "total": 1, "passed": 1 },
+  "basis": "verified"
+}

@@ -1112,6 +1112,16 @@ test('the real review-engine module is still detected as a buildPrompt call site
   assert.equal(hasBareCall(stripCommentsAndStrings(source), 'buildPrompt'), true);
 });
 
+test('hasBareCall detects an aliased import', () => {
+  const source = "import { generateReview as defaultGenerateReview } from './review-engine.mjs';";
+  assert.equal(hasBareCall(source, 'generateReview'), true);
+  assert.equal(hasBareCall(source, 'buildPrompt'), false);
+  assert.equal(
+    hasBareCall("import { generateReview } from './review-engine.mjs';", 'generateReview'),
+    false
+  );
+});
+
 test('hasBareCall ignores method calls and same-prefixed identifiers', () => {
   assert.equal(hasBareCall('await client.generateReview(s, d);', 'generateReview'), false);
   assert.equal(hasBareCall('buildExecutionPlanImpl(args);', 'buildExecutionPlan'), false);

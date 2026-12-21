@@ -22,11 +22,11 @@ function fixture(t) {
   assert.equal(template.status, 0, template.stderr);
   const worksheet = JSON.parse(template.stdout);
 
-  function score(document) {
+  function score(document, ...options) {
     writeFileSync(judgmentsPath, JSON.stringify(document));
-    return run(judgmentsPath);
+    return run(judgmentsPath, ...options);
   }
-  return { worksheet, score };
+  return { worksheet, score, run };
 }
 
 test('scores only adjudicated pairs, separates held-out cases, and flags per-case regressions', (t) => {
@@ -83,4 +83,32 @@ test('rejects mismatched experiments, duplicate cases, and confirmed judgments w
     assert.equal(result.stdout, '');
     assert.match(result.stderr, expected);
   }
+});
+
+test('summary shares only aggregate counts and rejects worksheet generation', (t) => {
+  const { worksheet, score, run } = fixture(t);
+  const invalid = run('--summary');
+  assert.equal(invalid.status, 1);
+  assert.equal(invalid.stdout, '');
+  Object.assign(
+    worksheet.cases.find((row) => row.caseKey === 'control'),
+    {
+      kind: 'negative',
+      baseline: 'clear',
+      candidate: 'harmful',
+      evidenceRef: 'private-reference',
+    }
+  );
+  const result = score(worksheet, '--summary');
+  assert.equal(result.status, 0, result.stderr);
+  const summary = JSON.parse(result.stdout);
+  assert.equal(summary.experimentKey, worksheet.experimentKey);
+  assert.equal(summary.partitions.heldOut.newHarmfulFalsePositiveCount, 1);
+  assert.equal(summary.partitions.development.knownDefectRecall.baseline.rate, null);
+  assert.equal(summary.partitions.development.unpairedCount, 1);
+  assert.equal(summary.requiresHumanJudgment, true);
+  assert.doesNotMatch(result.stdout, /"control"|private-reference|pairingWarnings|"cases"/);
+  assert.ok(
+    !Object.values(summary.partitions).some((part) => Object.values(part).some(Array.isArray))
+  );
 });

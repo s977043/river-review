@@ -931,6 +931,159 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
   };
   const target = ['--repository', REPOSITORY, '--revision', REVISION];
 
+  test('zero hits warn once without leaking unmapped names to stderr or stdout by default', () => {
+    const path = join(dir, 'miss.json');
+    writeFileSync(path, JSON.stringify({ 'AC-1': ['test > absent'], 'AC-2': ['absent'] }));
+    const args = ['--map', path, '--junit', junitPath, '--artifact-path', 'junit.xml', ...target];
+    const plain = run(args);
+    assert.equal(plain.code, 0);
+    assert.match(plain.stderr, /No mapped entry matched/);
+    assert.equal(plain.stderr.trim().split('\n').length, 1);
+    assert.doesNotMatch(plain.stdout + plain.stderr, /accepts valid password/);
+    const verbose = run([...args, '--show-match-examples']);
+    assert.equal(verbose.code, 0);
+    assert.equal(verbose.stderr, plain.stderr);
+    const evidence = JSON.parse(verbose.stdout);
+    assert.deepEqual(evidence.verification, JSON.parse(plain.stdout).verification);
+    assert.ok(evidence.verification.every((v) => v.status === 'NOT_RUN'));
+    assert.equal(
+      evidence.gaps.items.filter((v) => v.includes('login > accepts valid password')).length,
+      1
+    );
+    assert.equal(run(['--skeleton', ...target, '--ac', 'AC-1', '--show-match-examples']).code, 2);
+  });
+
+  test('partial hits and empty mappings do not trigger an all-miss warning', () => {
+    const path = join(dir, 'partial.json');
+    for (const entries of [[], ['accepts valid password', 'missing']]) {
+      writeFileSync(path, JSON.stringify({ 'AC-1': entries }));
+      const result = run([
+        '--map',
+        path,
+        '--junit',
+        junitPath,
+        '--artifact-path',
+        'junit.xml',
+        '--show-match-examples',
+        ...target,
+      ]);
+      assert.equal(result.code, 0);
+      assert.equal(result.stderr, '');
+      assert.equal(JSON.parse(result.stdout).verification[0].status, 'NOT_RUN');
+      assert.doesNotMatch(result.stdout, /JUnit examples/);
+    }
+  });
+
+  test('truncating a JUnit example keeps surrogate pairs intact within the limit', () => {
+    for (const length of [87, 88, 89]) {
+      const prefix = 'x'.repeat(length);
+      const xml = '<testsuite name="s"><testcase name="' + prefix + '😀yyyyyyy"/></testsuite>';
+      const { evidence } = convert(xml, { 'AC-1': ['miss'] }, { showMatchExamples: true });
+      const hint = evidence.gaps.items.find((item) => item.startsWith('JUnit examples'));
+      const [example] = JSON.parse(hint.slice(hint.indexOf('[')));
+      assert.equal(example, 's > ' + prefix + (length === 87 ? '😀' : '') + '...');
+      assert.ok(example.length <= 96);
+    }
+  });
+
+  test('examples are bounded and scoped to a complete miss on at least one AC', () => {
+    const xml =
+      '<testsuite name="s">' +
+      ['a', 'b', 'c', 'hidden'].map((name) => '<testcase name="' + name + '"/>').join('') +
+      '</testsuite>';
+    const result = convert(
+      xml,
+      { 'AC-1': ['a'], 'AC-2': ['missing'] },
+      { showMatchExamples: true }
+    );
+    const hint = result.evidence.gaps.items.find((item) => item.startsWith('JUnit examples'));
+    assert.match(hint, /s > a/);
+    assert.match(hint, /s > c/);
+    assert.doesNotMatch(hint, /hidden/);
+    assert.equal(result.evidence.verification[0].status, 'PASS');
+  });
+
+  test('report runner and OS are independently supplied without manufacturing attempts', () => {
+    const args = [
+      '--map',
+      mapPath,
+      '--junit',
+      junitPath,
+      '--artifact-path',
+      'junit.xml',
+      ...target,
+    ];
+    const baseline = JSON.parse(run(args).stdout);
+    for (const options of [
+      [],
+      ['--runner', 'unittest'],
+      ['--os', 'windows'],
+      ['--runner', 'unittest', '--os', 'windows'],
+    ]) {
+      const result = run([...args, ...options]);
+      assert.equal(result.code, 0);
+      const evidence = JSON.parse(result.stdout);
+      assert.deepEqual(
+        evidence.execution,
+        options.includes('--runner') ? { runner: 'unittest' } : undefined
+      );
+      assert.deepEqual(
+        evidence.environment,
+        options.includes('--os') ? { os: 'windows' } : undefined
+      );
+      assert.equal(
+        evidence.gaps.items[0].includes('execution.runner'),
+        !options.includes('--runner')
+      );
+      assert.equal(evidence.gaps.items[0].includes('environment.os'), !options.includes('--os'));
+      assert.deepEqual(evidence.verification, baseline.verification);
+      assert.equal(evidence.verification[0].attempts, undefined);
+      assertAccepted(evidence);
+    }
+  });
+
+  test('runner and OS reject invalid values and skeleton input', () => {
+    for (const key of ['runner', 'os']) {
+      const option = '--' + key;
+      for (const value of ['', '  ', 'x'.repeat(129)]) {
+        const result = run(['--map', mapPath, ...target, option, value]);
+        assert.equal(result.code, 2);
+        assert.equal(result.stdout, '');
+        assert.equal(convert(MIXED, { 'AC-1': ['returns 200'] }, { [key]: value }).ok, false);
+      }
+      assert.equal(run(['--skeleton', ...target, '--ac', 'AC-1', option, 'external']).code, 2);
+      assert.equal(
+        convert(MIXED, { 'AC-1': ['returns 200'] }, { [key]: 'x'.repeat(128) }).ok,
+        true
+      );
+    }
+  });
+
+  test('reported environment removes only the corresponding audit reasons', async () => {
+    const mapping = { 'AC-1': ['returns 200'] };
+    const reasons = async (options) => {
+      const { evidence } = convert(MIXED, mapping, options);
+      const audit = await auditQaEvidence({
+        evidence: JSON.stringify(evidence),
+        population: null,
+        observed: { head: REVISION, dirty: false },
+      });
+      assert.equal(audit.criteria[0].verified, false);
+      return audit.criteria[0].reasonCodes;
+    };
+    const before = await reasons({});
+    const afterCodes = await reasons({ runner: 'external', os: 'other' });
+    assert.ok(before.includes('QA_EXECUTION_RUNNER_MISSING'));
+    assert.ok(before.includes('QA_ENVIRONMENT_INCOMPLETE'));
+    assert.deepEqual(
+      afterCodes,
+      before.filter(
+        (code) => !['QA_EXECUTION_RUNNER_MISSING', 'QA_ENVIRONMENT_INCOMPLETE'].includes(code)
+      )
+    );
+    assert.ok(afterCodes.includes('QA_AC_POPULATION_UNKNOWN'));
+    assert.ok(afterCodes.includes('QA_INDEPENDENCE_UNKNOWN'));
+  });
   test('--skeleton writes the skeleton to stdout', () => {
     const { code, stdout } = run(['--skeleton', ...target, '--ac', 'AC-1', '--ac', 'AC-2']);
     assert.equal(code, 0);

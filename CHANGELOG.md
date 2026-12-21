@@ -1,5 +1,45 @@
 # Changelog
 
+## [1.149.0](https://github.com/s977043/river-review/compare/v1.148.0...v1.149.0) (2026-12-21)
+
+
+### Features
+
+* **evals:** ケースID・個別判定を除いたフィードバック集計を追加 ([#3157](https://github.com/s977043/river-review/issues/3157)) ([a2e15b0](https://github.com/s977043/river-review/commit/a2e15b0dfc5b76ae43541c182ddc77fd9d460cd4))
+* 通常CLIで変更別の確認記録を任意出力し、全件除外も記録する ([#3130](https://github.com/s977043/river-review/issues/3130)) ([cab4e6f](https://github.com/s977043/river-review/commit/cab4e6f44db3ff0d738cbf92c62786d64f61e42a))
+
+
+### Bug Fixes
+
+* **eval:** check real review trees and bind manual collection receipts ([#3158](https://github.com/s977043/river-review/issues/3158)) ([7ad64d1](https://github.com/s977043/river-review/commit/7ad64d1915d77ceeeef913d4bb4074ab5501ef30))
+* **qa:** align JUnit command guidance and forward explicit runner and OS ([#3097](https://github.com/s977043/river-review/issues/3097)) ([423e14d](https://github.com/s977043/river-review/commit/423e14d35062c4a9dca3d1ec80752e84508272af))
+* **scripts:** 別名 import も pipeline call site として検出する ([#3084](https://github.com/s977043/river-review/issues/3084)) ([96db3a1](https://github.com/s977043/river-review/commit/96db3a1c06c4c10dbc75bc0ee737b3636b7ab4f2))
+
+## [1.148.0](https://github.com/s977043/river-review/compare/v1.147.1...v1.148.0) (2026-12-21)
+
+
+### Features
+
+* **cli:** QAのPASS・検証済み件数・完了判定とホスト側の制約を区別する ([#3090](https://github.com/s977043/river-review/issues/3090)) ([bf0013e](https://github.com/s977043/river-review/commit/bf0013ed3239d94f741fa7eea975793ed599f1d1))
+* Git変更一覧から観測専用のJSONと判断支援Markdownを出力する ([#3107](https://github.com/s977043/river-review/issues/3107) PR3) ([1470fc5](https://github.com/s977043/river-review/commit/1470fc5242ed49f49c99ec72325f6b836184fb82))
+* JUnitの全件不一致を警告し、指定時に照合例を表示する ([#3092](https://github.com/s977043/river-review/issues/3092)) ([706f171](https://github.com/s977043/river-review/commit/706f1719c7cd879fac8bf9c8f6e8944dc40221db))
+* JUnit変換時に実行元のrunnerとOSを指定できるようにする ([#3093](https://github.com/s977043/river-review/issues/3093)) ([5322ac7](https://github.com/s977043/river-review/commit/5322ac7aa5e25eeef4e3914c58cc91d0c16c9c41))
+* prepare verify-only audit inputs and revalidate replay selections ([#3122](https://github.com/s977043/river-review/issues/3122)) ([b02902b](https://github.com/s977043/river-review/commit/b02902b0425cdf8e45afa95dfd5c65939ee52e70))
+* project file evidence independently of review completion ([#3107](https://github.com/s977043/river-review/issues/3107)) ([9bdc6e1](https://github.com/s977043/river-review/commit/9bdc6e1c9d9aeb781644a5c65faea3ea588759ea))
+* render opt-in file handoff from Git and review evidence ([#3107](https://github.com/s977043/river-review/issues/3107)) ([8e898ea](https://github.com/s977043/river-review/commit/8e898ea61c399772ed2da46a4f41484744f0397a))
+* 変更別に実行根拠と未確認事項を照合する ([#3107](https://github.com/s977043/river-review/issues/3107) PR2) ([ff2fde9](https://github.com/s977043/river-review/commit/ff2fde9602d54afab3e5b3303a93bd0fa6a64eed))
+
+
+### Bug Fixes
+
+* **cli:** create skill の指定版を両方の生成ファイルに反映する ([#3036](https://github.com/s977043/river-review/issues/3036)) ([#3064](https://github.com/s977043/river-review/issues/3064)) ([da19e3f](https://github.com/s977043/river-review/commit/da19e3f5bd0f6598b2b82879830435ebd8fe6955))
+* **cli:** npm link 後も差分が出ないよう CLI を実行可能にする ([#3037](https://github.com/s977043/river-review/issues/3037)) ([#3063](https://github.com/s977043/river-review/issues/3063)) ([92904ab](https://github.com/s977043/river-review/commit/92904abe7a52dc4b40bb09e645907843b12d9a5f))
+* **eval:** null SHA・空差分を観測候補から除外する ([#3100](https://github.com/s977043/river-review/issues/3100)) ([#3114](https://github.com/s977043/river-review/issues/3114)) ([b7d0aac](https://github.com/s977043/river-review/commit/b7d0aac15879cf77536cf3d6e00bfe609a59a873))
+* **eval:** require matching evidence for direct calibration votes ([#3061](https://github.com/s977043/river-review/issues/3061)) ([#3127](https://github.com/s977043/river-review/issues/3127)) ([352024a](https://github.com/s977043/river-review/commit/352024a6418e57035d5fd4e2748844aba80f53c0))
+* reject invalid file exclusion reasons ([#3107](https://github.com/s977043/river-review/issues/3107)) ([9a7595a](https://github.com/s977043/river-review/commit/9a7595a221dd08f13ad1583ce76a5ac646fd7855))
+* retain critical issues and flag incomplete file scope ([#3107](https://github.com/s977043/river-review/issues/3107)) ([fe54d56](https://github.com/s977043/river-review/commit/fe54d560bfe4c440a11cbe3965d922e38f46a546))
+* 強制選択に実行制限を適用し、CLI の diffText 配線を回帰検証 ([#3086](https://github.com/s977043/river-review/issues/3086)) ([0353f41](https://github.com/s977043/river-review/commit/0353f413f339f6d583e2c6a9ca5f356c02b578f0))
+
 ## [1.147.1](https://github.com/s977043/river-review/compare/v1.147.0...v1.147.1) (2026-12-17)
 
 
