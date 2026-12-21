@@ -82,6 +82,8 @@ export function replay(number, e) {
     controls: new Set(['.plugin-scanner.toml', '.claude-plugin/plugin.json']),
     tiers: new Map(paths.map((path) => [path, 'hill'])),
     inputsComplete: paths.length > 0,
+    // The ordered evidence fingerprint binds this baseline to the pinned revision.
+    requiredInputs: new Set(e.before.map(([path]) => path).filter((path) => !excluded.has(path))),
     upstream: e.before.map(([path]) => path).filter((path) => !excluded.has(path)),
   };
   return {

@@ -118,13 +118,17 @@ function check(e, p, reasons) {
     if (!['field', 'hill'].includes(p.tiers.get(path)))
       reasons.add(input ? 'SOURCE_CLIFF' : 'EXISTING_CLIFF');
   }
-  if (!touches && [...changed].some((x) => p.upstream?.includes(x)))
-    reasons.add('UNVERIFIED_UPSTREAM');
-  if (touches && (p.assets.length || [...old].some((x) => x.startsWith(action)))) {
+  // Bind the reported list to an independently pinned policy, even when
+  // only an upstream dependency changed and no output was regenerated.
+  if (p.assets.length || [...old].some((x) => x.startsWith(action))) {
+    const required = p.requiredInputs;
     if (
+      !(required instanceof Set) ||
       p.inputsComplete !== true ||
       !Array.isArray(p.upstream) ||
       new Set(p.upstream).size !== p.upstream.length ||
+      required.size !== p.upstream.length ||
+      p.upstream.some((x) => !required.has(x)) ||
       !p.upstream.length ||
       p.upstream.some((x) => !before.has(x) || changed.has(x))
     )

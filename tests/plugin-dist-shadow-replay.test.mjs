@@ -107,6 +107,7 @@ function fixture(id, path = originals[id] ?? hook) {
     p.assets.push(asset, asset + '.json');
     for (const key of [...p.assets, dependency, 'package-lock.json']) both(key);
     if (id >= 44) {
+      p.requiredInputs = new Set([dependency, 'package-lock.json']);
       p.inputsComplete = true;
       p.upstream = [dependency, 'package-lock.json'];
     }
@@ -349,4 +350,31 @@ test('Changed bundle at a stable path is not a new distribution or a direct copy
   assert.ok(result.reasonCodes.includes('UNVERIFIED_BUNDLE'));
   for (const code of ['SOURCE_NOT_CHANGED', 'DISTRIBUTION_SET_CHANGED'])
     assert.ok(!result.reasonCodes.includes(code), code);
+});
+
+test('R45: omitted dependency cannot be hidden by a positive completeness flag', () => {
+  for (const id of [44, 45]) {
+    const [e, p] = fixture(id);
+    p.upstream = ['package-lock.json'];
+    assert.equal(shadow(e, p).candidateTier, 'cliff');
+  }
+});
+test('Dependency-only changes require coverage even when output does not change', () => {
+  const [e, p] = fixture(45);
+  e.after = e.before.map((row) =>
+    row[0] === dependency ? e.after.find((x) => x[0] === dependency) : row
+  );
+  e.files = e.files.filter((f) => f.filename === dependency);
+  e.count = 1;
+  delete p.upstream;
+  p.inputsComplete = false;
+  assert.equal(shadow(e, p).candidateTier, 'cliff');
+});
+
+test('Equal input counts cannot substitute a different file for a required dependency', () => {
+  const [e, p] = fixture(45);
+  p.upstream = [generator, 'package-lock.json'];
+  const result = shadow(e, p);
+  assert.equal(result.candidateTier, 'cliff');
+  assert.ok(result.reasonCodes.includes('UNVERIFIED_UPSTREAM'));
 });
