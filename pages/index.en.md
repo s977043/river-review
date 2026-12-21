@@ -7,7 +7,7 @@ title: River Review
 
 River Review is an OSS framework that codifies review standards as **versioned, repo-owned Skills** and applies the same team judgment from local Claude Code / Codex reviews through post-PR GitHub Actions checks.
 
-**[See a sample review](https://github.com/s977043/river-review/tree/main/examples/plan-conformance-demo)** (Japanese, no setup or API key required). The plan calls for HTTP 400 on invalid input, but the implementation returns 500. Compare the plan, diff and expected findings.
+**[See a sample review](https://github.com/s977043/river-review/blob/main/examples/plan-conformance-demo/README.en.md)** (no setup or API key required). The plan calls for HTTP 400 on invalid input, but the implementation returns 500. Compare the plan, diff and expected findings.
 
 ## River Review in 30 seconds
 

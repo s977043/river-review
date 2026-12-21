@@ -1,5 +1,7 @@
 # plan-conformance-demo
 
+[English](./README.en.md)
+
 **Plan に反した実装を River Review がどう検出するかを、5 分で体感するための最小デモです。**
 
 River Review の中核価値は、レビュー判断を「diff だけ」ではなく **plan / diff / tests をまたいで**実行することにあります。このデモは、承認済みプランと実装差分が食い違うとき、River Review が何を指摘するのかを具体的な期待出力（`expected-findings.json`）で示します。
@@ -39,10 +41,14 @@ River Review の中核価値は、レビュー判断を「diff だけ」では�
 
 ```text
 plan-conformance-demo/
-├── README.md             # このファイル
+├── README.md             # 日本語版
+├── README.en.md          # 英語版
 ├── plan.md               # 承認済みプラン（レビューの基準）
+├── plan.en.md            # 英語版のプラン
 ├── diff.patch            # 実装差分（レビュー対象）
 ├── test-cases.md         # 追加されたテストと、不足しているテスト
+├── test-cases.en.md      # 英語版のテストケース
+├── expected-findings.en.json # 英語版の指摘例
 └── expected-findings.json # River Review が出すべき指摘の期待値
 ```
 
