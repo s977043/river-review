@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.149.0](https://github.com/s977043/river-review/compare/v1.148.0...v1.149.0) (2026-12-21)
+
+
+### Features
+
+* **evals:** ケースID・個別判定を除いたフィードバック集計を追加 ([#3157](https://github.com/s977043/river-review/issues/3157)) ([a2e15b0](https://github.com/s977043/river-review/commit/a2e15b0dfc5b76ae43541c182ddc77fd9d460cd4))
+* 通常CLIで変更別の確認記録を任意出力し、全件除外も記録する ([#3130](https://github.com/s977043/river-review/issues/3130)) ([cab4e6f](https://github.com/s977043/river-review/commit/cab4e6f44db3ff0d738cbf92c62786d64f61e42a))
+
+
+### Bug Fixes
+
+* **eval:** check real review trees and bind manual collection receipts ([#3158](https://github.com/s977043/river-review/issues/3158)) ([7ad64d1](https://github.com/s977043/river-review/commit/7ad64d1915d77ceeeef913d4bb4074ab5501ef30))
+* **qa:** align JUnit command guidance and forward explicit runner and OS ([#3097](https://github.com/s977043/river-review/issues/3097)) ([423e14d](https://github.com/s977043/river-review/commit/423e14d35062c4a9dca3d1ec80752e84508272af))
+* **scripts:** 別名 import も pipeline call site として検出する ([#3084](https://github.com/s977043/river-review/issues/3084)) ([96db3a1](https://github.com/s977043/river-review/commit/96db3a1c06c4c10dbc75bc0ee737b3636b7ab4f2))
+
 ## [1.148.0](https://github.com/s977043/river-review/compare/v1.147.1...v1.148.0) (2026-12-21)
 
 
