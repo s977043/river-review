@@ -1,5 +1,6 @@
 import { describe, it, mock, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { classifyChangedFiles } from '../src/lib/file-classifier.mjs';
 
 // Stub generateReview before importing the orchestrator
 const generateReviewStub = mock.fn(async ({ projectRules }) => ({
@@ -423,6 +424,25 @@ describe('selectRolesAuto', () => {
       null
     );
     assert.ok(roles.includes('frontend-reviewer'));
+  });
+
+  it('adds frontend-reviewer for server-side templates outside src/ (#3080)', () => {
+    for (const file of [
+      'resources/views/orders/show.blade.php',
+      'resources/views/emails/welcome.mjml',
+      'templates/base.html.twig',
+      'app/views/home/index.html.erb',
+      'views/partials/nav.hbs',
+    ]) {
+      const fileTypes = classifyChangedFiles([file]);
+      const roles = selectRolesAuto(fileTypes, null);
+      assert.ok(roles.includes('frontend-reviewer'), file);
+    }
+  });
+
+  it('does not add frontend-reviewer for a PHP file that is not a template (#3080)', () => {
+    const roles = selectRolesAuto(classifyChangedFiles(['app/Models/Order.php']), null);
+    assert.ok(!roles.includes('frontend-reviewer'));
   });
 
   it('adds ci-cd-reviewer for workflow changes', () => {

@@ -113838,8 +113838,10 @@ function computeAutoSelection(fileTypes, riskAssessment, signals) {
     add('dependency-reviewer', 'files:manifest-or-lockfile');
   }
 
-  const appList = fileTypes?.app ?? [];
-  if (appList.some((f) => RE_FRONTEND_FILE.test(normalizePath(f)))) {
+  // `app` covers only src/ and runners/, so other layouts (e.g. Laravel
+  // resources/views/) land in `unknown` (#3080).
+  const uiCandidates = [...(fileTypes?.app ?? []), ...(fileTypes?.unknown ?? [])];
+  if (uiCandidates.some((f) => RE_FRONTEND_FILE.test(normalizePath(f)))) {
     add('frontend-reviewer', 'files:ui-or-styling');
   }
 
@@ -113866,7 +113868,8 @@ function computeAutoSelection(fileTypes, riskAssessment, signals) {
 
 // Sub-classification patterns for auto role selection (#1196 S3). These refine
 // the coarse file-classifier buckets (config/app/infra) without changing them.
-const RE_FRONTEND_FILE = /\.(?:tsx|jsx|css|scss|sass|less|vue|svelte)$/;
+const RE_FRONTEND_FILE =
+  /\.(?:tsx|jsx|css|scss|sass|less|vue|svelte|blade\.php|html|twig|erb|hbs|mjml)$/;
 
 // Null-safe path helpers: list elements may be non-strings in malformed input.
 function normalizePath(f) {
