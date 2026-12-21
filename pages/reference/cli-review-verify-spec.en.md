@@ -2,7 +2,7 @@
 title: CLI Spec — `river review verify`
 ---
 
-> Target behavior for #3122. The current CLI validates arguments but does not run the audit. Even valid invocations exit with code 3.
+> Experimental. Start with `--dry-run`. Live runs send resolved artifacts to the configured OpenAI-compatible endpoint and can incur charges.
 
 `river review verify` consumes an already-produced review (`review-self` and/or `review-external`) together with the original upstream artifacts (`plan` / `diff` / `test-cases`, etc.) and runs the verify-family skills to perform a **W-check (audit of the review itself)**. It re-audits existing review findings for omissions, false positives, and hallucinations, and emits META findings (comments on the quality of the reviewed review) as a [Review Artifact](./review-artifact.en.md). This document fixes the command's arguments, inputs, outputs, and exit codes as a stable contract that CI can rely on.
 
@@ -63,7 +63,7 @@ Resolution priority (CLI > config file > directory detection) follows the contra
 | Option              | Type                                      | Default    | Description                                                                                                                |
 | ------------------- | ----------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `--phase <value>`   | `upstream` \| `midstream` \| `downstream` | `upstream` | Review SDLC phase. W-checks are primarily an upstream concern, hence the default differs from `exec`/`plan` (`midstream`). |
-| `--planner <value>` | `off` \| `order` \| `prune`               | `off`      | Planner mode. Ignored when `--plan` is supplied.                                                                           |
+| `--planner <value>` | `off`                                     | `off`      | Planner mode. Ignored when `--plan` is supplied.                                                                           |
 
 ### Execution control
 
@@ -76,17 +76,17 @@ Resolution priority (CLI > config file > directory detection) follows the contra
 
 ### Output
 
-| Option                 | Type                 | Default | Description                                                                                                                                                          |
-| ---------------------- | -------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--output <format>`    | `json` \| `markdown` | `json`  | Output format. `json` is the machine-readable contract (default), `markdown` planned for verify, `text` not implemented (exit 3). Compat alias: `--format <format>`. |
-| `--output-file <path>` | string               | -       | Where to write the Review Artifact. Defaults to stdout when unset; `-` is also stdout.                                                                               |
-| `--no-write`           | bool                 | `false` | Print to stdout only; do not create files.                                                                                                                           |
+| Option                 | Type                 | Default | Description                                                                                                                                                 |
+| ---------------------- | -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--output <format>`    | `json` \| `markdown` | `json`  | Output format. `json` is the machine-readable contract (default), `markdown` supported, `text` not implemented (exit 3). Compat alias: `--format <format>`. |
+| `--output-file <path>` | string               | -       | Where to write the Review Artifact. Defaults to stdout when unset; `-` is also stdout.                                                                      |
+| `--no-write`           | bool                 | `false` | Print to stdout only; do not create files.                                                                                                                  |
 
 > Note (#802 Phase 3, revised 2026-05-18): the output contract is unified across `plan`/`exec`/`verify` to `--output <format>` = format, `--output-file <path>` = destination (decision in the [PlanGate CLI Stabilization Roadmap](./plangate-cli-roadmap.en.md)). This matches the global `--output <mode>` (`river run`). `--format` is accepted as a review-namespace compatibility alias, but the canonical flag is `--output`; if `--output` and `--format` are both given and disagree, it is a configuration error (exit 3). The old spec's `--output <path>` (destination) is withdrawn.
 >
-> Implementation status (#802 Phase 3 PR-3, 2026-05-18): only the CLI argument / output-contract parser & dispatch foundation is implemented so far. `river review verify` accepts `--plan` / `--artifact <id=path>` (`review-self` / `review-external`, etc.) / `--output` / `--format` / `--output-file` and validates the output contract, but verify skill execution and artifact reading are not implemented and it returns exit 3. This parser contract depends only on the [Artifact Input Contract](./artifact-input-contract.en.md) artifact IDs and **does not depend on PlanGate**. The verify skill layer (`plangate-verification-*`) is a separate layer, independent of the parser contract.
+> Use `RIVER_OPENAI_API_KEY` or `OPENAI_API_KEY`. Offline mode prevents model calls. The estimate reserves two attempts per skill. A budgeted run stops if pricing is unknown. Output files must be new. The default planner is off. Only off is supported outside replay.
 
-The META finding severity vocabulary follows [`schemas/output.schema.json`](../../schemas/output.schema.json) and the severity mapping in `.claude/rules/review-core.md` (`critical` / `major` / `minor` / `info`). Unknown severity values default to `major` as a fail-safe. As with `exec`, the CLI does not perform fail / warn gating based on severity; CI should read the Review Artifact `findings` and gate there (see [Stable Interfaces](./stable-interfaces.en.md)).
+Invalid severity makes the skill response invalid. Findings do not determine the exit code.
 
 ## Skill selection (verify-family restriction)
 
@@ -142,7 +142,7 @@ These are target codes. See the compatibility note below for current parser beha
 
 `findings` severity (`critical` / `major` / `minor` / `info`) does not directly affect the exit code. CI should read the Review Artifact `findings` and gate there ([Stable Interfaces](./stable-interfaces.en.md)).
 
-> The shared parser currently returns 1 for invalid phase or planner values and malformed artifact arguments without a separator. Unknown IDs pass parsing and currently reach the unimplemented path (3). Moving to 2 requires a compatibility decision.
+> Invalid phase, planner, configuration and artifact IDs currently return 1. Moving to 2 requires a compatibility decision.
 
 ### `status` to exit-code mapping
 

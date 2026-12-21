@@ -29,7 +29,7 @@ for (const suffix of ['', '.en']) {
     assert.ok(doc.includes('reasons: ["not-verify-skill"]'));
     assert.match(
       doc.split('\n').find((line) => line.startsWith('> ')),
-      /exit(?: with code)? 3/
+      /--dry-run/
     );
     assert.ok(
       doc.includes(suffix ? 'zero eligible skills returns error / 1' : '対象がゼロなら error / 1')
@@ -64,7 +64,7 @@ for (const [flag, value, code, message] of [
   ['--phase', 'invalid', 1, /--phase/],
   ['--planner', 'invalid', 1, /--planner/],
   ['--artifact', 'malformed', 1, /--artifact/],
-  ['--artifact', 'unknown-id=notes.md', 3, /not implemented yet/],
+  ['--artifact', 'unknown-id=notes.md', 1, /invalid-input/],
   ['--output', 'text', 3, /Output format "text" is not implemented yet/],
 ]) {
   test('current review verify ' + flag + ' ' + value, async () => {

@@ -412,16 +412,16 @@ describe('river review plan --plan-only — CLI E2E (#802 Phase 3)', () => {
     assert.ok(a.debug?.execution, 'debug.execution must still record the run');
   });
 
-  // verify still has no replay/execution path.
-  test('review verify --plan ./plan.json --output json: not implemented (exit 3)', async (t) => {
+  // Missing saved plan must fail before any provider call.
+  test('review verify --plan ./plan.json --output json: missing plan (exit 1)', async (t) => {
     const dir = setupRepo(t);
-    const r = await runCliInProcess(
+    writeFileSync(join(dir, 'review-self.md'), 'review');
+    const r = await runCliAsSubprocess(
       ['review', 'verify', '--plan', './plan.json', '--output', 'json'],
       { cwd: dir }
     );
-    assert.equal(r.code, 3);
-    assert.match(r.stderr, /not implemented yet/);
-    assert.match(r.stderr, /cli-review-verify-spec/);
+    assert.equal(r.code, 1, r.stderr);
+    assert.equal(JSON.parse(r.stdout).debug.reason, 'invalid-input');
   });
 
   for (const sub of ['exec', 'verify']) {
@@ -632,13 +632,11 @@ describe('river review plan --plan-only — CLI E2E (#802 Phase 3)', () => {
     assert.equal(a.phase, 'downstream', 'CLI --phase must be ignored under --plan replay');
   });
 
-  test('review verify --dry-run → still not implemented (exit 3)', async (t) => {
-    const dir = setupRepo(t);
-    const r = await runCliInProcess(['review', 'verify', '--dry-run', '--output', 'json'], {
-      cwd: dir,
-    });
-    assert.equal(r.code, 3);
-    assert.match(r.stderr, /not implemented yet/);
+  test('review verify --dry-run without review input fails before execution', async (t) => {
+    const r = await runCliAsSubprocess(['review', 'verify', '--dry-run'], { cwd: setupRepo(t) });
+    assert.equal(r.code, 1, r.stderr);
+    assert.match(r.stderr, /rr-cli-verify: review-self/);
+    assert.equal(JSON.parse(r.stdout).debug.reason, 'no-review-input');
   });
 
   test('review exec --dry-run --output text → output-contract error (exit 3)', async (t) => {
