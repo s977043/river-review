@@ -14,6 +14,8 @@ test('verify CLI uses a loopback provider, validates evidence and never changes 
   await writeFile(join(cwd, 'diff.patch'), 'Diff marker');
   await writeFile(join(cwd, 'todo.md'), 'unrelated marker');
   let failuresLeft = 0;
+  let finishReason = 'stop';
+  let refusal = null;
   let reply = 'NO_REVIEW';
   const requests = [];
   const server = createServer(async (req, res) => {
@@ -26,7 +28,11 @@ test('verify CLI uses a loopback provider, validates evidence and never changes 
       res.end();
       return;
     }
-    res.end(JSON.stringify({ choices: [{ message: { content: reply } }] }));
+    res.end(
+      JSON.stringify({
+        choices: [{ finish_reason: finishReason, message: { content: reply, refusal } }],
+      })
+    );
   });
   await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok));
   t.after(() => server.close());
@@ -146,4 +152,27 @@ test('verify CLI uses a loopback provider, validates evidence and never changes 
     await check(1, 'not-run');
   }
   assert.equal(requests.length, 8);
+
+  reply = '{"findings":[]}';
+  const normal = 'diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new\n';
+  for (const extra of [
+    'diff --git a/secrets/data.txt b/safe.txt\nsimilarity index 100%\nrename from secrets/data.txt\nrename to safe.txt\n',
+    'diff --git a/img b/credentials.json\nBinary files a/img and b/credentials.json differ\n',
+  ]) {
+    await writeFile(join(cwd, 'diff.patch'), normal + extra);
+    await check(1, 'not-run');
+    assert.equal(requests.length, 8);
+  }
+  await writeFile(join(cwd, 'diff.patch'), normal);
+  for (const [reason, denial] of [
+    ['length', null],
+    ['content_filter', null],
+    ['stop', 'Denied'],
+  ]) {
+    finishReason = reason;
+    refusal = denial;
+    const before = requests.length;
+    await check(1, 'failed');
+    assert.equal(requests.length, before + 1);
+  }
 });
