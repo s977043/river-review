@@ -141,7 +141,7 @@ Finding は以下のフィールドを満たすこと。詳細条件は [VERIFIC
 シンプルな出力フォーマット:
 
 ```text
-<file>:<line>: <Finding>   # <line> = 新側ファイルの 1 始まりの行番号（diff 内の位置ではない）
+<file>:<line>: <Finding>   # <line> = 新側（変更後）ファイルの 1 始まりの行番号（diff 内の位置ではない）
   Impact: <Impact>
   Fix: <Fix>
   Severity: <severity> / Confidence: <confidence> / Skill: <skill-id>
