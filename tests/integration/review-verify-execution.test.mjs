@@ -13,15 +13,15 @@ test('verify CLI uses a loopback provider, validates evidence and never changes 
   await writeFile(join(cwd, 'notes.md'), 'Review marker');
   await writeFile(join(cwd, 'diff.patch'), 'Diff marker');
   await writeFile(join(cwd, 'todo.md'), 'unrelated marker');
-  let retry = false;
+  let failuresLeft = 0;
   let reply = 'NO_REVIEW';
   const requests = [];
   const server = createServer(async (req, res) => {
     let data = '';
     for await (const part of req) data += part;
     requests.push(JSON.parse(data));
-    if (retry) {
-      retry = false;
+    if (failuresLeft > 0) {
+      failuresLeft--;
       res.writeHead(503, { 'Retry-After': '0' });
       res.end();
       return;
@@ -76,7 +76,16 @@ test('verify CLI uses a loopback provider, validates evidence and never changes 
     ],
   });
   await writeFile(join(cwd, 'replay.json'), JSON.stringify(preview));
-  retry = true;
+  const invalid = structuredClone(preview);
+  invalid.plan.selectedSkills[0].id = 'unknown-verify-skill';
+  await writeFile(join(cwd, 'invalid.json'), JSON.stringify(invalid));
+  const rejected = await check(1, 'not-run', '--plan', 'invalid.json');
+  assert.equal(rejected.debug.reason, 'unknown-skill');
+  await writeFile(join(cwd, 'invalid.json'), '{');
+  await check(1, 'not-run', '--plan', 'invalid.json');
+  assert.equal(requests.length, 1);
+
+  failuresLeft = 1;
   const audit = await check(0, 'complete', '--output-file', '-', '--plan', 'replay.json');
   assert.equal(requests.length, 3);
   assert.deepEqual(requests[1], requests[2]);
@@ -89,6 +98,14 @@ test('verify CLI uses a loopback provider, validates evidence and never changes 
   const full = await run('--output', 'markdown');
   assert.match(full.stdout, /review-self:1 \/ diff:1 Unsupported claim/);
   assert.equal(requests.length, 4);
+  failuresLeft = 3;
+  const exhausted = await check(1, 'failed', '--plan', 'replay.json');
+  assert.equal(exhausted.status, 'error');
+  assert.equal(requests.length, 6);
+  assert.equal(failuresLeft, 1);
+  assert.deepEqual(requests[4], requests[5]);
+  failuresLeft = 0;
+
   await writeFile(
     join(cwd, 'diff.patch'),
     'diff --git a/credentials.json b/credentials.json\n--- a/credentials.json\n+++ b/credentials.json\n@@ -1 +1 @@\n-old\n+new\n'
@@ -104,5 +121,5 @@ test('verify CLI uses a loopback provider, validates evidence and never changes 
     );
     await check(1, 'not-run');
   }
-  assert.equal(requests.length, 4);
+  assert.equal(requests.length, 6);
 });
