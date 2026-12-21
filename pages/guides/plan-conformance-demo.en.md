@@ -22,20 +22,26 @@ These excerpts from `src/api/users.js` show the new validation and the change to
 
 ```diff
 - const id = req.params.id;
-+ const id = Number(req.params.id);
-+ if (!Number.isInteger(id) || id <= 0) {
-+   return res.status(500).json({
-+     message: "validation failed"
-+   });
++ const id =
++   Number(req.params.id);
++ if (!Number.isInteger(id) ||
++     id <= 0) {
++   return res.status(500)
++     .json({
++       message:
++         "validation failed"
++     });
 + }
 ```
 
 ```diff
-- return res.status(200).json({ user });
-+ return res.status(200).json({
-+   id: user.id,
-+   name: user.name
-+ });
+- return res.status(200)
+-   .json({ user });
++ return res.status(200)
++   .json({
++     id: user.id,
++     name: user.name
++   });
 ```
 
 ## What the passing test checks
