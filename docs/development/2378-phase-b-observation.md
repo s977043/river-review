@@ -13,8 +13,8 @@ Each attempt stores a separate `phase-b-PR-RUN-ATTEMPT/observation.json` for up 
 `river-review-run-PR-RUN` debug ZIP still expires after 7 days. Only the projection
 survives that window. It cannot reconstruct findings or either renderer's input.
 
-Before raw expiry, verify the run and attempt, event PR, base and head, checkout
-parents, and original artifact ID against GitHub. Compare the ZIP SHA-256 with
+Before raw expiry, check the run and attempt against GitHub. Verify the PR
+base and head against the checkout parents. Confirm the original artifact ID. Compare the ZIP SHA-256 with
 `rawDigest` and the single JSON file SHA-256 with `recordSha256`. Verify both
 renderers can use that same record without inventing missing risk, blind spot or
 provenance data. Keep restricted originals under existing access and retention
@@ -41,8 +41,9 @@ jq -s '
 ## Signals
 
 - `no-finding` requires zero findings and auto-approve. `advisory-only` requires
-  minor or info findings only. Both require complete required coverage, no failed
-  unit, no human requirement, no suppression, overflow or recorded block.
+  minor or info findings only. Every required unit must complete.
+  Exclude failures, human requirements and recorded blocks. Also exclude
+  suppressed or overflowing findings.
 - `blocking` means critical or major. `human-review-required` uses the stored
   decision, escalation or required risk action. File-only risk can be absent.
 - `partial` uses the checked coverage status. `timeout-or-failed` uses unit
