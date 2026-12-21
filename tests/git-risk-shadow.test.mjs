@@ -74,8 +74,25 @@ test('compare committed changes, never the working tree or base-only files', (t)
   const renamed = commit();
   assert.deepEqual(check(renamed).observed, ['add-test', 'delete-test', 'protected']);
   put('plugin-dist/file');
-  assert.ok(check(commit()).observed.includes('edit-dist'));
+  const generated = commit();
+  assert.ok(check(generated).observed.includes('edit-dist'));
   rmSync(join(cwd, 'plugin-dist/file'));
+  const deleted = commit();
+  assert.deepEqual(check(deleted, ['delete-dist'], { base: generated, mergeBase: generated }), {
+    status: 'match',
+    observed: ['delete-dist'],
+    candidate: false,
+  });
+  put('tests/new.test.mjs', 'modified');
+  const edited = commit();
+  assert.deepEqual(check(edited, ['add-test'], { base: deleted, mergeBase: deleted }), {
+    status: 'unknown',
+    observed: ['unknown'],
+    candidate: false,
+  });
   symlinkSync('old', join(cwd, 'tests/link.test.mjs'));
-  assert.equal(check(commit()).status, 'unknown');
+  assert.equal(
+    check(commit(), ['add-test'], { base: edited, mergeBase: edited }).status,
+    'unknown'
+  );
 });
