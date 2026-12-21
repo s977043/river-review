@@ -1,0 +1,39 @@
+name: DAT tier regression
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: s977043/dynamic-agent-topology
+          ref: 39c9ac77518dd92452ec4d0b1b3395ceba2f37d5
+          path: .dat-control
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - run: >-
+          python -m pip install --disable-pip-version-check --only-binary=:all: jsonschema==4.26.0 PyYAML==6.0.4
+      - name: Run offline controls and reject skipped probes
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DAT_ROOT="$GITHUB_WORKSPACE/.dat-control"
+          node --test --test-reporter=tap tests/{git-risk-shadow,risk-shadow,risk-tier-replay}.test.mjs | tee "$RUNNER_TEMP/tier.tap"
+          grep -Eq '^ok [0-9]+ - DAT .*paired deltas by tier$' "$RUNNER_TEMP/tier.tap"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/tier.tap"
