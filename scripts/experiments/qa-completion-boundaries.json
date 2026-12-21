@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "description": "Shadow completion boundaries. Compare the same selection before and after the supplemental tests.",
+  "rev": "7d7a7cda8630447fda688fc24228b814e102dac9",
+  "testSelection": {
+    "dir": "tests",
+    "suffix": ".test.mjs",
+    "patterns": [
+      "a FAIL under unknown independence is unconfirmed",
+      "additional completion boundaries"
+    ]
+  },
+  "tautologyTests": [],
+  "mutations": [
+    {
+      "id": "C01",
+      "file": "src/lib/qa-completion.mjs",
+      "before": "audit === null || audit === undefined) return { outcome: 'evidence-absent'",
+      "after": "audit === null) return { outcome: 'evidence-absent'",
+      "threat": "omitted evidence throws instead of evidence-absent",
+      "expect": "killed"
+    },
+    {
+      "id": "C02",
+      "file": "src/lib/qa-completion.mjs",
+      "before": "audit.accepted !== true) return { outcome: 'evidence-rejected'",
+      "after": "audit.accepted === true) return { outcome: 'evidence-rejected'",
+      "threat": "acceptance condition reversed",
+      "expect": "killed"
+    },
+    {
+      "id": "C03",
+      "file": "src/lib/qa-completion.mjs",
+      "before": "projected === null) return { outcome: 'population-undetermined'",
+      "after": "projected === null) return { outcome: 'all-verified'",
+      "threat": "unknown population promoted",
+      "expect": "killed"
+    },
+    {
+      "id": "C04",
+      "file": "src/lib/qa-completion.mjs",
+      "before": "total !== verified + unverified || verified !== verifiedCriteria",
+      "after": "total !== verified + unverified && verified !== verifiedCriteria",
+      "threat": "inconsistency requires two mismatches",
+      "expect": "killed"
+    },
+    {
+      "id": "C05",
+      "file": "src/lib/qa-completion.mjs",
+      "before": "if (criterion.verified) continue;",
+      "after": "if (!criterion.verified) continue;",
+      "threat": "verified subset inverted",
+      "expect": "killed"
+    },
+    {
+      "id": "C06",
+      "file": "src/lib/qa-completion.mjs",
+      "before": "confirmedFailures.length > 0) outcome",
+      "after": "confirmedFailures.length > 1) outcome",
+      "threat": "one confirmed failure ignored",
+      "expect": "killed"
+    },
+    {
+      "id": "C07",
+      "file": "src/lib/qa-completion.mjs",
+      "before": "unconfirmed.length > 0 ? 'mixed'",
+      "after": "unconfirmed.length > 1 ? 'mixed'",
+      "threat": "one unresolved mixed case lost",
+      "expect": "killed"
+    },
+    {
+      "id": "C08",
+      "file": "src/lib/qa-completion.mjs",
+      "before": "else if (unconfirmed.length > 0) outcome",
+      "after": "else if (unconfirmed.length > 1) outcome",
+      "threat": "one unconfirmed failure ignored",
+      "expect": "killed"
+    },
+    {
+      "id": "C09",
+      "file": "src/lib/qa-completion.mjs",
+      "before": "return { outcome, confirmedFailures, unconfirmed };",
+      "after": "return { outcome, confirmedFailures, unconfirmed: unconfirmed.slice(0, 1) };",
+      "threat": "second unconfirmed criterion omitted",
+      "expect": "killed"
+    },
+    {
+      "id": "C10",
+      "file": "src/lib/qa-completion.mjs",
+      "before": "criterion.reasonCodes.every((code) => FAILURE_REASON_CODES.has(code));",
+      "after": "(criterion.reasonCodes.every((code) => FAILURE_REASON_CODES.has(code)) || criterion.reasonCodes.length === 1);",
+      "threat": "a single unknown reason wrongly confirms FAIL",
+      "expect": "killed"
+    }
+  ]
+}

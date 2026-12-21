@@ -220,6 +220,49 @@ describe('qa-audit-mutation-eval', () => {
     );
   });
 
+  test('bundle paths stay local to each archive and cannot dirty the next run', () => {
+    const fixture = fixtureRepo('bundle-paths', 1);
+    for (const name of ['@vercel/ncc', 'ajv']) {
+      const dir = join(fixture.repo, 'node_modules', name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'marker'), 'original');
+    }
+    const checks = [
+      "import { readFileSync, realpathSync, writeFileSync } from 'node:fs';",
+      "import { resolve } from 'node:path';",
+      "test('bundle value paths', () => {",
+      "  for (const name of ['@vercel/ncc', 'ajv']) {",
+      "    const marker = resolve('node_modules', name, 'marker');",
+      '    assert.equal(realpathSync(marker), marker);',
+      "    assert.equal(readFileSync(marker, 'utf8'), 'original');",
+      "    writeFileSync(marker, 'local');",
+      '  }',
+      '});',
+    ];
+    const path = join(fixture.repo, 'tests', 'value.test.mjs');
+    writeFileSync(path, readFileSync(path, 'utf8') + checks.join('\n'));
+    git(fixture.repo, 'add', 'tests');
+    git(
+      fixture.repo,
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@example.com',
+      'commit',
+      '-qm',
+      'paths'
+    );
+    const { code, result } = evaluate(fixture, join(scratch, 'paths.json'));
+    assert.equal(code, 0);
+    assert.deepEqual(result.mutations[0].failedTests, ['value is 1']);
+    for (const name of ['@vercel/ncc', 'ajv']) {
+      assert.equal(
+        readFileSync(join(fixture.repo, 'node_modules', name, 'marker'), 'utf8'),
+        'original'
+      );
+    }
+  });
+
   test('one INVALID mutation makes the whole evaluation INCONCLUSIVE', () => {
     const fixture = fixtureRepo('invalid', 1, [
       V1,

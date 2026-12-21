@@ -8,6 +8,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -20,7 +21,15 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { release, tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep as pathSeparator,
+} from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT_PREFIX = 'qa-audit-mutation-';
@@ -209,6 +218,23 @@ const isInside = (child, parent) => {
 // node_modules is linked entry by entry. A workspace link (`@river-review/*` -> `../../runners/*`)
 // is recreated with its relative target, so a bare `@river-review/` import resolves into the
 // extracted (mutated) tree instead of the repository's unmutated copy.
+// ncc includes real paths in module ids. Materialize only the converter's npm
+// dependencies in each archive, including their nested node_modules.
+const BUNDLE_DEPS = new Set([
+  '@vercel/ncc',
+  'ajv',
+  'ajv-formats',
+  'fast-deep-equal',
+  'fast-uri',
+  'json-schema-traverse',
+  'require-from-string',
+  'minimatch',
+  '@isaacs/nonrecursive-glob-match',
+  'balanced-match',
+  'brace-expansion',
+  'concat-map',
+]);
+
 function linkNodeModules(repoNodeModules, dest) {
   const repo = dirname(repoNodeModules);
   const rebound = [];
@@ -219,6 +245,16 @@ function linkNodeModules(repoNodeModules, dest) {
       const target = join(to, entry.name);
       if (entry.name.startsWith('@') && entry.isDirectory()) {
         linkDir(source, target);
+        continue;
+      }
+      const packageName = relative(repoNodeModules, source).split(pathSeparator).join('/');
+      if (entry.isDirectory() && BUNDLE_DEPS.has(packageName)) {
+        cpSync(source, target, {
+          recursive: true,
+          verbatimSymlinks: true,
+          errorOnExist: true,
+          force: false,
+        });
         continue;
       }
       if (entry.isSymbolicLink()) {
