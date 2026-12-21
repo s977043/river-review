@@ -14,7 +14,7 @@ allowed-tools: Read, Bash(echo:*), Bash(git ls-files:*), Bash(git status:*), Bas
    - この置換は、Claude Code がコマンド本文をモデルへ渡す前に行う（Claude Code 2.1.316 で実測）。
    - 「Read は環境変数を展開しない」という注意は Read ツールの挙動を指しており、この置換とは別の話である。
 2. パスに `${CLAUDE_PLUGIN_ROOT}` が文字列のまま残っている、または手順 1 の Read に失敗したときは、Bash で `echo "$CLAUDE_PLUGIN_ROOT"` を実行し、出力された絶対パスを `<plugin root>` として Read する。
-3. echo の出力が空、または echo が拒否・失敗したとき: `./skills/agent-skills/review-team/SKILL.md` が実在すれば（river-review リポジトリ内）、`.` を `<plugin root>` としてそれを Read する。実在しなければ手順 4 へ進む。
+3. echo の出力が空、または echo が拒否・失敗したときにリポジトリのルートを `<plugin root>` として使ってよいのは、river-review リポジトリ内で動かす場合だけである。リポジトリ内かどうかは、`git rev-parse --show-toplevel` で得たリポジトリのルート `<root>`（サブディレクトリから起動してもルートを指す）を基準に判定する。`<root>/skills/agent-skills/river-review/SKILL.md` と `<root>/agents/river-review.md` の両方があり、かつ `<root>/package.json` の `name` が `river-review` であればリポジトリ内とみなす。同名のファイルを vendor した利用側リポジトリを内と誤判定しないため、`name` も条件に含める（例: Bash で `root="$(git rev-parse --show-toplevel)" && test -f "$root/skills/agent-skills/river-review/SKILL.md" && test -f "$root/agents/river-review.md" && grep -q '"name": "river-review"' "$root/package.json" && echo "$root"`）。このコマンドが失敗したとき（git リポジトリでない、`package.json` が無いなど）はリポジトリ外として扱い、手順 4 へ進む。リポジトリ内なら、出力された `<root>` を `<plugin root>` とする。
 4. それでも SKILL.md を読めなければ、推測でレビューを進めない。「スキル定義が見つからない」と、試したパスと理由を報告して止まる。
 
 以降で `skills/agent-skills/...` と書くファイルも、同じ `<plugin root>` を前に付けた絶対パスで Read する。
