@@ -427,6 +427,21 @@ describe('convertJunitToQaEvidence', () => {
     }
   });
 
+  test('24:00 is not a suite timestamp even when Date.parse normalizes it', () => {
+    const startedAt = '2026-01-31T23:59:59Z';
+    for (const timestamp of ['2026-01-31T24:00:00Z', '2026-01-31T24:00:00.000+09:00']) {
+      const xml = `<testsuite timestamp="${timestamp}"><testcase name="t"/></testsuite>`;
+      const mapping = { 'AC-1': ['t'] };
+      const supplied = convert(xml, mapping, { startedAt });
+      assert.equal(supplied.ok, true);
+      assert.equal(supplied.evidence.verification[0].attempts[0].startedAt, startedAt);
+      const missing = convert(xml, mapping);
+      assert.equal(missing.ok, true);
+      assert.equal(missing.evidence.verification[0].attempts, undefined);
+      assert.match(missing.evidence.gaps.items[0], /Missing startedAt/);
+    }
+  });
+
   test('a valid ancestor wins over fallback when the inner suite date is impossible', () => {
     const xml =
       '<testsuite timestamp="2000-02-29T23:59:59.123-10:00">' +
@@ -460,6 +475,8 @@ describe('convertJunitToQaEvidence', () => {
       '2026-12-01',
       '2026-13-45T10:00:00Z',
       '2026-02-30T10:00:00Z',
+      '2026-01-31T24:00:00Z',
+      '2026-01-31T24:00:00.000+09:00',
       ' 2026-12-01T10:00:00Z',
       42,
     ]) {
@@ -1194,7 +1211,13 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
       'junit.xml',
       ...target,
     ];
-    for (const value of ['2026-12-09T01:02:03', '2026-02-29T01:00:00+09:00', 'yesterday', '']) {
+    for (const value of [
+      '2026-12-09T01:02:03',
+      '2026-02-29T01:00:00+09:00',
+      '2026-01-31T24:00:00Z',
+      'yesterday',
+      '',
+    ]) {
       const { code, stderr, stdout } = run([...base, '--started-at', value]);
       assert.equal(stdout, '');
       assert.equal(code, 2, value);

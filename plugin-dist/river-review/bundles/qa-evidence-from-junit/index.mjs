@@ -16699,7 +16699,8 @@ const OUTCOME_RANK = Object.freeze({ pass: 0, skipped: 1, failure: 2, error: 3 }
 // testcase status / result values that mean the test ran (GoogleTest: status="run",
 // result="completed"). Any other value keeps the testcase from counting as PASS.
 const RAN_VALUES = new Set(['run', 'ran', 'pass', 'passed', 'success', 'successful', 'completed']);
-const RFC3339_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
+const RFC3339_WITH_OFFSET =
+  /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
 const NAME_START = /[A-Za-z_:]/;
 const NAME_CHAR = /[-A-Za-z0-9._:]/;
 const NAMED_ENTITIES = Object.freeze({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" });
