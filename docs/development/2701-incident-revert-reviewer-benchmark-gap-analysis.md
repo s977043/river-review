@@ -233,7 +233,15 @@ Create the worksheet once per experiment. The scorecard checks the experiment ke
 
 Store the reference in `evidenceRef`. A non-null outcome requires evidence that the relevant review finished and covered the case. Use `null` for timeouts, unavailable coverage, or unresolved adjudication. The script counts only cases with paired runs and both outcomes adjudicated in the rates, exposes the missing counts, and lists per-case regressions. It reports development and held-out partitions separately. Leave held-out case-level output with the independent evaluator and share only its aggregate metrics with the person tuning the candidate. The script checks worksheet consistency. Review execution, evidence authenticity, and adoption remain operator decisions.
 
-When sharing pilot feedback on [#2701](https://github.com/s977043/river-review/issues/2701), include:
+Generate aggregate feedback after independent adjudication:
+
+```bash
+node scripts/score-incident-review.mjs replay-spec.json judgments.json --summary > feedback.json
+```
+
+The summary keeps partition totals, rates, regression counts and the experiment key. It omits case IDs, individual outcomes, commit hashes and warning text. Inspect warnings in the private scorecard first. Keep stderr private. Small groups can reveal individual cases. Share held-out totals only after evaluation ends and the operator approves disclosure.
+
+For the [historical PR pilot](https://github.com/s977043/river-review/issues/3061), include:
 
 - Experiment key, the one configuration change under test, and the model and effort.
 - Detection and harmful false-positive numerators and denominators by partition, with the count excluded or unscored.

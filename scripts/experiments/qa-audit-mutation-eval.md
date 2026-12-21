@@ -39,7 +39,10 @@ A full run took about 47 minutes on an Apple Silicon laptop (2026-12-04); runs a
    Uncommitted changes in the working tree are **not** evaluated: only `git archive <rev>` is.
 2. Creates one root temporary directory. Every extracted tree, `HOME`, `TMPDIR` and `XDG_*` of the
    child processes live under it. It is removed at the end, on SIGINT / SIGTERM and on errors.
-3. Links `node_modules` entry by entry from the repository. Workspace links such as
+3. Copies the converter's bundle inputs (the pinned layout in `BUNDLE_DEPS`, including ncc)
+   into each archive to preserve module IDs derived from real paths. Refresh this list after
+   dependency layout changes and verify the distribution check in the extracted tree.
+   Other dependencies are linked entry by entry. Workspace links such as
    `@river-review/core-runner -> ../../runners/core` are recreated relative to the extracted tree,
    so a bare import loads the mutated copy, not the repository.
 4. Checks the environment: both `process.version` and the `node` on `PATH` must be v22 (the CLI
@@ -106,7 +109,7 @@ artifact is unresolved and their witnesses show no difference.
 
 - A kill is confirmed by running the same selection again in the same order. That catches a flaky
   failure, not an order dependence between tests.
-- `node_modules` is linked, not copied: a test that writes under it writes into the repository's
+- Most entries in `node_modules` remain linked: a test that writes under it writes into the repository's
   `node_modules`. Nothing blocks network access from the child processes. The `git` and `tar`
   calls (`spawnSync`) have no timeout.
 - The whole-suite recheck of a surviving mutation has not run yet in a real evaluation, because no
@@ -119,3 +122,24 @@ artifact is unresolved and their witnesses show no difference.
   baseline problem to fix before evaluating, not a mutation result.
 - `node-version` INCONCLUSIVE: start the script through `scripts/node22.sh` so that `PATH` points
   at Node 22 as well.
+
+## Supplemental classifier experiment (#3150)
+
+Use the same Node 22 installation, lockfile and table for both runs. From the branch root
+with its base commit available, run the following in a trusted checkout:
+
+```bash
+set -eu
+out=$(mktemp -d)
+for rev in 7d7a7cda8630447fda688fc24228b814e102dac9 HEAD; do
+  node scripts/experiments/qa-audit-mutation-eval.mjs --rev "$rev" \
+    --mutations scripts/experiments/qa-completion-boundaries.json \
+    --no-full-recheck --out "$out/$rev.json"
+done
+```
+
+Check the reported test files, mutation table digest and unmutated baselines first.
+The only additional selected file should be `tests/qa-completion-boundaries.test.mjs`.
+C01–C10 exercise the classifier directly. A survivor without a witness stays unclassified.
+The deliberately narrow selection cannot establish a gap in the full suite or CLI reachability.
+Do not pool these runs with the default M9/W1 panel or use them for approval.

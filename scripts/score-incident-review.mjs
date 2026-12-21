@@ -3,7 +3,8 @@
 import { readFile } from 'node:fs/promises';
 import { buildPairedReplay } from '../src/lib/paired-replay.mjs';
 
-const usage = 'Usage: node scripts/score-incident-review.mjs <replay-spec.json> [judgments.json]';
+const usage =
+  'Usage: node scripts/score-incident-review.mjs <replay-spec.json> [judgments.json [--summary]]';
 const confirmedOutcomes = {
   positive: ['detected', 'missed'],
   negative: ['harmful', 'clear'],
@@ -73,7 +74,10 @@ async function main([specPath, judgmentsPath, ...extra]) {
     process.stdout.write(`${usage}\n`);
     return;
   }
-  if (!specPath || extra.length) throw new Error(usage);
+  const summary = extra.length === 1 && extra[0] === '--summary';
+  if (!specPath || judgmentsPath === '--summary' || (extra.length && !summary)) {
+    throw new Error(usage);
+  }
 
   const spec = await readJson(specPath);
   const replay = buildPairedReplay(spec);
@@ -127,6 +131,33 @@ async function main([specPath, judgmentsPath, ...extra]) {
         )
         .map((row) => row.caseKey),
     };
+  }
+
+  if (summary) {
+    const aggregates = {};
+    for (const [name, part] of Object.entries(partitions)) {
+      aggregates[name] = {
+        caseCount: part.caseCount,
+        comparedCount: part.comparedCount,
+        pendingCount: part.pendingCount,
+        unpairedCount: part.unpairedCount,
+        inconclusiveCount: part.inconclusiveCount,
+        knownDefectRecall: part.knownDefectRecall,
+        harmfulFalsePositiveRate: part.harmfulFalsePositiveRate,
+        detectionRegressionCount: part.detectionRegressions.length,
+        newHarmfulFalsePositiveCount: part.newHarmfulFalsePositives.length,
+      };
+    }
+    const feedback = {
+      experimentKey,
+      partitions: aggregates,
+      unkeyedRunCount: replay.pairing.unkeyedRunCount,
+      pairingWarningCount: replay.pairing.warnings.length,
+      configurationDiffers: replay.activationCheck.configurationDiffers,
+      requiresHumanJudgment: true,
+    };
+    process.stdout.write(`${JSON.stringify(feedback, null, 2)}\n`);
+    return;
   }
 
   const report = {
