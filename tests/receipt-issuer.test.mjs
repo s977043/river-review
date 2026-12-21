@@ -99,10 +99,7 @@ test('untrusted or exposed sessions cannot consume a slot', (t) => {
       events[0] = { ...original, subject };
       assert.throws(() => host.issue(0), /identity mismatch/);
     }
-    for (const patch of [
-      { session: '' },
-      { vote: { ...original.vote, rationale: '' } },
-    ]) {
+    for (const patch of [{ session: '' }, { vote: { ...original.vote, rationale: '' } }]) {
       events[0] = { ...original, ...patch };
       assert.throws(() => host.issue(0));
     }
