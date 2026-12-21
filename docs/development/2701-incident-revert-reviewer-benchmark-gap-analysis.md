@@ -239,7 +239,7 @@ Generate aggregate feedback after independent adjudication:
 node scripts/score-incident-review.mjs replay-spec.json judgments.json --summary > feedback.json
 ```
 
-The summary keeps partition totals, rates, regression counts and the experiment key. It omits case IDs, individual outcomes, commit hashes and warning text. Inspect warnings in the private scorecard first. Keep stderr private. Small groups can identify a case even from counts, so share held-out aggregates only after the evaluation window closes and the operator approves disclosure.
+The summary keeps partition totals, rates, regression counts and the experiment key. It omits case IDs, individual outcomes, commit hashes and warning text. Inspect warnings in the private scorecard first. Keep stderr private. Small groups can reveal individual cases. Share held-out totals only after evaluation ends and the operator approves disclosure.
 
 For the [historical PR pilot](https://github.com/s977043/river-review/issues/3061), include:
 
