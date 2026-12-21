@@ -48,7 +48,7 @@ test('compare committed changes, never the working tree or base-only files', (t)
       base,
       head,
       mergeBase,
-      policy: base,
+      policy: patch.base ?? base,
       current: 'field',
       plan: 'aligned',
       operations,
