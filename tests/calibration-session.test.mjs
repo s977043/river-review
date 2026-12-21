@@ -29,7 +29,7 @@ function respond(dir, request, privateKey) {
       (scope) => !process.permission.has(scope)
     );
     if (!restricted || process.env.HOME || process.env.PATH || process.env.NODE_OPTIONS) process.exit(2);
-    const vote = { defect: false, humanRequired: true, rationale: patch, evidenceIds: [] };
+    const vote = { defect: false, humanRequired: !(challenge.caseId === "C7" && challenge.subject === "bob"), rationale: patch, evidenceIds: [] };
     const payload = JSON.stringify(['rr-test-session-v1', challenge, vote]);
     const signature = sign(null, Buffer.from(payload), key).toString('hex');
     console.log(JSON.stringify({ vote, signature }));
@@ -80,6 +80,7 @@ test('six separate calibration workers authenticate before host issuance', (t) =
   });
   const receipts = [];
   const prior = new Map();
+  const originals = new Map();
   for (const row of rows) {
     for (const reviewer of Object.keys(roster)) {
       const session = randomUUID();
@@ -99,41 +100,55 @@ test('six separate calibration workers authenticate before host issuance', (t) =
         { challenge, patch },
         reviewers[reviewer].privateKey
       );
-      function authenticate(expected, reply, publicKey = reviewers[reviewer].publicKey) {
+      const original = JSON.stringify(response.vote);
+      function accept(expected, reply, publicKey = reviewers[reviewer].publicKey) {
         const payload = Buffer.from(JSON.stringify(['rr-test-session-v1', expected, reply.vote]));
-        return verify(null, payload, publicKey, Buffer.from(reply.signature, 'hex'));
+        const authenticated = verify(null, payload, publicKey, Buffer.from(reply.signature, 'hex'));
+        if (!authenticated) throw new Error('invalid worker signature');
+        const vote = { ...reply.vote, reviewer };
+        sealed.set(
+          expected.session,
+          JSON.stringify({
+            ...expected,
+            vote,
+            authenticated,
+            sealed: true,
+            isolated: true,
+            peerVisible: false,
+            answerVisible: false,
+          })
+        );
+        receipts.push(issuer.issue(expected.session));
+        row.ballots.push(vote);
       }
-      assert.equal(authenticate({ ...challenge, session: randomUUID() }, response), false);
-      assert.equal(authenticate({ ...challenge, packetDigest: hash('other') }, response), false);
-      assert.equal(
-        authenticate(challenge, { ...response, vote: { ...response.vote, defect: true } }),
-        false
-      );
+      function reject(...args) {
+        const count = receipts.length;
+        assert.throws(() => accept(...args), /invalid worker signature/);
+        assert.equal(sealed.size, count);
+        assert.equal(receipts.length, count);
+      }
+      reject({ ...challenge, session: randomUUID() }, response);
+      reject({ ...challenge, packetDigest: hash('other') }, response);
+      reject(challenge, { ...response, vote: { ...response.vote, defect: true } });
       const other = reviewer === 'one' ? 'two' : 'one';
-      assert.equal(authenticate(challenge, response, reviewers[other].publicKey), false);
-      if (prior.has(reviewer)) assert.equal(authenticate(challenge, prior.get(reviewer)), false);
+      reject(challenge, response, reviewers[other].publicKey);
+      if (prior.has(reviewer)) reject(challenge, prior.get(reviewer));
       prior.set(reviewer, response);
-      const authenticated = authenticate(challenge, response);
-      assert.equal(authenticated, true);
-      const vote = { ...response.vote, reviewer };
-      sealed.set(
-        session,
-        JSON.stringify({
-          ...challenge,
-          vote,
-          authenticated,
-          sealed: true,
-          isolated: true,
-          peerVisible: false,
-          answerVisible: false,
-        })
-      );
-      receipts.push(issuer.issue(session));
-      row.ballots.push(vote);
+      accept(challenge, response);
+      originals.set(row.caseId + ':' + reviewer, original);
     }
   }
   const bytes = Buffer.from(encode(rows, packetPin));
   const summary = auditReviewers(bytes, { ...trust, pin: hash(bytes) }, receipts);
+  for (const record of JSON.parse(bytes).records) {
+    for (const { reviewer, ...vote } of record.ballots) {
+      const slot = record.caseId + ':' + reviewer;
+      assert.deepEqual(vote, JSON.parse(originals.get(slot)));
+      originals.delete(slot);
+    }
+  }
+  assert.equal(originals.size, 0);
+  assert.equal(summary.agreements, 2);
   assert.equal(summary.hostEvidence, 'complete');
   assert.equal(summary.verifiedReceipts, 6);
   assert.equal(summary.eligible, 0);

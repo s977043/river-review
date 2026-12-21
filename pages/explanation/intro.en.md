@@ -3,7 +3,9 @@ id: intro-en
 title: Welcome to River Review
 ---
 
-River Review (RR) is an OSS framework that **turns your team's review judgment into versioned, repo-owned skills and runs them across SDLC gates**. It operates over artifacts such as plan, diff, test-cases, JUnit, and prior review outputs, acting as the **team-owned audit layer** for AI-assisted development.
+**Codify your team’s review criteria.**
+
+River Review (RR) is an open-source framework for versioning review criteria as Skills in your repository. Use the same criteria locally with Claude Code or Codex and on pull requests in GitHub Actions. River Review does not approve or merge changes. It operates over artifacts such as plan, diff, test-cases, JUnit, and prior review outputs, acting as the **team-owned audit layer** for AI-assisted development.
 
 Its core idea is **Review Judgment as Code**. The current product is positioned as a **Review Judgment Platform / team-owned audit layer** for owning, executing, observing, and improving team review judgment.
 

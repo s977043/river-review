@@ -111,6 +111,16 @@ describe('Sashiko-inspired self-dismissal shadow evaluation', () => {
     assert.equal(result.metrics.recoveredBugCandidates, 0);
   });
 
+  it('requires a positive safe integer for the citation start line', () => {
+    for (const lineStart of [0, 1.5, Number.MAX_SAFE_INTEGER + 1, 1]) {
+      const entry = sample('line', 'bug');
+      entry.verification.evidenceRefs[0].lineStart = lineStart;
+      const [record] = evaluateSelfDismissalShadow({ cases: [entry] }).records;
+      assert.equal(record.auditCandidate, lineStart === 1, String(lineStart));
+      assert.deepEqual(record.reasonCodes, lineStart === 1 ? [] : ['citation-missing']);
+    }
+  });
+
   it('rejects a citation with an empty path', () => {
     const result = evaluateSelfDismissalShadow({
       cases: [
