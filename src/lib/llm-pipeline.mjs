@@ -108,6 +108,7 @@ function attemptSignal(timeoutMs, signal) {
  * @param {number} [params.timeoutMs]     Per-attempt timeout (default 15000).
  * @param {number} [params.maxAttempts]   Total attempts incl. first (default 3).
  * @param {AbortSignal} [params.signal]    Host cancellation signal. External aborts are never retried.
+ * @param {boolean} [params.requireComplete] Reject interrupted or refused audit responses.
  * @param {typeof fetch} [params.fetchImpl] Injectable transport for tests (#1357).
  * @param {number} [params.baseMs]        Retry backoff base ms (injectable for tests).
  * @returns {Promise<string>}
@@ -123,6 +124,7 @@ export async function callChatCompletion({
   timeoutMs = LLM_TIMEOUT_MS,
   maxAttempts = LLM_MAX_ATTEMPTS,
   signal,
+  requireComplete = false,
   fetchImpl = globalThis.fetch,
   baseMs = LLM_RETRY_BASE_MS,
 }) {
@@ -151,7 +153,10 @@ export async function callChatCompletion({
       // treated as a retryable transient failure rather than escaping uncaught.
       if (res.ok) {
         const json = await res.json();
-        return json.choices?.[0]?.message?.content?.trim() ?? '';
+        const choice = json.choices?.[0];
+        if (requireComplete && (choice?.finish_reason !== 'stop' || choice.message?.refusal))
+          throw new Error('Incomplete audit response');
+        return choice?.message?.content?.trim() ?? '';
       }
 
       const detail = await res.text();
