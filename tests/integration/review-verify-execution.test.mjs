@@ -175,4 +175,33 @@ test('verify CLI uses a loopback provider, validates evidence and never changes 
     await check(1, 'failed');
     assert.equal(requests.length, before + 1);
   }
+
+  finishReason = 'stop';
+  refusal = null;
+  await writeFile(join(cwd, 'second.md'), 'External marker');
+  for (const source of ['self', 'external', 'both']) {
+    for (const diff of [normal, '']) {
+      await t.test('verify matrix ' + source + ' ' + (diff ? 'normal' : 'empty'), async () => {
+        await writeFile(join(cwd, 'diff.patch'), diff);
+        const args = ['review', 'verify', '--target', cwd];
+        const expected = { diff };
+        if (source !== 'external') {
+          args.push('--artifact', 'review-self=notes.md');
+          expected['review-self'] = 'Review marker';
+        }
+        if (source !== 'self') {
+          args.push('--artifact', 'review-external=second.md');
+          expected['review-external'] = 'External marker';
+        }
+        const before = requests.length;
+        const r = await runCliAsSubprocess(args, { cwd, env });
+        assert.equal(r.code, 0, r.stderr);
+        const output = JSON.parse(r.stdout);
+        assert.ok(validate(output), JSON.stringify(validate.errors));
+        assert.equal(output.debug.verifyOutcome, 'complete');
+        assert.equal(requests.length, before + 1);
+        assert.deepEqual(JSON.parse(requests.at(-1).messages[1].content), expected);
+      });
+    }
+  }
 });
