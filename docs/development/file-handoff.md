@@ -27,3 +27,18 @@ node --input-type=module -e "import {fixture} from './tests/fixtures/file-handof
 - ref は監査台帳の一意な参照であり、自動取得しない。ログ原文や秘密情報を渡さない。本文と手順は公開可能な要約に限定する。入力と証跡を同時に偽造した場合は検出できない。
 - complete は指定した2つのコミット間の一覧、scopeComplete は選択台帳との照合を示す。いずれも検証の合否を表さない。Markdown は補足資料として元のレビューと併読する。
 - 読み取り専用で標準出力に書き出す。無効な revision、UTF-8 以外のパス、64 MiB を超える変更名一覧などは終了コード 1 で停止する。
+
+## 通常のレビューと同時に保存する
+
+クリーンな Git リポジトリで、環境変数 RIVER_FILE_HANDOFF に新しいファイルの絶対パスを指定する。次の例はレビュー結果を標準出力、確認記録を専用のディレクトリに出力する。
+
+```sh
+output_dir=$(mktemp -d) || exit 1
+RIVER_FILE_HANDOFF="$output_dir/handoff.json" node src/cli.mjs run --offline --base "$BASE" --output json
+```
+
+拡張子は .json または .md を使う。既定では保存しない。既存ファイルへの上書き、未コミット変更、HEAD の移動、保存失敗時には標準エラーに警告し、レビューの終了コードを維持する。呼び出し側は毎回別の出力先を使い、記録の存在と内容を確認する。
+
+- result_available はレビュー結果があることを表す。llmNotExecuted と各行の execution は別に確認する。監査済みの動作証跡を自動で補わない。
+- excluded は除外または最適化ですべての変更が選択から外れた場合、empty は差分が空の場合、unknown は選択台帳と照合できない場合を表す。通常の JSON が出ない全件除外でも変更ごとの理由を残す。
+- runId はこの確認記録専用に発行する。元のレビュー結果と一緒に保管する。ラベルによるスキップや実行前のエラーは対象外とする。

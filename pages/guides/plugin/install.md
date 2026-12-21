@@ -4,6 +4,8 @@ River Review は Claude Code と Codex のプラグインとして配布され�
 
 通常のプラグイン利用では、**River Review 用の LLM API キーは不要**です。エージェント自身のモデルが Skill を適用します。
 
+Claude Code または Codex にログインします。Git リポジトリで追跡中のファイルを編集し、`git diff` で差分を確認してください。スラッシュコマンドは Claude Code 内で、`codex plugin` はターミナルで実行します。
+
 ## Claude Code
 
 ### 1. マーケットプレイスを追加する
@@ -18,6 +20,9 @@ River Review は Claude Code と Codex のプラグインとして配布され�
 
 ```text
 /plugin install river-review@river-review-marketplace
+```
+
+```text
 /reload-plugins
 ```
 
@@ -25,6 +30,9 @@ River Review は Claude Code と Codex のプラグインとして配布され�
 
 ```bash
 claude plugin marketplace add s977043/river-review
+```
+
+```bash
 claude plugin install river-review@river-review-marketplace
 ```
 
@@ -35,6 +43,8 @@ claude plugin install river-review@river-review-marketplace
 ```text
 /river-review:review-local
 ```
+
+未コミットの差分がレビュー対象になっているか確認します。指摘があれば、ファイル名と行番号を `git diff` と照合し、説明どおりの影響があるか実際の動作で確かめてください。
 
 コマンドは `/river-review:<name>` の形で名前空間化されます。配布物の一覧は [コマンド・エージェント・スキル](./commands-and-skills.md) を参照してください。
 
@@ -48,12 +58,31 @@ codex plugin marketplace add s977043/river-review
 
 ### 2. プラグインを追加する
 
-`codex plugin add` は `PLUGIN@MARKETPLACE` 形式で指定します（`codex plugin add --help`）。マーケットプレイス名は `codex plugin marketplace list` で確認してください。
-
 ```bash
 codex plugin marketplace list
-codex plugin add river-review@<マーケットプレイス名>
 ```
+
+```bash
+codex plugin add river-review@river-review-marketplace
+```
+
+```bash
+codex plugin list
+```
+
+`codex plugin list` が応答しない場合は、ターミナルで `Ctrl+C` を押して中断します。次のコマンドで River Review のマーケットプレイスだけを確認できます。
+
+```bash
+codex plugin list --marketplace river-review-marketplace
+```
+
+一覧で `river-review@river-review-marketplace` が `installed, enabled` と表示されることを確認します。
+
+### 3. 差分をレビューする
+
+そのリポジトリで Codex の新しいセッションを開き、「`$river-review:river-review-code` で現在の差分をレビューして」と依頼します。
+
+レビューが `git diff` で確認した変更を対象にしているか確かめます。たとえば `math.js` の `double(n)` を `return n * 2` から `return n + 2` に変更した場合、変更行と「`double(3)` が `6` から `5` に変わる」という影響が指摘の目安です。回答の表現は毎回異なります。差分がないと表示されたら、同じリポジトリで `git diff` を確認してください。
 
 ### Codex で使えるもの
 
