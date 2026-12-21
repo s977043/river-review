@@ -92,6 +92,8 @@ review 実行プランを組むときに参照する入力は、以下の優先�
 > **デフォルト動作**: キーワードがどれにも当てはまらない場合は一般コードレビュー (river-review-code) にフォールバックします。
 >
 > **複数カテゴリ該当時**: severity重み → キーワード数 → 入力内位置の順で優先度を解決します。同点時は併用実行します。
+>
+> **変更ファイルからの併用**: キーワードに関係なく、`review route` が `fileType:sensitiveCode` を返したら river-review-security を併用します（ROUTING.md「2.5」）。
 
 ## Execution Flow / 実行フロー
 
