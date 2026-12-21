@@ -106,6 +106,30 @@ test('verify CLI uses a loopback provider, validates evidence and never changes 
   assert.deepEqual(requests[4], requests[5]);
   failuresLeft = 0;
 
+  reply = '{"findings":[]}';
+  const clean = await check(0, 'complete');
+  assert.equal(clean.status, 'ok');
+  assert.deepEqual(clean.findings, []);
+  assert.equal(requests.length, 7);
+
+  reply = JSON.stringify({
+    findings: [
+      {
+        review: 'review-self',
+        omission: true,
+        line: null,
+        source: 'diff',
+        sourceLine: 1,
+        severity: 'major',
+        message: 'Missing review of the change',
+      },
+    ],
+  });
+  const omission = await check(0, 'complete');
+  assert.equal(Object.hasOwn(omission.findings[0], 'line'), false);
+  assert.deepEqual(omission.findings[0].evidence, ['review-self:all', 'diff:1']);
+  assert.equal(requests.length, 8);
+
   await writeFile(
     join(cwd, 'diff.patch'),
     'diff --git a/credentials.json b/credentials.json\n--- a/credentials.json\n+++ b/credentials.json\n@@ -1 +1 @@\n-old\n+new\n'
@@ -121,5 +145,5 @@ test('verify CLI uses a loopback provider, validates evidence and never changes 
     );
     await check(1, 'not-run');
   }
-  assert.equal(requests.length, 6);
+  assert.equal(requests.length, 8);
 });
