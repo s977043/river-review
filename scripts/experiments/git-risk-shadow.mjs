@@ -20,6 +20,7 @@ function inspect(cwd, { base, mergeBase, head }) {
   const git = (...args) =>
     execFileSync('git', ['--no-replace-objects', ...args], {
       cwd,
+      env: { PATH: process.env.PATH, GIT_NO_LAZY_FETCH: '1' },
       encoding: 'utf8',
       timeout: 10000,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -65,6 +66,6 @@ export function observeGit(cwd, row) {
         : 'mismatch';
   const candidate =
     status === 'match' &&
-    evaluateShadow([row]).some((group) => group.cases.some((c) => c.candidate));
+    evaluateShadow([row], cwd).some((group) => group.cases.some((c) => c.candidate));
   return { status, observed, candidate };
 }

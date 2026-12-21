@@ -59,6 +59,7 @@ test('compare committed changes, never the working tree or base-only files', (t)
   const added = commit();
   put('scripts/build-plugin-dist.mjs');
   assert.deepEqual(check(added), { status: 'match', observed: ['add-test'], candidate: true });
+  assert.equal(check(added, ['add-test'], { origin: 'real' }).candidate, true);
   assert.equal(check(added, ['delete-test']).status, 'mismatch');
   assert.equal(check(added, ['add-test'], { current: 'cliff' }).candidate, false);
   assert.equal(check(added, ['add-test'], { mergeBase: base }).status, 'unknown');

@@ -12,7 +12,8 @@ export function applyPackets(cwd, snapshot, patches) {
   const dir = mkdtempSync(join(tmpdir(), 'rr-replay-'));
   try {
     const env = {
-      ...process.env,
+      PATH: process.env.PATH,
+      GIT_NO_LAZY_FETCH: '1',
       GIT_NO_REPLACE_OBJECTS: '1',
       GIT_INDEX_FILE: join(dir, 'index'),
     };
