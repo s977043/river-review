@@ -26,3 +26,25 @@
   --ifm-color-primary-lightest: #4fddbf;
   --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.3);
 }
+
+/* Keep the built-in copy action visible without covering the install command. */
+:is([class~='docs-doc-id-guides/plugin/install'], [class~='docs-doc-id-guides/plugin/install.en'])
+  .theme-code-block {
+  & pre code {
+    padding-inline-end: 4rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  & pre + div {
+    top: 50%;
+    transform: translateY(-50%);
+  }
+
+  & pre + div button {
+    opacity: 1;
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+}
