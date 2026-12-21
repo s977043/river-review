@@ -1,6 +1,9 @@
 // #3100. Offline observations only. The caller supplies trusted base policy,
 // current tier and operation labels independently of the reviewed code.
 // caseId is the explicit paired-replay key. Never join by array position.
+import { execFileSync } from 'node:child_process';
+import { isAbsolute } from 'node:path';
+
 const sha = (value) =>
   typeof value === 'string' && /^[0-9a-f]{40}$/.test(value) && value !== '0'.repeat(40);
 const tiers = ['field', 'hill', 'cliff'];
@@ -16,7 +19,33 @@ const risk = new Map([
   ['matched-cliff-copy', 'cliff'],
 ]);
 
-function observe(row) {
+// Only the evaluator supplies the repository. Never use a path from the row.
+function rangeReason(cwd, base, mergeBase, head) {
+  if (typeof cwd !== 'string' || !isAbsolute(cwd)) return 'unverified-range';
+  const git = (...args) =>
+    execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 10000,
+      env: { PATH: process.env.PATH, GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' },
+    }).trim();
+  try {
+    if (
+      git('rev-parse', '--is-shallow-repository') !== 'false' ||
+      git('cat-file', '-t', base) !== 'commit' ||
+      git('cat-file', '-t', head) !== 'commit' ||
+      git('merge-base', '--all', base, head) !== mergeBase
+    )
+      return 'unverified-range';
+    const tree = (rev) => git('rev-parse', rev + '^{tree}');
+    return tree(mergeBase) === tree(head) ? 'empty-tree' : null;
+  } catch {
+    return 'unverified-range';
+  }
+}
+
+function observe(row, cwd) {
   const { caseId, base, mergeBase, head, policy, current, operations, evidence, plan } = row;
   const reasons = [];
   const validOperations =
@@ -29,6 +58,9 @@ function observe(row) {
   const emptyRange = base === head || mergeBase === head;
   if (![base, mergeBase, head].every(sha) || policy !== base || emptyRange) {
     reasons.push('snapshot');
+  } else if (row.origin === 'real') {
+    const reason = rangeReason(cwd, base, mergeBase, head);
+    if (reason) reasons.push(reason);
   }
   if (!validOperations) reasons.push('operation');
   if (evidence?.revision !== head || evidence?.complete !== true) reasons.push('evidence');
@@ -60,7 +92,7 @@ function wilson(k, n) {
   return [k === 0 ? 0 : (mid - width) / (n + z * z), k === n ? 1 : (mid + width) / (n + z * z)];
 }
 
-export function evaluateShadow(rows) {
+export function evaluateShadow(rows, cwd) {
   const seen = new Set();
   const results = [];
   for (const row of rows) {
@@ -73,7 +105,7 @@ export function evaluateShadow(rows) {
     )
       throw new Error('Invalid origin or duplicate/invalid caseId');
     seen.add(row.caseId);
-    const observation = observe(row);
+    const observation = observe(row, cwd);
     // Join independent labels after prediction. Missing labels are not negatives.
     const oracle = row.oracle;
     const known =
