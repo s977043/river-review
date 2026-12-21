@@ -1,7 +1,7 @@
 ---
 description: 'Run review-team skill: parallel multi-role review with consensusLevel and Tech Lead report'
 argument-hint: '[pr-number | path...] [role1,role2,...]'
-allowed-tools: Read, Bash(echo:*), Bash(git ls-files:*), Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git fetch:*), Bash(git symbolic-ref:*), Bash(gh pr diff:*), Bash(gh pr view:*), Bash(gh repo view:*), Bash(npm run river:*), Bash(mktemp -d:*), Bash(git worktree add --detach:*), Bash(git worktree remove:*)
+allowed-tools: Read, Bash(echo:*), Bash(git ls-files:*), Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git fetch:*), Bash(git symbolic-ref:*), Bash(git rev-parse:*), Bash(test:*), Bash(grep:*), Bash(gh pr diff:*), Bash(gh pr view:*), Bash(gh repo view:*), Bash(npm run river:*), Bash(mktemp -d:*), Bash(git worktree add --detach:*), Bash(git worktree remove:*)
 ---
 
 スキル定義: `<plugin root>/skills/agent-skills/review-team/SKILL.md`
