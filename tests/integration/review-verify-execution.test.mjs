@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
@@ -37,7 +37,7 @@ test('verify CLI uses a loopback provider, validates evidence and never changes 
   await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok));
   t.after(() => server.close());
   const env = {
-    RIVER_OPENAI_API_KEY: 'fixture',
+    RIVER_OPENAI_API_KEY: 'rr-test-key-3136',
     RIVER_OPENAI_BASE_URL: 'http://127.0.0.1:' + server.address().port,
     RIVER_OFFLINE: '0',
     RIVER_PHASE: 'upstream',
@@ -45,11 +45,19 @@ test('verify CLI uses a loopback provider, validates evidence and never changes 
     RIVER_OPENAI_MODEL: 'gpt-4o-mini',
     RIVER_PR_LABELS: 'fixture',
   };
+  async function invoke(args) {
+    const result = await runCliAsSubprocess(args, { cwd, env });
+    for (const stream of [result.stdout, result.stderr])
+      assert.doesNotMatch(
+        stream,
+        /Review marker|External marker|Diff marker|unrelated marker|rr-test-key-3136/
+      );
+    if (result.code === 0) assert.doesNotMatch(result.stderr, /rr-cli-verify:/);
+    else assert.match(result.stderr, /rr-cli-verify:/);
+    return result;
+  }
   const run = (...args) =>
-    runCliAsSubprocess(
-      ['review', 'verify', '--target', cwd, '--artifact', 'review-self=notes.md', ...args],
-      { cwd, env }
-    );
+    invoke(['review', 'verify', '--target', cwd, '--artifact', 'review-self=notes.md', ...args]);
   const validate = compileReviewArtifactValidator();
   async function check(code, outcome, ...args) {
     const r = await run(...args);
@@ -194,7 +202,7 @@ test('verify CLI uses a loopback provider, validates evidence and never changes 
           expected['review-external'] = 'External marker';
         }
         const before = requests.length;
-        const r = await runCliAsSubprocess(args, { cwd, env });
+        const r = await invoke(args);
         assert.equal(r.code, 0, r.stderr);
         const output = JSON.parse(r.stdout);
         assert.ok(validate(output), JSON.stringify(validate.errors));
@@ -204,4 +212,86 @@ test('verify CLI uses a loopback provider, validates evidence and never changes 
       });
     }
   }
+
+  await t.test('verify rejects missing, unreadable and blank inputs before dispatch', async () => {
+    const before = requests.length;
+    const absent = await invoke(['review', 'verify', '--target', cwd]);
+    assert.equal(absent.code, 1);
+    assert.equal(JSON.parse(absent.stdout).debug.reason, 'no-review-input');
+    await rm(join(cwd, 'notes.md'));
+    await check(1, 'not-run');
+    await writeFile(join(cwd, 'notes.md'), '  \n');
+    await check(1, 'not-run');
+    await writeFile(join(cwd, 'notes.md'), 'Review marker');
+    await rm(join(cwd, 'diff.patch'));
+    env.GIT_DIR = join(cwd, 'nonexistent.git');
+    assert.equal((await check(1, 'not-run')).debug.reason, 'diff-unavailable');
+    delete env.GIT_DIR;
+    await writeFile(join(cwd, 'diff.patch'), 'Diff marker');
+    assert.equal(requests.length, before);
+  });
+  await t.test('verify rechecks mixed and non-audit replay against the registry', async () => {
+    const before = requests.length;
+    const other = preview.plan.skippedSkills.find((s) => s.reasons.includes('not-verify-skill'));
+    const fake = { ...preview.plan.selectedSkills[0], id: other.id };
+    const plan = structuredClone(preview);
+    plan.plan.selectedSkills = [fake];
+    plan.plan.skippedSkills = [];
+    await writeFile(join(cwd, 'mixed.json'), JSON.stringify(plan));
+    assert.equal(
+      (await check(1, 'not-run', '--plan', 'mixed.json')).debug.reason,
+      'no-eligible-skill'
+    );
+    assert.equal(requests.length, before);
+    plan.plan.selectedSkills.push(preview.plan.selectedSkills[0]);
+    await writeFile(join(cwd, 'mixed.json'), JSON.stringify(plan));
+    const mixed = await check(0, 'complete', '--plan', 'mixed.json');
+    assert.deepEqual(mixed.plan.selectedSkills, preview.plan.selectedSkills);
+    assert.equal(requests.length, before + 1);
+    assert.deepEqual(requests.at(-1), requests[1]);
+  });
+  await t.test('verify writes v1 exclusively and refuses collisions without dispatch', async () => {
+    const before = requests.length;
+    const saved = await run('--output-file', 'audit.json');
+    assert.equal(saved.code, 0, saved.stderr);
+    assert.equal(saved.stdout, '');
+    const raw = await readFile(join(cwd, 'audit.json'), 'utf8');
+    const artifact = JSON.parse(raw);
+    assert.ok(validate(artifact), JSON.stringify(validate.errors));
+    assert.equal(artifact.debug.verifyOutcome, 'complete');
+    assert.doesNotMatch(raw, /Review marker|Diff marker|rr-test-key-3136/);
+    for (const path of ['audit.json', 'missing/file.json']) {
+      const rejected = await run('--output-file', path);
+      assert.equal(rejected.code, 1);
+      assert.equal(rejected.stdout, '');
+      assert.match(rejected.stderr, /cannot create output file/);
+    }
+    assert.equal(await readFile(join(cwd, 'audit.json'), 'utf8'), raw);
+    assert.equal(requests.length, before + 1);
+  });
+  await t.test('verify reports partial success with two fixture audit skills', async () => {
+    const before = requests.length;
+    const root = join(cwd, 'registry');
+    await mkdir(join(root, 'schemas'), { recursive: true });
+    await writeFile(
+      join(root, 'schemas', 'skill.schema.json'),
+      await readFile(new URL('../../schemas/skill.schema.json', import.meta.url))
+    );
+    const skill = await readFile(
+      new URL('../../skills/upstream/plangate-verification-audit/SKILL.md', import.meta.url),
+      'utf8'
+    );
+    for (const id of ['plangate-verification-first', 'plangate-verification-second']) {
+      const dir = join(root, 'skills', 'upstream', id);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'SKILL.md'), skill.replaceAll('plangate-verification-audit', id));
+    }
+    env.RIVER_REPO_ROOT = root;
+    failuresLeft = 2;
+    const partial = await check(0, 'partial');
+    assert.equal(partial.findings.length, 1);
+    assert.equal(partial.findings[0].ruleId, 'verify-reporter');
+    assert.equal(requests.length, before + 3);
+    assert.deepEqual(requests[before], requests[before + 1]);
+  });
 });
