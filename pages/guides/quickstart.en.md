@@ -2,6 +2,8 @@
 
 The shortest way to try River Review is to **start from a local AI agent**. You do not need to author a Skill from scratch or prepare a CI API key first.
 
+Sign in to Claude Code or Codex. In a Git repository, edit a tracked file and check the changes with `git diff`. Run slash commands inside Claude Code and `codex plugin` commands in your terminal.
+
 ## Path A: Try with Claude Code in five minutes (recommended)
 
 Full install details (terminal install, Codex, version pinning) are in [Install the plugin](./plugin/install.en.md).
@@ -38,9 +40,10 @@ Codex also installs from the marketplace.
 ```text
 codex plugin marketplace add s977043/river-review
 codex plugin marketplace list
+codex plugin add river-review@river-review-marketplace
 ```
 
-Replace `NAME` in `codex plugin add river-review@NAME` with the marketplace name shown above and run the command. In Codex, try asking “Use the river-review-code skill to review my current changes.” [Installation details](./plugin/install.en.md)
+Start a new Codex session in that repository and ask “Use `$river-review:river-review-code` to review my current changes.” [Installation details](./plugin/install.en.md)
 
 ## Path C: Add post-PR review with GitHub Actions
 
