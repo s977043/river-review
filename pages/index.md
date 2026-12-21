@@ -8,7 +8,7 @@ slug: /
 
 River Review は、AI 支援開発のレビュー基準を **versioned / repo-owned な Skill** としてコード化する OSS フレームワークです。Claude Code / Codex のローカルレビューから GitHub Actions の PR 後レビューまで、同じ判断基準を使えます。
 
-**[レビュー例を見る](https://github.com/s977043/river-review/tree/main/examples/plan-conformance-demo)**（インストール・API キー不要）。入力エラー時に HTTP 400 を返す計画に対し、実装は 500 を返しています。計画・差分・指摘例を見比べられます。
+**[レビュー例を見る](./guides/plan-conformance-demo.md)**（インストール・API キー不要）。入力エラー時に HTTP 400 を返す計画に対し、実装は 500 を返しています。計画・差分・指摘例を見比べられます。
 
 ## 30 秒でわかる River Review
 
