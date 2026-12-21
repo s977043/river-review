@@ -20,6 +20,9 @@ The marketplace name is `river-review-marketplace` (the `name` in `.claude-plugi
 
 ```text
 /plugin install river-review@river-review-marketplace
+```
+
+```text
 /reload-plugins
 ```
 
@@ -27,6 +30,9 @@ To install from a terminal, use the `claude plugin` subcommands.
 
 ```bash
 claude plugin marketplace add s977043/river-review
+```
+
+```bash
 claude plugin install river-review@river-review-marketplace
 ```
 
@@ -54,7 +60,13 @@ codex plugin marketplace add s977043/river-review
 
 ```bash
 codex plugin marketplace list
+```
+
+```bash
 codex plugin add river-review@river-review-marketplace
+```
+
+```bash
 codex plugin list
 ```
 
