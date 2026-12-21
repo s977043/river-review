@@ -80,13 +80,26 @@ test('untrusted or exposed sessions cannot consume a slot', (t) => {
     for (const patch of [
       { authenticated: false },
       { sealed: false },
-      { subject: 'bob' },
+      { authenticated: undefined },
+      { isolated: undefined },
+      { peerVisible: undefined },
+      { answerVisible: undefined },
+      { sealed: undefined },
       { isolated: false },
       { peerVisible: true },
       { answerVisible: true },
       { packetDigest: hash('other') },
       { exercise: 'other' },
       { inventoryDigest: hash('other') },
+    ]) {
+      events[0] = { ...original, ...patch };
+      assert.throws(() => host.issue(0), /untrusted session/);
+    }
+    for (const subject of ['bob', 'unregistered', undefined]) {
+      events[0] = { ...original, subject };
+      assert.throws(() => host.issue(0), /identity mismatch/);
+    }
+    for (const patch of [
       { session: '' },
       { vote: { ...original.vote, rationale: '' } },
     ]) {

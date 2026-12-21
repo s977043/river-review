@@ -11,3 +11,5 @@ The host stores the signed receipt before returning it. A retry after a lost res
 This adapter contract assumes a trusted host and filesystem. It supplies no identity provider, session sandbox, alias detection or rollback protection. A complete set still has zero evaluation eligibility.
 
 Run `node --test tests/receipt-issuer.test.mjs` for the synthetic end-to-end example.
+
+The v1 archive always carries the legacy provenance value `transcribed-agent-exercise`, including when reconstructed from sealed votes. That field cannot establish host provenance. Check `auditReviewers` against the pinned inputs and separately retained receipts. Only `hostEvidence: complete` indicates all six host signatures verified. This does not authorize signing old transcriptions.
