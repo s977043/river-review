@@ -16,6 +16,7 @@
 - [ ] `src/lib/local-runner.mjs`—`runLocalReview` 内の `generateReview` 呼び出し
 - [ ] `src/lib/review-fixtures-eval.mjs`—eval 呼び出し
 - [ ] `src/lib/repo-wide-fixtures-eval.mjs`—repo-wide eval 呼び出し（#688）
+- [ ] `src/lib/review-plan.mjs`—`runReviewExecReplay` と `runReviewPlan` の 2 箇所の `generateReviewImpl`（既定値は `generateReview`）呼び出し
 - [ ] `tests/review-engine.test.mjs`—新パラメータ有無のテスト最低2件
 - [ ] `tests/review-engine-abort.test.mjs`—host cancellation を fallback に変換せず上位へ伝播する回帰テスト（#2564）
 - [ ] `tests/review-engine-generated-path-security.test.mjs`—生成物パス上の秘密情報・conflict marker の finding が出力段で残る回帰テスト（#2913）
@@ -54,6 +55,7 @@
 - [ ] `runners/cli/src/commands/review.mjs`—`reviewCommand` 内の `buildExecutionPlan` 呼び出し（`runners/cli/` 独立 CLI パッケージ）
 - [ ] `src/cli/commands/skills.mjs`—`skills plan` サブコマンド内の `buildExecutionPlan` 呼び出し
 - [ ] `src/lib/planner-dataset-eval.mjs`—planner dataset eval 用の `buildExecutionPlan` 呼び出し
+- [ ] `src/lib/review-plan.mjs`—`runReviewPlan` 内の `buildExecutionPlanImpl`（既定値は `buildExecutionPlan`）呼び出し
 - [ ] `tests/review-runner.test.mjs`—`buildExecutionPlan` の主要ユニットテスト（order/prune/planner fallback/fileTypes/llmEnabled など）
 - [ ] `tests/review-runner.snapshot.test.mjs`—スナップショットテスト
 - [ ] `tests/review-runner-snapshot-field.test.mjs`—plan の snapshot フィールドの producer/consumer 突合テスト
@@ -83,6 +85,8 @@ npm run meta:validate    # 必須チェック `Meta consistency` と同じ経路
 呼び出しはすべて options オブジェクト 1 個で渡されるため、
 どのキーが必須かは決定論では判定できない。転送漏れ自体は引き続き上のチェックリストと
 producer/consumer 双方を assert するテスト（`tests/review-runner-snapshot-field.test.mjs` の型）で守る。
+
+別名 import（`name as alias`）を持つファイルも call site として数える。
 
 走査に現れない宣言（型定義だけのファイルなど）と、パイプライン関数ではない同名関数は
 spec 側の `ignoreKeys` に理由付きで登録してある。理由が空の除外は登録できない。
