@@ -39,8 +39,10 @@ function ledger(row, iteration) {
       llmNotExecuted: false,
       reviewCoverage: { status: 'complete', requiredUnits: 1, completedRequiredUnits: 1 },
     },
-    findings: index === 4 && row.late ? [row.late] : [],
+    findings: [],
   }));
+  const fifth = passes.filter((pass) => !pass.cached)[4];
+  if (row.late && fifth) fifth.findings.push(row.late);
   return evaluateRepeatedReview({
     config: { enabled: true },
     snapshot: { digest, condition },
@@ -191,4 +193,21 @@ test('a fix before the cap avoids a needless interruption without a late discove
     additional: 0,
   });
   assert.equal(replay(rows, true).reason, 'BLOCKED:stagnation');
+});
+
+test('late critical evidence appears only on valid pass five, including after a retry', () => {
+  for (const cachedAttempt of [undefined, 2, 5]) {
+    const attempts = cachedAttempt ? 6 : 5;
+    const row = { late, cachedAttempt };
+    const prefix = ledger({ ...row, attempts: attempts - 1 }, 4);
+    assert.equal(prefix.validPassCount, 4);
+    assert.deepEqual(prefix.severeOpen, []);
+    const result = ledger({ ...row, attempts }, 4);
+    assert.equal(result.severeOpen.length, 1);
+    const [finding] = result.severeOpen;
+    assert.equal(finding.severity, 'critical');
+    assert.equal(finding.firstSeenValidPass, 5);
+    assert.equal(finding.firstSeenAttempt, attempts);
+    assert.deepEqual(finding.observedInValidPasses, [5]);
+  }
 });
