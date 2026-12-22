@@ -1,7 +1,7 @@
 ---
 description: Load the best-matching skill doc from skills/ and apply it to the current task
 argument-hint: '[keyword-or-skill-id]'
-allowed-tools: Bash(node:*), Bash(rg:*), Read
+allowed-tools: Bash(node:*), Bash(rg:*), Bash(git rev-parse:*), Bash(test:*), Bash(grep:*), Bash(echo:*), Read
 ---
 
 Find the best matching review skill for: $ARGUMENTS
