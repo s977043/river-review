@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual as same } from 'node:util';
 
-const fixture = 'fe646784df3288007c63f898145e1247f2e178133bb1f96d6cb70ba8dca3355e';
+const fixture = 'b6a5ad7a2645ea7465aa30f905ac7c770dd87a4779f3d010869261fe93f54055';
 
 function inspect(spec, snapshot) {
   const id = spec.key.split('@')[0];
