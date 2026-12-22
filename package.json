@@ -147,6 +147,7 @@
     "markdownlint-cli": {
       "js-yaml": "^5.4.1",
       "smol-toml": "^1.9.0"
-    }
+    },
+    "websocket-driver": "0.8.0"
   }
 }
