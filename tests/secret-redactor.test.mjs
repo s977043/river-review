@@ -493,7 +493,7 @@ test('#2203 compact credential correction preserves source references and calls'
   const sourceRefs = [
     'password: hashedPassword',
     'password: user_password',
-    'password = hashedPassword',
+    'const password = hashedPassword',
     'password = getPassword()',
     'password=getPassword()',
     'password=process.env.DB_PASSWORD',
@@ -974,4 +974,37 @@ test('DEFAULT_DENY_GLOBS is frozen so callers cannot mutate the source list', ()
     () => DEFAULT_DENY_GLOBS.push('**/*.gone'),
     /read[- ]only|object is not extensible/i
   );
+});
+
+test('#2203 credential assignments mask literal prefixes and non-ASCII values', () => {
+  for (const value of ['$ecretValue1', '*secret99', '秘密値123', 'P@ss(word1']) {
+    for (const sep of ['=', ' = ']) {
+      const result = redactText('password' + sep + value, { highEntropy: false });
+      assert.equal(result.text, 'password' + sep + '<REDACTED:passwordAssignment>');
+      assert.deepEqual(result.hits, [{ category: 'passwordAssignment', count: 1 }]);
+    }
+  }
+});
+
+test('#2203 mask identifier-shaped values after configuration-style equals', () => {
+  for (const sep of ['= ', ' =', ' = ']) {
+    for (const literal of ['SuperSecretPass', 'my_secret_pass']) {
+      const result = redactText('password' + sep + literal, { highEntropy: false });
+      assert.equal(result.text, 'password' + sep + '<REDACTED:passwordAssignment>');
+    }
+  }
+});
+
+test('#2203 preserve reference, placeholder, call and prose controls', () => {
+  for (const sample of [
+    'password=$DB_PASSWORD',
+    'password=${DB_PASSWORD}',
+    'password=*****',
+    'password: 8文字以上を推奨します',
+    'let password = user_password',
+    'password = service.getPassword()',
+    'password= process.env.PASSWORD',
+  ]) {
+    assert.deepEqual(redactText(sample, { highEntropy: false }).text, sample);
+  }
 });
