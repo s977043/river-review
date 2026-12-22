@@ -43,7 +43,12 @@ if (createHash('sha256').update(input).digest('hex') !== fixture) {
 const { specs, cases } = JSON.parse(input);
 const rows = cases.map((snapshot) => {
   const { id, repo, base, head, tree, path, active, tests } = snapshot;
-  const details = active.map((key) => inspect(specs.find((s) => s.key === key), snapshot));
+  const details = active.map((key) =>
+    inspect(
+      specs.find((s) => s.key === key),
+      snapshot
+    )
+  );
   // A narrow reference only: missing test and wrong revision, not auditQaEvidence.
   const reference = [];
   if (tests.length < active.length) reference.push('missing');
