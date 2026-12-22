@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.149.1](https://github.com/s977043/river-review/compare/v1.149.0...v1.149.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **deps:** 開発サーバーの websocket-driver を 0.8.0 に固定する ([#3162](https://github.com/s977043/river-review/issues/3162)) ([4e24e44](https://github.com/s977043/river-review/commit/4e24e444d0a97a18bccf7f85c0ed053cdaa0a6e6))
+* JUnitの無効な暦日を除外し、記録済みの開始時刻だけを使う ([#3096](https://github.com/s977043/river-review/issues/3096)) ([764da6d](https://github.com/s977043/river-review/commit/764da6db545d3812fade7d950e75538e0510d36f))
+
 ## [1.149.0](https://github.com/s977043/river-review/compare/v1.148.0...v1.149.0) (2026-12-21)
 
 
