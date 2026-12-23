@@ -325,7 +325,8 @@ function isCredentialLiteral(raw, separator, declaration) {
     if (value.includes('(') && (!equals || /^[A-Za-z_$][\w$.]*\(/.test(value))) {
       return false;
     }
-    if (IDENTIFIER_SHAPED_RE.test(value) && (!equals || declaration)) return false;
+    if (IDENTIFIER_SHAPED_RE.test(value) && (!equals || (declaration && separator !== '=')))
+      return false;
   }
   return true;
 }
@@ -456,7 +457,10 @@ export function redactText(text, opts = {}) {
         /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#\s@]*:[^/?#\s@]+@[^/?#\s@]+/.test(m);
       const exemptFromBuiltInAllowlist =
         STRUCTURED_CREDENTIAL_IDS.has(id) || credentialBearingDatabaseUrl;
-      if (exemptFromBuiltInAllowlist ? extraAllow?.test(m) : skipMatch(m)) return m;
+      // The first passwordAssignment capture is declaration context, not part
+      // of the key/value pair that callers can explicitly allowlist.
+      const candidate = id === 'passwordAssignment' && groups[0] ? m.slice(groups[0].length) : m;
+      if (exemptFromBuiltInAllowlist ? extraAllow?.test(candidate) : skipMatch(candidate)) return m;
       if (redact) {
         const replaced = redact(m, ...extractCaptureGroups(groups));
         if (replaced == null) return m;

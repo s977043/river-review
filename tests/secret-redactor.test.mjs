@@ -1008,3 +1008,27 @@ test('#2203 preserve reference, placeholder, call and prose controls', () => {
     assert.deepEqual(redactText(sample, { highEntropy: false }).text, sample);
   }
 });
+
+test('#2203 declaration keywords do not expand the caller allowlist match', () => {
+  for (const keyword of ['const', 'let', 'var']) {
+    const input = keyword + ' password = "hunter2"';
+    const result = redactText(input, { allowlist: [keyword] });
+    assert.equal(result.text, keyword + ' password = "<REDACTED:passwordAssignment>"');
+    assert.deepEqual(result.hits, [{ category: 'passwordAssignment', count: 1 }]);
+    assert.equal(redactText(input, { allowlist: ['hunter2'] }).text, input);
+  }
+});
+
+test('#2203 declarations retain compact assignment masking and spaced references', () => {
+  for (const keyword of ['const', 'let', 'var']) {
+    for (const value of ['SuperSecretPass', 'my_secret_pass']) {
+      const prefix = keyword + ' password';
+      assert.equal(
+        redactText(prefix + '=' + value).text,
+        prefix + '=<REDACTED:passwordAssignment>'
+      );
+      const ref = prefix + ' = ' + value;
+      assert.equal(redactText(ref).text, ref);
+    }
+  }
+});
