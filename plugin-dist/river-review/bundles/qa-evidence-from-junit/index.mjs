@@ -13545,6 +13545,9 @@ const ALLOWLIST_TOKENS = Object.freeze([
   'fake-key',
 ]);
 
+// Only a complete sample value exempts a password assignment (#2203).
+const PASSWORD_SAMPLES = new Set([...ALLOWLIST_TOKENS, 'example-value']);
+
 const ALLOWLIST_RE = new RegExp(
   ALLOWLIST_TOKENS.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'),
   'i'
@@ -13572,6 +13575,7 @@ const STRUCTURED_CREDENTIAL_IDS = new Set([
   // Explicit user allowlists continue to override these strict formats.
   'urlUserInfo',
   'awsSecretKey',
+  'passwordAssignment', // Built-in samples are checked against the captured value.
 ]);
 // Even published AWS documentation tokens are masked by default. A caller
 // may explicitly allowlist a known sample, but that choice must not silently
@@ -13700,6 +13704,7 @@ const ASSIGNMENT_PATTERNS = [
       if (!isCredentialLiteral(value, sep, declaration)) return null;
       const valueQuote = value[0];
       const quoted = (valueQuote === '"' || valueQuote === "'") && value.endsWith(valueQuote);
+      if (PASSWORD_SAMPLES.has((quoted ? value.slice(1, -1) : value).toLowerCase())) return null;
       const replacement = REPLACEMENT('passwordAssignment');
       return `${declaration ?? ''}${quote}${name}${quote}${sep}${quoted ? valueQuote : ''}${replacement}${quoted ? valueQuote : ''}`;
     },
@@ -13779,7 +13784,8 @@ function isCredentialLiteral(raw, separator, declaration) {
     if (value.includes('(') && (!equals || /^[A-Za-z_$][\w$.]*\(/.test(value))) {
       return false;
     }
-    if (IDENTIFIER_SHAPED_RE.test(value) && (!equals || declaration)) return false;
+    if (IDENTIFIER_SHAPED_RE.test(value) && (!equals || (declaration && separator !== '=')))
+      return false;
   }
   return true;
 }
@@ -13910,7 +13916,10 @@ function redactText(text, opts = {}) {
         /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#\s@]*:[^/?#\s@]+@[^/?#\s@]+/.test(m);
       const exemptFromBuiltInAllowlist =
         STRUCTURED_CREDENTIAL_IDS.has(id) || credentialBearingDatabaseUrl;
-      if (exemptFromBuiltInAllowlist ? extraAllow?.test(m) : skipMatch(m)) return m;
+      // The first passwordAssignment capture is declaration context, not part
+      // of the key/value pair that callers can explicitly allowlist.
+      const candidate = id === 'passwordAssignment' && groups[0] ? m.slice(groups[0].length) : m;
+      if (exemptFromBuiltInAllowlist ? extraAllow?.test(candidate) : skipMatch(candidate)) return m;
       if (redact) {
         const replaced = redact(m, ...extractCaptureGroups(groups));
         if (replaced == null) return m;
