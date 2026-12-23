@@ -13,7 +13,7 @@ English edition. [日本語 README](./README.md) is the source of truth.
 
 River Review is an OSS framework for keeping review criteria as **versioned, repo-owned Skills** and applying them across plans, diffs, tests, and earlier review evidence. Use the same team criteria in local Claude Code / Codex reviews and in GitHub Actions. It does not replace human approval or auto-merge.
 
-**[See a sample review](./examples/plan-conformance-demo/README.en.md)** (no setup or API key required). The plan calls for HTTP 400 on invalid input, but the implementation returns 500. Compare the plan, diff and expected findings.
+**[See a sample review](https://river-review.the3396.com/guides/plan-conformance-demo.en/)** (no setup or API key required). The plan calls for HTTP 400 on invalid input, but the implementation returns 500. Compare the plan, diff and expected findings.
 
 - **Skills define judgment** — Own review criteria and evaluate them with fixtures and golden outputs.
 - **Gates execute judgment** — Apply review criteria to plans, diffs, and verification evidence at the review gates that are currently available.
