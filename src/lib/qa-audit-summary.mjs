@@ -133,6 +133,11 @@ function auditContext(audit, hits) {
   const lines = [
     `Reported ACs: ${criteria.length}, PASS: ${passed}, verified: ${verified}, AC population: ${population}`,
   ];
+  if (passed > 0) {
+    lines.push(
+      'PASS: the tests mapped to the AC passed. It does not show that they cover the AC or that its expected value is right.'
+    );
+  }
   const codes = new Set(hits.map((hit) => hit.code));
   const host = [...HOST_ONLY_CODES, 'QA_TARGET_EXPECTED_SOURCE_UNTRUSTED'].filter((code) =>
     codes.has(code)
