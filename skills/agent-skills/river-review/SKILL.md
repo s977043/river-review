@@ -29,14 +29,15 @@ fixture / reference / suppression / routing へ還元する継続改善ループ
 
 ## Responsibilities / 責務
 
-このエントリ skill は以下を担う。順序は実行フローと一致する。
+このエントリ skill は以下を担う。順序は実行フローと一致する（責務 1〜2 が実行フロー 1、責務 3 が実行フロー 2、責務 4〜7 が実行フロー 3〜6 に当たる）。
 
 1. **Classify input intent**: ユーザー意図 / phase / artifact / risk から target カテゴリを決める。
 2. **Select specialist skills**: routing 表と優先度ルールで専門 skill を選ぶ。複数該当なら併用する。
 3. **Create review execution plan**: input 優先度に従って artifact を集め、実行プランを作る。
 4. **Verify findings**: 専門 skill の生成 finding に対して [VERIFICATION.md](./references/VERIFICATION.md) の self-check を適用する。
-5. **Classify feedback**: レビュー後にフィードバックが与えられた場合、[FEEDBACK.md](./references/FEEDBACK.md) の taxonomy で分類する。
-6. **Hand off learnings**: 改善作業も依頼範囲に含まれる場合、分類結果を fixture / reference / suppression / routing 更新へ降ろす（[IMPROVEMENT_LOOP.md](./references/IMPROVEMENT_LOOP.md)）。
+5. **Synthesize unknown coverage**: 検証済み finding のあと、unknown-coverage-review へ委譲して残存 Unknown / 証拠不足を合成する。
+6. **Classify feedback**: レビュー後にフィードバックが与えられた場合、[FEEDBACK.md](./references/FEEDBACK.md) の taxonomy で分類する。
+7. **Hand off learnings**: 改善作業も依頼範囲に含まれる場合、分類結果を fixture / reference / suppression / routing 更新へ降ろす（[IMPROVEMENT_LOOP.md](./references/IMPROVEMENT_LOOP.md)）。
 
 ## Instruction and Evidence Boundaries / 指示と証拠の境界
 
@@ -117,7 +118,8 @@ review 実行プランを組むときに参照する入力は、以下の優先�
    └─ VERIFICATION.md の 8 項目 self-check を全件通過したものだけ出力
 
 4. Unknown Coverage 合成（finding verification 後のメタ観点）
-   └─ 検証済み finding + artifact を横断し、unknown-coverage-review へ委譲して残存 Unknown / 証拠不足を合成（report-only・マージは止めない・plan 欠損時は skippedSkills でデグレード）
+   ├─ 検証済み finding + artifact を横断し、unknown-coverage-review へ委譲して残存 Unknown / 証拠不足を合成（report-only・マージは止めない・plan 欠損時は skippedSkills でデグレード）
+   └─ 常に委譲する。plan が無く diff だけの場合も省かない。実行するか NO_REVIEW かは unknown-coverage-review の Pre-execution Gate が決める（docs・コメントのみの差分は NO_REVIEW）
 
 5. Feedback classification（人間/エージェント返答受領後）
    └─ FEEDBACK.md の 7 type で分類

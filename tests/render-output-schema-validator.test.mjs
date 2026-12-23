@@ -324,6 +324,32 @@ describe('formatJsonOutput teamLeadReport (#1700)', () => {
     assert.ok(validate(out), JSON.stringify(validate.errors));
   });
 
+  it('accepts highSeveritySingles as the synthesizer emits it (#3173)', () => {
+    const run = buildReviewerRunResult();
+    const [base] = run.findings;
+    const findings = [
+      { ...base, id: 'rr-c', severity: 'critical', consensusLevel: 'single' },
+      ...[1, 2, 3].map((n) => ({
+        ...base,
+        id: `rr-m${n}`,
+        severity: 'minor',
+        consensusLevel: 'consensus',
+      })),
+    ];
+    run.teamLeadReport = synthesizeTeamLeadReport({
+      findings,
+      reviewerResults: run.reviewerResults,
+    });
+    assert.deepStrictEqual(
+      run.teamLeadReport.highSeveritySingles.map((f) => f.id),
+      ['rr-c']
+    );
+    const { value: out, lines } = captureStderr(() => formatJsonOutput(run, 'midstream'));
+    assert.deepStrictEqual(lines, [], lines.join('\n'));
+    const validate = getOutputSchemaValidator();
+    assert.ok(validate(out), JSON.stringify(validate.errors));
+  });
+
   it('carries the fields whose absence would make the no-warning assertion vacuous', () => {
     const out = formatJsonOutput(buildReviewerRunResult(), 'midstream');
     assert.deepStrictEqual(Object.keys(out.teamLeadReport).sort(), [

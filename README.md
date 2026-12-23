@@ -13,7 +13,7 @@ Review Judgment as Code for AI-assisted development.
 
 River Review は、レビュー基準を **versioned / repo-owned な Skill** として管理し、計画・差分・テスト・既存レビューの根拠を横断して実行する OSS です。Claude Code / Codex のローカルレビューと GitHub Actions に、同じチームの判断基準を持ち込めます。人間の承認や自動マージの代行はしません。
 
-**[レビュー例を見る](./examples/plan-conformance-demo/)**（インストール・API キー不要）。入力エラー時に HTTP 400 を返す計画に対し、実装は 500 を返しています。計画・差分・指摘例を見比べられます。
+**[レビュー例を見る](https://river-review.the3396.com/guides/plan-conformance-demo/)**（インストール・API キー不要）。入力エラー時に HTTP 400 を返す計画に対し、実装は 500 を返しています。計画・差分・指摘例を見比べられます。
 
 - **Skills define judgment**—チームがレビュー観点を所有し、fixture / golden output で評価する。
 - **Gates execute judgment**—計画・差分・検証証跡を対象に、現在利用可能なレビューゲートで判断基準を適用する。
@@ -50,7 +50,7 @@ codex plugin add river-review@river-review-marketplace
 
 <!-- x-release-please-start-version -->
 
-最新リリース: [v1.149.0](https://github.com/s977043/river-review/releases/latest)
+最新リリース: [v1.149.2](https://github.com/s977043/river-review/releases/latest)
 
 <!-- x-release-please-end -->
 

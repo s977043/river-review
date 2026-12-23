@@ -13545,6 +13545,9 @@ const ALLOWLIST_TOKENS = Object.freeze([
   'fake-key',
 ]);
 
+// Only a complete sample value exempts a password assignment (#2203).
+const PASSWORD_SAMPLES = new Set([...ALLOWLIST_TOKENS, 'example-value']);
+
 const ALLOWLIST_RE = new RegExp(
   ALLOWLIST_TOKENS.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'),
   'i'
@@ -13572,6 +13575,7 @@ const STRUCTURED_CREDENTIAL_IDS = new Set([
   // Explicit user allowlists continue to override these strict formats.
   'urlUserInfo',
   'awsSecretKey',
+  'passwordAssignment', // Built-in samples are checked against the captured value.
 ]);
 // Even published AWS documentation tokens are masked by default. A caller
 // may explicitly allowlist a known sample, but that choice must not silently
@@ -13690,21 +13694,19 @@ const ASSIGNMENT_PATTERNS = [
   {
     id: 'passwordAssignment',
     regex:
-      /(["']?)\b(password|passwd|pwd)\b\1(\s*[:=]\s*)("[^"\n]{4,}"|'[^'\n]{4,}'|[^\s'"`,;)\]}&]{4,})/gi,
-    redact: (_m, quote, name, sep, value) => {
+      /(\b(?:const|let|var)[ \t]+)?(["']?)\b(password|passwd|pwd)\b\2(\s*[:=]\s*)("[^"\n]{4,}"|'[^'\n]{4,}'|[^\s'"`,;)\]}&]{4,})/gi,
+    redact: (_m, declaration, quote, name, sep, value) => {
       if (NON_SECRET_PWD_NAMES.has(name)) return null;
       // Lowercase pwd is ambiguous: it is used for a password AND for a
       // working-directory setting. Exempt only unquoted absolute paths under
       // conventional workdir roots. Other pwd values still get masked.
       if (isRecognizablePwdWorkingDirectory(name, sep, value)) return null;
-      // A compact `password=value` in an env/config/query string is more
-      // likely to be a literal than an identifier reference. Keep spaced
-      // assignments and colon-style source-code declarations conservative.
-      if (!isCredentialLiteral(value, { compactEquals: sep === '=' })) return null;
+      if (!isCredentialLiteral(value, sep, declaration)) return null;
       const valueQuote = value[0];
       const quoted = (valueQuote === '"' || valueQuote === "'") && value.endsWith(valueQuote);
+      if (PASSWORD_SAMPLES.has((quoted ? value.slice(1, -1) : value).toLowerCase())) return null;
       const replacement = REPLACEMENT('passwordAssignment');
-      return `${quote}${name}${quote}${sep}${quoted ? valueQuote : ''}${replacement}${quoted ? valueQuote : ''}`;
+      return `${declaration ?? ''}${quote}${name}${quote}${sep}${quoted ? valueQuote : ''}${replacement}${quoted ? valueQuote : ''}`;
     },
   },
 ];
@@ -13727,10 +13729,9 @@ const REFERENCE_EXPRESSION_RE = /^[A-Za-z_$][\w$]*(?:\.[\w$]+)+$/;
 // (`hashedPassword`) or snake_case (`user_password`), letters only. A literal
 // credential is not spelled like a symbol, so this shape is a reference to
 // one. Deliberately NOT a generic identifier regex: that also covers
-// digit-bearing leaked passwords such as hunter2. Whitespace-separated
-// and colon-style source assignments remain conservative about digit-free
-// identifiers. Compact password=value is a security-biased exception that
-// masks more credential forms but can hide ambiguous code references.
+// digit-bearing leaked passwords such as hunter2. Bare equals assignments
+// may contain literal credentials regardless of spacing. Keep identifiers
+// in declarations and colon-style references readable.
 const IDENTIFIER_SHAPED_RE =
   /^(?:[A-Za-z][a-z]*(?:[A-Z][a-z]*)+|[A-Za-z_$][A-Za-z_$]*[_$][A-Za-z_$]*)$/;
 // Names that match the `pwd` alternative but never hold a password: `PWD` and
@@ -13759,31 +13760,32 @@ function isRecognizablePwdWorkingDirectory(name, sep, value) {
   );
 }
 
-function isCredentialLiteral(raw, { compactEquals = false } = {}) {
+function isCredentialLiteral(raw, separator, declaration) {
+  const equals = separator.trim() === '=';
   const quoted = /^(["']).*\1$/s.test(raw);
   const value = raw.replace(/^["']/, '').replace(/["']$/, '').trim();
   if (value.length < 4) return false;
   if (NON_CREDENTIAL_VALUE_RE.test(value)) return false;
   // `<your-password>`, `${DB_PASSWORD}`, `{{ password }}`, `*****`
-  if (/^[<{$*]/.test(value)) return false;
+  if (/^[<{]/.test(value) || /^\$\{|^\$[A-Z_][A-Z0-9_]*$|^\*+$/.test(value)) return false;
   if (REFERENCE_EXPRESSION_RE.test(value)) return false;
   // The remaining shapes are only ambiguous when the value is unquoted. A
   // quoted value is a literal by construction, so `"password": "hashedX"`
   // stays redacted while `password: hashedX` in a diff does not.
   if (!quoted) {
-    // Prose, not a value: `password: 8文字以上を推奨します`. A credential that
-    // reaches a config file or a URL is ASCII.
+    // Colon-style prose such as `password: 8文字以上を推奨します` is common.
     // eslint-disable-next-line no-control-regex
-    if (/[^\x00-\x7f]/.test(value)) return false;
+    if (!equals && /[^\x00-\x7f]/.test(value)) return false;
     // `getPassword(` — the value class stops before `)`, so a call site is
     // recognised by the opening paren alone. Redacting it would also leave
     // the stray `)` behind and break the syntax the reviewer is reading.
     // Preserve function-call expressions even when there is no whitespace
     // around '='. A non-identifier literal such as 'P@ss(word1' is different.
-    if (value.includes('(') && (!compactEquals || /^[A-Za-z_$][\w$.]*\(/.test(value))) {
+    if (value.includes('(') && (!equals || /^[A-Za-z_$][\w$.]*\(/.test(value))) {
       return false;
     }
-    if (IDENTIFIER_SHAPED_RE.test(value) && !compactEquals) return false;
+    if (IDENTIFIER_SHAPED_RE.test(value) && (!equals || (declaration && separator !== '=')))
+      return false;
   }
   return true;
 }
@@ -13914,7 +13916,10 @@ function redactText(text, opts = {}) {
         /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#\s@]*:[^/?#\s@]+@[^/?#\s@]+/.test(m);
       const exemptFromBuiltInAllowlist =
         STRUCTURED_CREDENTIAL_IDS.has(id) || credentialBearingDatabaseUrl;
-      if (exemptFromBuiltInAllowlist ? extraAllow?.test(m) : skipMatch(m)) return m;
+      // The first passwordAssignment capture is declaration context, not part
+      // of the key/value pair that callers can explicitly allowlist.
+      const candidate = id === 'passwordAssignment' && groups[0] ? m.slice(groups[0].length) : m;
+      if (exemptFromBuiltInAllowlist ? extraAllow?.test(candidate) : skipMatch(candidate)) return m;
       if (redact) {
         const replaced = redact(m, ...extractCaptureGroups(groups));
         if (replaced == null) return m;
@@ -16699,7 +16704,8 @@ const OUTCOME_RANK = Object.freeze({ pass: 0, skipped: 1, failure: 2, error: 3 }
 // testcase status / result values that mean the test ran (GoogleTest: status="run",
 // result="completed"). Any other value keeps the testcase from counting as PASS.
 const RAN_VALUES = new Set(['run', 'ran', 'pass', 'passed', 'success', 'successful', 'completed']);
-const RFC3339_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
+const RFC3339_WITH_OFFSET =
+  /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
 const NAME_START = /[A-Za-z_:]/;
 const NAME_CHAR = /[-A-Za-z0-9._:]/;
 const NAMED_ENTITIES = Object.freeze({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" });
@@ -16711,9 +16717,20 @@ const SUITE_SEPARATOR = ' > ';
 const failure = (code, message) => ({ ok: false, errors: [{ code, message }] });
 const qa_evidence_junit_isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-/** An RFC 3339 date-time with a time-zone offset that `Date.parse` reads. */
-const isRfc3339WithOffset = (value) =>
-  typeof value === 'string' && RFC3339_WITH_OFFSET.test(value) && !Number.isNaN(Date.parse(value));
+function isRfc3339WithOffset(value) {
+  if (
+    typeof value !== 'string' ||
+    !RFC3339_WITH_OFFSET.test(value) ||
+    Number.isNaN(Date.parse(value))
+  ) {
+    return false;
+  }
+  // Date.parse can roll February 30 into March. Round-trip only the written
+  // date at UTC midnight: the original offset can legitimately cross midnight.
+  const date = value.slice(0, 10);
+  const midnight = new Date(date);
+  return !Number.isNaN(midnight.getTime()) && midnight.toISOString().slice(0, 10) === date;
+}
 
 /** An attempt `command`: not blank and at most `commandLength` code points, as the schema counts. */
 const isValidCommand = (value) =>
@@ -17261,7 +17278,7 @@ function convertJunitToQaEvidence({
         attemptsLeftOut += 1;
         gaps.push(
           `${acId}: attempts are left out because ${matched.size - times.length} of ` +
-            `${matched.size} matched testcases have no testsuite timestamp with a time-zone ` +
+            `${matched.size} matched testcases have no valid testsuite timestamp with a time-zone ` +
             'offset. Give the run start time with --started-at to record them.'
         );
       } else {
