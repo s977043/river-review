@@ -176,7 +176,7 @@
         "highSeveritySingles": {
           "type": "array",
           "minItems": 1,
-          "description": "Optional, present only when non-empty (#3173). Single-reviewer findings left out of top3Findings whose severity is higher than the lowest severity in top3Findings, in the same order (findBuriedSingles in src/lib/team-lead-synthesizer.mjs). It does not change the top3Findings order; it shows the heavy single findings that order buried, e.g. a critical single below three minor consensus findings. Every entry is also present in `issues`; correlate by `id`.",
+          "description": "Optional, present only when non-empty (#3173). Critical or major single-reviewer findings left out of top3Findings, in the same order (isHighSeveritySingle in src/lib/team-lead-synthesizer.mjs). It does not change the top3Findings order; it shows the heavy single findings that order buried, e.g. a critical single below three minor consensus findings. Every entry is also present in `issues`; correlate by `id`.",
           "items": { "$ref": "#/$defs/teamLeadFinding" }
         },
         "blindSpots": {
