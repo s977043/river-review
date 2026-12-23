@@ -82,6 +82,9 @@ Step 4: Tech Lead レポートの生成（追加 LLM コストなし）
                     （consensusLevel が severity に優先する。severity は
                       consensusLevel が同値のときだけ効き、scope は上位2キーが
                       同値のときだけ in-diff を先に置く）
+  highSeveritySingles: top3 に入らなかった critical / major の single
+                    （該当があるときだけ出す。top3 の順は変えない。例:
+                    minor の consensus 3 件の下に埋もれた critical の single）
   blindSpots      : 今回実行されなかったロール一覧
   consensusSummary: consensus / multi / single の件数集計
 ```
@@ -131,6 +134,7 @@ Step 4: Tech Lead レポートの生成（追加 LLM コストなし）
 {
   "teamLeadReport": {
     "top3Findings": [...],
+    "highSeveritySingles": [...],
     "blindSpots": [{ "role": "frontend-reviewer", "label": "Frontend Reviewer" }],
     "consensusSummary": { "consensus": 1, "multi": 3, "single": 8, "total": 12 }
   }
@@ -189,7 +193,7 @@ Actions では CLI が実行エンジンとして起動される。ワークフ�
 1. **`consensus` 指摘を最優先で確認する** — 複数の独立したロールが同箇所を指摘したため信頼度が最も高い
 2. **`multi` 指摘を次に確認する** — 2ロールが合意した指摘
 3. **blindSpots を見て追加実行を検討する** — 未実行ロールが多い場合はそのロールを追加して再実行
-4. **`single` 指摘はノイズ混入の可能性がある** — ロール固有の観点からの指摘なので文脈に応じて判断
+4. **`single` 指摘はノイズ混入の可能性がある** — ロール固有の観点からの指摘なので文脈に応じて判断。ただし `highSeveritySingles` に出た critical / major の single は、合意が無くても確認する
 5. **`scope` で対応範囲を切り分ける** — `in-diff` は本 PR が追加行で持ち込んだ問題、`pre-existing` は変更ファイル内だが追加行の外にある既存コードへの指摘。`pre-existing` は文脈参考として扱い、本 PR のスコープを超えた修正を招かないようにする。値が無い場合は fail-safe で `in-diff` 扱いになる。ファイル全文が対象のときは区別が無く、すべて `in-diff` になる
 
 ## Cost / コスト

@@ -34516,17 +34516,14 @@ function formatTeamLeadReportMarkdown(teamLeadReport) {
   const top3 = teamLeadReport.top3Findings ?? [];
   if (top3.length > 0) {
     lines.push(`### 優先確認の指摘 (${top3.length} 件)`, '');
-    for (const finding of top3) {
-      const emoji = SEVERITY_EMOJI[(0,_lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .normalizeSeverity */ .lv)(finding.severity)] ?? '🔵';
-      const badge = formatConsensusBadge(finding.consensusLevel);
-      // F2: a code span is not a safe container — a backtick inside the path
-      // closes it and the rest is parsed as markup, so the path is neutralized
-      // like the finding bodies are.
-      const location = finding.file
-        ? ` (\`${neutralizeDetailsMarkup(finding.file)}${finding.lineStart ? `:${finding.lineStart}` : ''}\`)`
-        : '';
-      lines.push(`- ${emoji}${badge} **${sanitizeForMarkdown(finding.title)}**${location}`);
-    }
+    for (const finding of top3) lines.push(formatTeamLeadPointer(finding));
+    lines.push('');
+  }
+
+  const buried = teamLeadReport.highSeveritySingles ?? [];
+  if (buried.length > 0) {
+    lines.push(`### 単独だが重い指摘 (${buried.length} 件)`, '');
+    for (const finding of buried) lines.push(formatTeamLeadPointer(finding));
     lines.push('');
   }
 
@@ -34545,6 +34542,18 @@ function formatTeamLeadReportMarkdown(teamLeadReport) {
   }
 
   return lines.length ? lines.join('\n') : null;
+}
+
+function formatTeamLeadPointer(finding) {
+  const emoji = SEVERITY_EMOJI[(0,_lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .normalizeSeverity */ .lv)(finding.severity)] ?? '🔵';
+  const badge = formatConsensusBadge(finding.consensusLevel);
+  // F2: a code span is not a safe container — a backtick inside the path
+  // closes it and the rest is parsed as markup, so the path is neutralized
+  // like the finding bodies are.
+  const location = finding.file
+    ? ` (\`${neutralizeDetailsMarkup(finding.file)}${finding.lineStart ? `:${finding.lineStart}` : ''}\`)`
+    : '';
+  return `- ${emoji}${badge} **${sanitizeForMarkdown(finding.title)}**${location}`;
 }
 
 function formatConsensusBadge(consensusLevel) {
@@ -113456,16 +113465,31 @@ function buildConsensusSummary(findings) {
  * LLM 呼び出しなし。全て deterministic な計算。
  *
  * @param {{ findings: object[], reviewerResults: object[] }} params
- * @returns {{ top3Findings: object[], blindSpots: object[], consensusSummary: object }}
+ * @returns {{ top3Findings: object[], highSeveritySingles?: object[], blindSpots: object[], consensusSummary: object }}
  */
 function synthesizeTeamLeadReport({ findings = [], reviewerResults = [] }) {
   const executedRoles = reviewerResults.filter(isRoleCovered).map((r) => r.role);
   const sorted = sortFindingsByPriority(findings);
-  return {
-    top3Findings: sorted.slice(0, 3),
+  const top3Findings = sorted.slice(0, 3);
+  const report = {
+    top3Findings,
     blindSpots: detectBlindSpots(executedRoles),
     consensusSummary: buildConsensusSummary(findings),
   };
+  const buried = sorted.slice(3).filter(isHighSeveritySingle);
+  if (buried.length > 0) report.highSeveritySingles = buried;
+  return report;
+}
+
+/**
+ * top3 に入らなかった critical / major の single を別枠で見せるための判定（#3173）。
+ * consensusLevel が severity より優先する top3 の順は変えない。
+ */
+function isHighSeveritySingle(f) {
+  return (
+    (f.consensusLevel ?? 'single') === 'single' &&
+    (f.severity === 'critical' || f.severity === 'major')
+  );
 }
 
 // EXTERNAL MODULE: ./src/lib/review-coverage.mjs
