@@ -14,6 +14,7 @@
 
 - [ ] `src/lib/review-engine.mjs`—関数シグネチャと内部ロジック
 - [ ] `src/lib/local-runner.mjs`—`runLocalReview` 内の `generateReview` 呼び出し
+- [ ] `src/lib/reviewer-orchestrator.mjs`—role × chunk ごとの `generateReviewImpl`（既定値は `generateReview`）呼び出し
 - [ ] `src/lib/review-fixtures-eval.mjs`—eval 呼び出し
 - [ ] `src/lib/repo-wide-fixtures-eval.mjs`—repo-wide eval 呼び出し（#688）
 - [ ] `src/lib/review-plan.mjs`—`runReviewExecReplay` と `runReviewPlan` の 2 箇所の `generateReviewImpl`（既定値は `generateReview`）呼び出し
@@ -74,6 +75,7 @@
 実測は `scripts/lib/pipeline-call-sites.mjs` が担当する。`src/` `runners/` `tests/` `scripts/`
 配下のソースを走査して、コメントと文字列リテラルを除いた素の呼び出し
 （`name(`。`client.generateReview(` のようなメソッド呼び出しは対象外）を持つファイルを数える。
+差し替え用引数の既定値（`nameImpl = name`）を持つファイルも数える。
 
 ```bash
 npm run check:doc-enum   # 単体

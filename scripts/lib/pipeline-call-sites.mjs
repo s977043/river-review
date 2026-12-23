@@ -218,6 +218,21 @@ export function hasBareCall(strippedSource, name) {
 }
 
 /**
+ * 関数を差し替え用引数の既定値（`<name>Impl = <name>`）として受け取っているか。
+ *
+ * この形では本番の呼び出しが `<name>Impl(` になり、hasBareCall では見つからない。
+ *
+ * @param {string} strippedSource コメント・文字列を除去済みのソース
+ * @param {string} name
+ * @returns {boolean}
+ */
+export function hasInjectedDefault(strippedSource, name) {
+  return new RegExp(String.raw`(?<![.\w$])${name}Impl\s*=\s*${name}(?![\w$.(])`).test(
+    strippedSource
+  );
+}
+
+/**
  * ディレクトリを再帰的に走査してソースファイルの repo-relative パスを返す。
  *
  * @param {string} relDir
@@ -241,7 +256,7 @@ async function listSourceFiles(relDir) {
 }
 
 /**
- * 指定した関数名のいずれかを素の呼び出し / 宣言として含むファイルを列挙する。
+ * 指定した関数名のいずれかを素の呼び出し / 宣言 / 差し替え用引数の既定値として含むファイルを列挙する。
  *
  * @param {string[]} names
  * @param {{ roots?: string[], readFile?: (rel: string) => Promise<string> }} [options]
@@ -253,7 +268,9 @@ export async function findCallSiteFiles(names, { roots = SCAN_ROOTS, readFile } 
   for (const root of roots) {
     for (const file of await listSourceFiles(root)) {
       const stripped = stripCommentsAndStrings(await read(file));
-      if (names.some((name) => hasBareCall(stripped, name))) found.add(file);
+      if (names.some((name) => hasBareCall(stripped, name) || hasInjectedDefault(stripped, name))) {
+        found.add(file);
+      }
     }
   }
   return found;
