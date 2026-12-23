@@ -86,6 +86,30 @@ Step 4: Tech Lead レポートの生成（追加 LLM コストなし）
   consensusSummary: consensus / multi / single の件数集計
 ```
 
+### Step 2 の統合規則 / Merge rules
+
+次の 3 条件をすべて満たす 2 つの finding を「同じ指摘」とみなす。
+
+1. `file` が同じ
+2. 行（`lineStart`、無ければ `line`）の差が 2 以下
+3. メッセージ（`message`、無ければ `title`）の先頭 80 文字を小文字にした文字列の編集距離が 10 以下
+
+同じ指摘は連鎖でもまとめる（A と B、B と C が同じなら、A と C が直接は同じでなくても 1 つにする）。まとめた finding の値は次のとおり決める。
+
+| 欄          | 値                                                             |
+| ----------- | -------------------------------------------------------------- |
+| 本文・位置  | 最初の finding のもの（検出器の finding があればそれ）         |
+| `severity`  | 最も重いもの                                                   |
+| `evidence`  | 全員の和集合（重複を除く）                                     |
+| `agreement` | まとめた finding の `reviewerRole` の一覧                      |
+| `scope`     | 1 つでも `in-diff` があれば `in-diff`、無ければ `pre-existing` |
+
+どれともまとまらなかった finding は、`agreement` が自分の `reviewerRole` だけになる。
+
+スキル駆動では、編集距離を機械的に測れないことがある。そのときは条件 3 を「同じ問題を指していると判断できる」に置き換える。判断に迷う組はまとめない。まとめすぎると、別の指摘が 1 件に減り、consensusLevel が実態より高く出るためである。
+
+> 実装 SSoT: `src/lib/reviewer-orchestrator.mjs` の `findingsOverlap`（同じ指摘の判定）と `mergeFindings`（まとめた値の決め方）。本節と実装は二重管理のため、片方を変更したら同一 PR で両方を整合させる。
+
 ## Output Fields / 出力フィールド
 
 ### finding ごと
