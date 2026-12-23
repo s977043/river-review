@@ -440,6 +440,11 @@ describe('selectRolesAuto', () => {
     }
   });
 
+  it('adds frontend-reviewer for a plain .html file (#3080)', () => {
+    const roles = selectRolesAuto(classifyChangedFiles(['templates/index.html']), null);
+    assert.ok(roles.includes('frontend-reviewer'));
+  });
+
   it('does not add frontend-reviewer for a PHP file that is not a template (#3080)', () => {
     const roles = selectRolesAuto(classifyChangedFiles(['app/Models/Order.php']), null);
     assert.ok(!roles.includes('frontend-reviewer'));
