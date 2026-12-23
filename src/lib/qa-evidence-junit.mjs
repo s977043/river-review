@@ -49,7 +49,8 @@ const OUTCOME_RANK = Object.freeze({ pass: 0, skipped: 1, failure: 2, error: 3 }
 // testcase status / result values that mean the test ran (GoogleTest: status="run",
 // result="completed"). Any other value keeps the testcase from counting as PASS.
 const RAN_VALUES = new Set(['run', 'ran', 'pass', 'passed', 'success', 'successful', 'completed']);
-const RFC3339_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
+const RFC3339_WITH_OFFSET =
+  /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
 const NAME_START = /[A-Za-z_:]/;
 const NAME_CHAR = /[-A-Za-z0-9._:]/;
 const NAMED_ENTITIES = Object.freeze({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" });
@@ -61,9 +62,20 @@ const SUITE_SEPARATOR = ' > ';
 const failure = (code, message) => ({ ok: false, errors: [{ code, message }] });
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-/** An RFC 3339 date-time with a time-zone offset that `Date.parse` reads. */
-export const isRfc3339WithOffset = (value) =>
-  typeof value === 'string' && RFC3339_WITH_OFFSET.test(value) && !Number.isNaN(Date.parse(value));
+export function isRfc3339WithOffset(value) {
+  if (
+    typeof value !== 'string' ||
+    !RFC3339_WITH_OFFSET.test(value) ||
+    Number.isNaN(Date.parse(value))
+  ) {
+    return false;
+  }
+  // Date.parse can roll February 30 into March. Round-trip only the written
+  // date at UTC midnight: the original offset can legitimately cross midnight.
+  const date = value.slice(0, 10);
+  const midnight = new Date(date);
+  return !Number.isNaN(midnight.getTime()) && midnight.toISOString().slice(0, 10) === date;
+}
 
 /** An attempt `command`: not blank and at most `commandLength` code points, as the schema counts. */
 export const isValidCommand = (value) =>
@@ -611,7 +623,7 @@ export function convertJunitToQaEvidence({
         attemptsLeftOut += 1;
         gaps.push(
           `${acId}: attempts are left out because ${matched.size - times.length} of ` +
-            `${matched.size} matched testcases have no testsuite timestamp with a time-zone ` +
+            `${matched.size} matched testcases have no valid testsuite timestamp with a time-zone ` +
             'offset. Give the run start time with --started-at to record them.'
         );
       } else {

@@ -84,14 +84,29 @@ function buildConsensusSummary(findings) {
  * LLM 呼び出しなし。全て deterministic な計算。
  *
  * @param {{ findings: object[], reviewerResults: object[] }} params
- * @returns {{ top3Findings: object[], blindSpots: object[], consensusSummary: object }}
+ * @returns {{ top3Findings: object[], highSeveritySingles?: object[], blindSpots: object[], consensusSummary: object }}
  */
 export function synthesizeTeamLeadReport({ findings = [], reviewerResults = [] }) {
   const executedRoles = reviewerResults.filter(isRoleCovered).map((r) => r.role);
   const sorted = sortFindingsByPriority(findings);
-  return {
-    top3Findings: sorted.slice(0, 3),
+  const top3Findings = sorted.slice(0, 3);
+  const report = {
+    top3Findings,
     blindSpots: detectBlindSpots(executedRoles),
     consensusSummary: buildConsensusSummary(findings),
   };
+  const buried = sorted.slice(3).filter(isHighSeveritySingle);
+  if (buried.length > 0) report.highSeveritySingles = buried;
+  return report;
+}
+
+/**
+ * top3 に入らなかった critical / major の single を別枠で見せるための判定（#3173）。
+ * consensusLevel が severity より優先する top3 の順は変えない。
+ */
+function isHighSeveritySingle(f) {
+  return (
+    (f.consensusLevel ?? 'single') === 'single' &&
+    (f.severity === 'critical' || f.severity === 'major')
+  );
 }

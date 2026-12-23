@@ -344,7 +344,7 @@ describe('convertJunitToQaEvidence', () => {
     assert.equal(evidence.verification[0].attempts, undefined);
     assert.ok(
       evidence.gaps.items.includes(
-        'AC-1: attempts are left out because 1 of 2 matched testcases have no testsuite ' +
+        'AC-1: attempts are left out because 1 of 2 matched testcases have no valid testsuite ' +
           'timestamp with a time-zone offset. Give the run start time with --started-at to ' +
           'record them.'
       )
@@ -402,6 +402,71 @@ describe('convertJunitToQaEvidence', () => {
     assert.equal(later.evidence.verification[0].attempts[0].startedAt, '2026-12-01T10:00:00Z');
   });
 
+  test('impossible suite dates leave attempts out unless an explicit start is available', () => {
+    const mapping = { 'AC-1': ['t'] };
+    const startedAt = '2026-01-01T00:00:00Z';
+    for (const day of [
+      '1900-02-29',
+      '2026-02-29',
+      '2026-02-30',
+      '2026-02-31',
+      '2026-02-32',
+      '2026-04-31',
+      '2026-13-01',
+      '2026-01-00',
+    ]) {
+      const xml = `<testsuite timestamp="${day}T01:00:00Z"><testcase name="t"/></testsuite>`;
+      const missing = convert(xml, mapping, { command: 'test', exitCode: 0 });
+      assert.equal(missing.ok, true, day);
+      assert.equal(missing.evidence.verification[0].attempts, undefined, day);
+      assert.match(missing.evidence.gaps.items[0], /Missing startedAt/, day);
+      assert.match(missing.evidence.gaps.items[1], /no valid testsuite timestamp/, day);
+      const supplied = convert(xml, mapping, { startedAt });
+      assert.equal(supplied.ok, true, day);
+      assert.equal(supplied.evidence.verification[0].attempts[0].startedAt, startedAt, day);
+    }
+  });
+
+  test('24:00 is not a suite timestamp even when Date.parse normalizes it', () => {
+    const startedAt = '2026-01-31T23:59:59Z';
+    for (const timestamp of ['2026-01-31T24:00:00Z', '2026-01-31T24:00:00.000+09:00']) {
+      const xml = `<testsuite timestamp="${timestamp}"><testcase name="t"/></testsuite>`;
+      const mapping = { 'AC-1': ['t'] };
+      const supplied = convert(xml, mapping, { startedAt });
+      assert.equal(supplied.ok, true);
+      assert.equal(supplied.evidence.verification[0].attempts[0].startedAt, startedAt);
+      const missing = convert(xml, mapping);
+      assert.equal(missing.ok, true);
+      assert.equal(missing.evidence.verification[0].attempts, undefined);
+      assert.match(missing.evidence.gaps.items[0], /Missing startedAt/);
+    }
+  });
+
+  test('a valid ancestor wins over fallback when the inner suite date is impossible', () => {
+    const xml =
+      '<testsuite timestamp="2000-02-29T23:59:59.123-10:00">' +
+      '<testsuite timestamp="2100-02-29T12:00:00Z"><testcase name="t"/></testsuite></testsuite>';
+    const result = convert(xml, { 'AC-1': ['t'] }, { startedAt: '2026-01-01T00:00:00Z' });
+    assert.equal(result.ok, true);
+    assert.equal(
+      result.evidence.verification[0].attempts[0].startedAt,
+      '2000-02-29T23:59:59.123-10:00'
+    );
+  });
+
+  test('validate the written calendar date before applying the UTC offset', () => {
+    for (const timestamp of [
+      '2024-02-29T00:01:00+14:00',
+      '2026-04-30T23:59:59-08:00',
+      '0096-02-29T12:00:00Z',
+    ]) {
+      const xml = `<testsuite timestamp="${timestamp}"><testcase name="t"/></testsuite>`;
+      const result = convert(xml, { 'AC-1': ['t'] });
+      assert.equal(result.ok, true, timestamp);
+      assert.equal(result.evidence.verification[0].attempts[0].startedAt, timestamp);
+    }
+  });
+
   test('an invalid startedAt is an error, never ignored', () => {
     for (const startedAt of [
       null,
@@ -409,6 +474,9 @@ describe('convertJunitToQaEvidence', () => {
       '2026-12-01T10:00:00',
       '2026-12-01',
       '2026-13-45T10:00:00Z',
+      '2026-02-30T10:00:00Z',
+      '2026-01-31T24:00:00Z',
+      '2026-01-31T24:00:00.000+09:00',
       ' 2026-12-01T10:00:00Z',
       42,
     ]) {
@@ -1143,8 +1211,15 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
       'junit.xml',
       ...target,
     ];
-    for (const value of ['2026-12-09T01:02:03', 'yesterday', '']) {
-      const { code, stderr } = run([...base, '--started-at', value]);
+    for (const value of [
+      '2026-12-09T01:02:03',
+      '2026-02-29T01:00:00+09:00',
+      '2026-01-31T24:00:00Z',
+      'yesterday',
+      '',
+    ]) {
+      const { code, stderr, stdout } = run([...base, '--started-at', value]);
+      assert.equal(stdout, '');
       assert.equal(code, 2, value);
       assert.match(stderr, /--started-at must be RFC 3339/);
     }

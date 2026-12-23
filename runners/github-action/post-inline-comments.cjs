@@ -309,9 +309,10 @@ function formatSummaryFromJson(
 
   const tlr = data.teamLeadReport;
   if (tlr) {
-    if (tlr.top3Findings?.length > 0) {
-      lines.push('', '### 優先確認の指摘');
-      for (const f of tlr.top3Findings) {
+    const pushPointers = (heading, findings) => {
+      if (!(findings?.length > 0)) return;
+      lines.push('', heading);
+      for (const f of findings) {
         const sev = SEVERITY_EMOJI[f.severity] || '🔵';
         const cl =
           f.consensusLevel === 'consensus' ? ' ★★★' : f.consensusLevel === 'multi' ? ' ★★' : '';
@@ -319,7 +320,9 @@ function formatSummaryFromJson(
           `- ${sev}${cl} **${f.title}**${f.file ? ` (${f.file})` : ''}${formatScopeMarker(f.scope)}`
         );
       }
-    }
+    };
+    pushPointers('### 優先確認の指摘', tlr.top3Findings);
+    pushPointers('### 単独だが重い指摘', tlr.highSeveritySingles);
     if (tlr.blindSpots?.length > 0) {
       const labels = tlr.blindSpots.map((b) => b.label).join(', ');
       lines.push('', `_未実行のレビュー観点: ${labels}_`);

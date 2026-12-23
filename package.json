@@ -1,6 +1,6 @@
 {
   "name": "river-review",
-  "version": "1.149.0",
+  "version": "1.149.2",
   "private": true,
   "workspaces": [
     "runners/node-api",
@@ -147,6 +147,7 @@
     "markdownlint-cli": {
       "js-yaml": "^5.4.1",
       "smol-toml": "^1.9.0"
-    }
+    },
+    "websocket-driver": "0.8.0"
   }
 }
