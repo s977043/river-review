@@ -82,6 +82,9 @@ Step 4: Tech Lead レポートの生成（追加 LLM コストなし）
                     （consensusLevel が severity に優先する。severity は
                       consensusLevel が同値のときだけ効き、scope は上位2キーが
                       同値のときだけ in-diff を先に置く）
+  highSeveritySingles: top3 に入らなかった critical / major の single
+                    （該当があるときだけ出す。top3 の順は変えない。例:
+                    minor の consensus 3 件の下に埋もれた critical の single）
   blindSpots      : 今回実行されなかったロール一覧
   consensusSummary: consensus / multi / single の件数集計
 ```
@@ -107,6 +110,7 @@ Step 4: Tech Lead レポートの生成（追加 LLM コストなし）
 {
   "teamLeadReport": {
     "top3Findings": [...],
+    "highSeveritySingles": [...],
     "blindSpots": [{ "role": "frontend-reviewer", "label": "Frontend Reviewer" }],
     "consensusSummary": { "consensus": 1, "multi": 3, "single": 8, "total": 12 }
   }

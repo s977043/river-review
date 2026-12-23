@@ -34516,17 +34516,14 @@ function formatTeamLeadReportMarkdown(teamLeadReport) {
   const top3 = teamLeadReport.top3Findings ?? [];
   if (top3.length > 0) {
     lines.push(`### 優先確認の指摘 (${top3.length} 件)`, '');
-    for (const finding of top3) {
-      const emoji = SEVERITY_EMOJI[(0,_lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .normalizeSeverity */ .lv)(finding.severity)] ?? '🔵';
-      const badge = formatConsensusBadge(finding.consensusLevel);
-      // F2: a code span is not a safe container — a backtick inside the path
-      // closes it and the rest is parsed as markup, so the path is neutralized
-      // like the finding bodies are.
-      const location = finding.file
-        ? ` (\`${neutralizeDetailsMarkup(finding.file)}${finding.lineStart ? `:${finding.lineStart}` : ''}\`)`
-        : '';
-      lines.push(`- ${emoji}${badge} **${sanitizeForMarkdown(finding.title)}**${location}`);
-    }
+    for (const finding of top3) lines.push(formatTeamLeadPointer(finding));
+    lines.push('');
+  }
+
+  const buried = teamLeadReport.highSeveritySingles ?? [];
+  if (buried.length > 0) {
+    lines.push(`### 単独だが重い指摘 (${buried.length} 件)`, '');
+    for (const finding of buried) lines.push(formatTeamLeadPointer(finding));
     lines.push('');
   }
 
@@ -34545,6 +34542,18 @@ function formatTeamLeadReportMarkdown(teamLeadReport) {
   }
 
   return lines.length ? lines.join('\n') : null;
+}
+
+function formatTeamLeadPointer(finding) {
+  const emoji = SEVERITY_EMOJI[(0,_lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .normalizeSeverity */ .lv)(finding.severity)] ?? '🔵';
+  const badge = formatConsensusBadge(finding.consensusLevel);
+  // F2: a code span is not a safe container — a backtick inside the path
+  // closes it and the rest is parsed as markup, so the path is neutralized
+  // like the finding bodies are.
+  const location = finding.file
+    ? ` (\`${neutralizeDetailsMarkup(finding.file)}${finding.lineStart ? `:${finding.lineStart}` : ''}\`)`
+    : '';
+  return `- ${emoji}${badge} **${sanitizeForMarkdown(finding.title)}**${location}`;
 }
 
 function formatConsensusBadge(consensusLevel) {
@@ -113451,16 +113460,34 @@ function buildConsensusSummary(findings) {
  * LLM 呼び出しなし。全て deterministic な計算。
  *
  * @param {{ findings: object[], reviewerResults: object[] }} params
- * @returns {{ top3Findings: object[], blindSpots: object[], consensusSummary: object }}
+ * @returns {{ top3Findings: object[], highSeveritySingles?: object[], blindSpots: object[], consensusSummary: object }}
  */
 function synthesizeTeamLeadReport({ findings = [], reviewerResults = [] }) {
   const executedRoles = reviewerResults.filter(isRoleCovered).map((r) => r.role);
   const sorted = sortFindingsByPriority(findings);
-  return {
-    top3Findings: sorted.slice(0, 3),
+  const top3Findings = sorted.slice(0, 3);
+  const report = {
+    top3Findings,
     blindSpots: detectBlindSpots(executedRoles),
     consensusSummary: buildConsensusSummary(findings),
   };
+  const buried = findBuriedSingles(sorted.slice(3), top3Findings);
+  if (buried.length > 0) report.highSeveritySingles = buried;
+  return report;
+}
+
+/**
+ * top3 に入らなかった single のうち、top3 の最も低い severity より重いものを返す（#3173）。
+ * consensusLevel が severity より優先する top3 の順は変えず、その順で埋もれた
+ * 重い単独指摘だけを別枠で見せる。例: minor の consensus が top3 を占めると、
+ * critical の single はここに出る。
+ */
+function findBuriedSingles(rest, top3Findings) {
+  if (top3Findings.length < 3) return [];
+  const floor = Math.min(...top3Findings.map((f) => finding_factory/* SEVERITY_RANK */.f3[f.severity] ?? -1));
+  return rest.filter(
+    (f) => (f.consensusLevel ?? 'single') === 'single' && (finding_factory/* SEVERITY_RANK */.f3[f.severity] ?? -1) > floor
+  );
 }
 
 // EXTERNAL MODULE: ./src/lib/review-coverage.mjs
