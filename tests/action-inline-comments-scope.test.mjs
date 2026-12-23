@@ -327,6 +327,38 @@ describe('#1644: the Tech Lead pointer list marks pre-existing only', () => {
   });
 });
 
+describe('#3173: the Action summary lists high-severity single findings', () => {
+  it('lists them after the top3 pointers, in the same format', async () => {
+    const single = { ...PRE_EXISTING, consensusLevel: 'single' };
+    const posted = await run(
+      artifact([IN_DIFF, single], {
+        teamLeadReport: { top3Findings: [IN_DIFF], highSeveritySingles: [single] },
+      })
+    );
+
+    assert.ok(
+      posted.summaryBody.includes(
+        '### 単独だが重い指摘\n- 🔴 **legacy helper swallows exceptions** (src/app.js) _(pre-existing)_'
+      ),
+      posted.summaryBody
+    );
+    assert.ok(
+      posted.summaryBody.indexOf('### 優先確認の指摘') <
+        posted.summaryBody.indexOf('### 単独だが重い指摘')
+    );
+  });
+
+  it('leaves the summary unchanged when the field is absent', async () => {
+    const without = await run(artifact([IN_DIFF], { teamLeadReport: { top3Findings: [IN_DIFF] } }));
+    const empty = await run(
+      artifact([IN_DIFF], { teamLeadReport: { top3Findings: [IN_DIFF], highSeveritySingles: [] } })
+    );
+
+    assert.ok(!without.summaryBody.includes('単独だが重い指摘'));
+    assert.equal(empty.summaryBody, without.summaryBody);
+  });
+});
+
 describe('#1644: a zero severity count must not swallow the folded block', () => {
   // `summary.issueCountBySeverity` is read from the artifact, not derived from
   // `issues`, so the two can disagree. Withholding pre-existing findings from
