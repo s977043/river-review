@@ -51582,6 +51582,9 @@ const ALLOWLIST_TOKENS = Object.freeze([
   'fake-key',
 ]);
 
+// Only a complete sample value exempts a password assignment (#2203).
+const PASSWORD_SAMPLES = new Set([...ALLOWLIST_TOKENS, 'example-value']);
+
 const ALLOWLIST_RE = new RegExp(
   ALLOWLIST_TOKENS.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'),
   'i'
@@ -51609,6 +51612,7 @@ const STRUCTURED_CREDENTIAL_IDS = new Set([
   // Explicit user allowlists continue to override these strict formats.
   'urlUserInfo',
   'awsSecretKey',
+  'passwordAssignment', // Built-in samples are checked against the captured value.
 ]);
 // Even published AWS documentation tokens are masked by default. A caller
 // may explicitly allowlist a known sample, but that choice must not silently
@@ -51740,6 +51744,7 @@ const ASSIGNMENT_PATTERNS = [
       if (!isCredentialLiteral(value, { compactEquals: sep === '=' })) return null;
       const valueQuote = value[0];
       const quoted = (valueQuote === '"' || valueQuote === "'") && value.endsWith(valueQuote);
+      if (PASSWORD_SAMPLES.has((quoted ? value.slice(1, -1) : value).toLowerCase())) return null;
       const replacement = REPLACEMENT('passwordAssignment');
       return `${quote}${name}${quote}${sep}${quoted ? valueQuote : ''}${replacement}${quoted ? valueQuote : ''}`;
     },
