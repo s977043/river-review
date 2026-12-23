@@ -77,25 +77,25 @@ scope の印（#1644 / #1915）:
 
 各指摘（finding）が持つフィールドの一覧。`id`・`ruleId`・`title`・`message`・`severity`・`phase`・`file` は必須。
 
-| フィールド      | 型              | 必須 | 説明                                                                     |
-| --------------- | --------------- | ---- | ------------------------------------------------------------------------ |
-| `id`            | `string`        | Yes  | ランスコープ内のユニークな識別子。                                       |
-| `ruleId`        | `string`        | Yes  | 指摘を生成したルール / スキルの識別子。                                  |
-| `title`         | `string`        | Yes  | 指摘の短いタイトル。                                                     |
-| `message`       | `string`        | Yes  | 問題の詳細説明。                                                         |
-| `severity`      | `string`        | Yes  | 重要度。`critical` / `major` / `minor` / `info`。                        |
-| `phase`         | `string`        | Yes  | SDLC フェーズ。`upstream` / `midstream` / `downstream`。                 |
-| `file`          | `string`        | Yes  | 対象ファイルパス。                                                       |
-| `line`          | `integer`       | No   | 指摘に関連する開始行番号。                                               |
-| `lineEnd`       | `integer`       | No   | マルチライン指摘の終了行番号。                                           |
-| `confidence`    | `string`        | No   | 指摘の信頼度。`high` / `medium` / `low`。                                |
-| `status`        | `string`        | No   | ライフサイクルステータス。`open` / `suppressed` / `verified`。           |
-| `evidence`      | `array<string>` | No   | 指摘を支持する証拠スニペットの配列。                                     |
-| `reviewer`      | `string`        | No   | 指摘を生成したスキル / エージェントの識別子。                            |
-| `suggestion`    | `string`        | No   | 修正や後続アクションのヒント。                                           |
-| `scope`         | `string`        | No   | 指摘が差分の追加行に由来するか。`in-diff` / `pre-existing`。             |
-| `criterionRefs` | `array<string>` | No   | 指摘が紐づく受け入れ条件 / テストケースの識別子。例: `AC-4`、`TC-7`。    |
-| `artifactRefs`  | `array<string>` | No   | 指摘が紐づく artifact のアンカー。例: `plan.md#AC-4`、`todo.md#TASK-3`。 |
+| フィールド      | 型              | 必須 | 説明                                                                                                                   |
+| --------------- | --------------- | ---- | ---------------------------------------------------------------------------------------------------------------------- |
+| `id`            | `string`        | Yes  | ランスコープ内のユニークな識別子。                                                                                     |
+| `ruleId`        | `string`        | Yes  | 指摘を生成したルール / スキルの識別子。                                                                                |
+| `title`         | `string`        | Yes  | 指摘の短いタイトル。                                                                                                   |
+| `message`       | `string`        | Yes  | 問題の詳細説明。                                                                                                       |
+| `severity`      | `string`        | Yes  | 重要度。`critical` / `major` / `minor` / `info`。                                                                      |
+| `phase`         | `string`        | Yes  | SDLC フェーズ。`upstream` / `midstream` / `downstream`。                                                               |
+| `file`          | `string`        | Yes  | 対象ファイルパス。                                                                                                     |
+| `line`          | `integer`       | No   | 指摘に関連する開始行番号。新側（変更後）ファイルの 1 始まりの行番号で、diff 内の位置ではない。`lineEnd` も同じ座標系。 |
+| `lineEnd`       | `integer`       | No   | マルチライン指摘の終了行番号。                                                                                         |
+| `confidence`    | `string`        | No   | 指摘の信頼度。`high` / `medium` / `low`。                                                                              |
+| `status`        | `string`        | No   | ライフサイクルステータス。`open` / `suppressed` / `verified`。                                                         |
+| `evidence`      | `array<string>` | No   | 指摘を支持する証拠スニペットの配列。                                                                                   |
+| `reviewer`      | `string`        | No   | 指摘を生成したスキル / エージェントの識別子。                                                                          |
+| `suggestion`    | `string`        | No   | 修正や後続アクションのヒント。                                                                                         |
+| `scope`         | `string`        | No   | 指摘が差分の追加行に由来するか。`in-diff` / `pre-existing`。                                                           |
+| `criterionRefs` | `array<string>` | No   | 指摘が紐づく受け入れ条件 / テストケースの識別子。例: `AC-4`、`TC-7`。                                                  |
+| `artifactRefs`  | `array<string>` | No   | 指摘が紐づく artifact のアンカー。例: `plan.md#AC-4`、`todo.md#TASK-3`。                                               |
 
 > `scope` は additive なメタデータです（#1644 Phase 1）。verifier がパース済み差分の追加行と finding の行範囲を突き合わせて決定論的に判定し、判定できない場合のみレビュアーの自己申告（`Scope:` ラベル）を採用します。追加行のみが `in-diff` であり、unified diff の context 行は `pre-existing` として扱います（行の許容幅は 0）。未指定・不明値は fail-safe の `in-diff` とし、指摘を目立たない側へ降格させません。severity やゲート判定を上書きしてはいけません。
 >

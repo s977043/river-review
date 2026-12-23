@@ -128,20 +128,20 @@ review 実行プランを組むときに参照する入力は、以下の優先�
 
 Finding は以下のフィールドを満たすこと。詳細条件は [VERIFICATION.md](./references/VERIFICATION.md)。
 
-| フィールド | 内容                                                                                   |
-| ---------- | -------------------------------------------------------------------------------------- |
-| Finding    | 何が問題か（1 文）                                                                     |
-| Evidence   | `file:line` か artifact 参照。差分外の推測は不可                                       |
-| Impact     | 何が壊れる / 誰が困るか（具体的に）                                                    |
-| Fix        | 次の最小一手。1 ファイル / 1 関数 / 1 設定値の粒度を起点に                             |
-| Confidence | high / medium / low / unknown                                                          |
-| Severity   | critical / major / minor / info（出力スキーマでは critical→major→minor→info に正規化） |
-| Skill ID   | どの専門 skill が出した finding か（routing 透明化）                                   |
+| フィールド | 内容                                                                                                                          |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Finding    | 何が問題か（1 文）                                                                                                            |
+| Evidence   | `file:line` か artifact 参照。`line` は新側（変更後）ファイルの 1 始まりの行番号で、diff 内の位置ではない。差分外の推測は不可 |
+| Impact     | 何が壊れる / 誰が困るか（具体的に）                                                                                           |
+| Fix        | 次の最小一手。1 ファイル / 1 関数 / 1 設定値の粒度を起点に                                                                    |
+| Confidence | high / medium / low / unknown                                                                                                 |
+| Severity   | critical / major / minor / info（出力スキーマでは critical→major→minor→info に正規化）                                        |
+| Skill ID   | どの専門 skill が出した finding か（routing 透明化）                                                                          |
 
 シンプルな出力フォーマット:
 
 ```text
-<file>:<line>: <Finding>
+<file>:<line>: <Finding>   # <line> = 新側（変更後）ファイルの 1 始まりの行番号（diff 内の位置ではない）
   Impact: <Impact>
   Fix: <Fix>
   Severity: <severity> / Confidence: <confidence> / Skill: <skill-id>
