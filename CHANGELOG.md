@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.149.2](https://github.com/s977043/river-review/compare/v1.149.1...v1.149.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **redaction:** パスワード代入の組み込み除外を値全体の一致に限定する ([#3176](https://github.com/s977043/river-review/issues/3176)) ([4787abc](https://github.com/s977043/river-review/commit/4787abcd0d77ec9f666d37ec2dbab1be5621f0ea))
+* **redaction:** 空白を含むパスワード代入のマスク漏れを防ぐ ([#3177](https://github.com/s977043/river-review/issues/3177)) ([1e8ee78](https://github.com/s977043/river-review/commit/1e8ee78a00f5f79d839c3cc536212896ad36930d))
+
 ## [1.149.1](https://github.com/s977043/river-review/compare/v1.149.0...v1.149.1) (2026-12-22)
 
 
