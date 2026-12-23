@@ -34516,17 +34516,14 @@ function formatTeamLeadReportMarkdown(teamLeadReport) {
   const top3 = teamLeadReport.top3Findings ?? [];
   if (top3.length > 0) {
     lines.push(`### 優先確認の指摘 (${top3.length} 件)`, '');
-    for (const finding of top3) {
-      const emoji = SEVERITY_EMOJI[(0,_lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .normalizeSeverity */ .lv)(finding.severity)] ?? '🔵';
-      const badge = formatConsensusBadge(finding.consensusLevel);
-      // F2: a code span is not a safe container — a backtick inside the path
-      // closes it and the rest is parsed as markup, so the path is neutralized
-      // like the finding bodies are.
-      const location = finding.file
-        ? ` (\`${neutralizeDetailsMarkup(finding.file)}${finding.lineStart ? `:${finding.lineStart}` : ''}\`)`
-        : '';
-      lines.push(`- ${emoji}${badge} **${sanitizeForMarkdown(finding.title)}**${location}`);
-    }
+    for (const finding of top3) lines.push(formatTeamLeadPointer(finding));
+    lines.push('');
+  }
+
+  const buried = teamLeadReport.highSeveritySingles ?? [];
+  if (buried.length > 0) {
+    lines.push(`### 単独だが重い指摘 (${buried.length} 件)`, '');
+    for (const finding of buried) lines.push(formatTeamLeadPointer(finding));
     lines.push('');
   }
 
@@ -34545,6 +34542,18 @@ function formatTeamLeadReportMarkdown(teamLeadReport) {
   }
 
   return lines.length ? lines.join('\n') : null;
+}
+
+function formatTeamLeadPointer(finding) {
+  const emoji = SEVERITY_EMOJI[(0,_lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .normalizeSeverity */ .lv)(finding.severity)] ?? '🔵';
+  const badge = formatConsensusBadge(finding.consensusLevel);
+  // F2: a code span is not a safe container — a backtick inside the path
+  // closes it and the rest is parsed as markup, so the path is neutralized
+  // like the finding bodies are.
+  const location = finding.file
+    ? ` (\`${neutralizeDetailsMarkup(finding.file)}${finding.lineStart ? `:${finding.lineStart}` : ''}\`)`
+    : '';
+  return `- ${emoji}${badge} **${sanitizeForMarkdown(finding.title)}**${location}`;
 }
 
 function formatConsensusBadge(consensusLevel) {
@@ -51582,6 +51591,9 @@ const ALLOWLIST_TOKENS = Object.freeze([
   'fake-key',
 ]);
 
+// Only a complete sample value exempts a password assignment (#2203).
+const PASSWORD_SAMPLES = new Set([...ALLOWLIST_TOKENS, 'example-value']);
+
 const ALLOWLIST_RE = new RegExp(
   ALLOWLIST_TOKENS.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'),
   'i'
@@ -51609,6 +51621,7 @@ const STRUCTURED_CREDENTIAL_IDS = new Set([
   // Explicit user allowlists continue to override these strict formats.
   'urlUserInfo',
   'awsSecretKey',
+  'passwordAssignment', // Built-in samples are checked against the captured value.
 ]);
 // Even published AWS documentation tokens are masked by default. A caller
 // may explicitly allowlist a known sample, but that choice must not silently
@@ -51727,21 +51740,19 @@ const ASSIGNMENT_PATTERNS = [
   {
     id: 'passwordAssignment',
     regex:
-      /(["']?)\b(password|passwd|pwd)\b\1(\s*[:=]\s*)("[^"\n]{4,}"|'[^'\n]{4,}'|[^\s'"`,;)\]}&]{4,})/gi,
-    redact: (_m, quote, name, sep, value) => {
+      /(\b(?:const|let|var)[ \t]+)?(["']?)\b(password|passwd|pwd)\b\2(\s*[:=]\s*)("[^"\n]{4,}"|'[^'\n]{4,}'|[^\s'"`,;)\]}&]{4,})/gi,
+    redact: (_m, declaration, quote, name, sep, value) => {
       if (NON_SECRET_PWD_NAMES.has(name)) return null;
       // Lowercase pwd is ambiguous: it is used for a password AND for a
       // working-directory setting. Exempt only unquoted absolute paths under
       // conventional workdir roots. Other pwd values still get masked.
       if (isRecognizablePwdWorkingDirectory(name, sep, value)) return null;
-      // A compact `password=value` in an env/config/query string is more
-      // likely to be a literal than an identifier reference. Keep spaced
-      // assignments and colon-style source-code declarations conservative.
-      if (!isCredentialLiteral(value, { compactEquals: sep === '=' })) return null;
+      if (!isCredentialLiteral(value, sep, declaration)) return null;
       const valueQuote = value[0];
       const quoted = (valueQuote === '"' || valueQuote === "'") && value.endsWith(valueQuote);
+      if (PASSWORD_SAMPLES.has((quoted ? value.slice(1, -1) : value).toLowerCase())) return null;
       const replacement = REPLACEMENT('passwordAssignment');
-      return `${quote}${name}${quote}${sep}${quoted ? valueQuote : ''}${replacement}${quoted ? valueQuote : ''}`;
+      return `${declaration ?? ''}${quote}${name}${quote}${sep}${quoted ? valueQuote : ''}${replacement}${quoted ? valueQuote : ''}`;
     },
   },
 ];
@@ -51764,10 +51775,9 @@ const REFERENCE_EXPRESSION_RE = /^[A-Za-z_$][\w$]*(?:\.[\w$]+)+$/;
 // (`hashedPassword`) or snake_case (`user_password`), letters only. A literal
 // credential is not spelled like a symbol, so this shape is a reference to
 // one. Deliberately NOT a generic identifier regex: that also covers
-// digit-bearing leaked passwords such as hunter2. Whitespace-separated
-// and colon-style source assignments remain conservative about digit-free
-// identifiers. Compact password=value is a security-biased exception that
-// masks more credential forms but can hide ambiguous code references.
+// digit-bearing leaked passwords such as hunter2. Bare equals assignments
+// may contain literal credentials regardless of spacing. Keep identifiers
+// in declarations and colon-style references readable.
 const IDENTIFIER_SHAPED_RE =
   /^(?:[A-Za-z][a-z]*(?:[A-Z][a-z]*)+|[A-Za-z_$][A-Za-z_$]*[_$][A-Za-z_$]*)$/;
 // Names that match the `pwd` alternative but never hold a password: `PWD` and
@@ -51796,31 +51806,32 @@ function isRecognizablePwdWorkingDirectory(name, sep, value) {
   );
 }
 
-function isCredentialLiteral(raw, { compactEquals = false } = {}) {
+function isCredentialLiteral(raw, separator, declaration) {
+  const equals = separator.trim() === '=';
   const quoted = /^(["']).*\1$/s.test(raw);
   const value = raw.replace(/^["']/, '').replace(/["']$/, '').trim();
   if (value.length < 4) return false;
   if (NON_CREDENTIAL_VALUE_RE.test(value)) return false;
   // `<your-password>`, `${DB_PASSWORD}`, `{{ password }}`, `*****`
-  if (/^[<{$*]/.test(value)) return false;
+  if (/^[<{]/.test(value) || /^\$\{|^\$[A-Z_][A-Z0-9_]*$|^\*+$/.test(value)) return false;
   if (REFERENCE_EXPRESSION_RE.test(value)) return false;
   // The remaining shapes are only ambiguous when the value is unquoted. A
   // quoted value is a literal by construction, so `"password": "hashedX"`
   // stays redacted while `password: hashedX` in a diff does not.
   if (!quoted) {
-    // Prose, not a value: `password: 8文字以上を推奨します`. A credential that
-    // reaches a config file or a URL is ASCII.
+    // Colon-style prose such as `password: 8文字以上を推奨します` is common.
     // eslint-disable-next-line no-control-regex
-    if (/[^\x00-\x7f]/.test(value)) return false;
+    if (!equals && /[^\x00-\x7f]/.test(value)) return false;
     // `getPassword(` — the value class stops before `)`, so a call site is
     // recognised by the opening paren alone. Redacting it would also leave
     // the stray `)` behind and break the syntax the reviewer is reading.
     // Preserve function-call expressions even when there is no whitespace
     // around '='. A non-identifier literal such as 'P@ss(word1' is different.
-    if (value.includes('(') && (!compactEquals || /^[A-Za-z_$][\w$.]*\(/.test(value))) {
+    if (value.includes('(') && (!equals || /^[A-Za-z_$][\w$.]*\(/.test(value))) {
       return false;
     }
-    if (IDENTIFIER_SHAPED_RE.test(value) && !compactEquals) return false;
+    if (IDENTIFIER_SHAPED_RE.test(value) && (!equals || (declaration && separator !== '=')))
+      return false;
   }
   return true;
 }
@@ -51951,7 +51962,10 @@ function redactText(text, opts = {}) {
         /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#\s@]*:[^/?#\s@]+@[^/?#\s@]+/.test(m);
       const exemptFromBuiltInAllowlist =
         STRUCTURED_CREDENTIAL_IDS.has(id) || credentialBearingDatabaseUrl;
-      if (exemptFromBuiltInAllowlist ? extraAllow?.test(m) : skipMatch(m)) return m;
+      // The first passwordAssignment capture is declaration context, not part
+      // of the key/value pair that callers can explicitly allowlist.
+      const candidate = id === 'passwordAssignment' && groups[0] ? m.slice(groups[0].length) : m;
+      if (exemptFromBuiltInAllowlist ? extraAllow?.test(candidate) : skipMatch(candidate)) return m;
       if (redact) {
         const replaced = redact(m, ...extractCaptureGroups(groups));
         if (replaced == null) return m;
@@ -113451,16 +113465,31 @@ function buildConsensusSummary(findings) {
  * LLM 呼び出しなし。全て deterministic な計算。
  *
  * @param {{ findings: object[], reviewerResults: object[] }} params
- * @returns {{ top3Findings: object[], blindSpots: object[], consensusSummary: object }}
+ * @returns {{ top3Findings: object[], highSeveritySingles?: object[], blindSpots: object[], consensusSummary: object }}
  */
 function synthesizeTeamLeadReport({ findings = [], reviewerResults = [] }) {
   const executedRoles = reviewerResults.filter(isRoleCovered).map((r) => r.role);
   const sorted = sortFindingsByPriority(findings);
-  return {
-    top3Findings: sorted.slice(0, 3),
+  const top3Findings = sorted.slice(0, 3);
+  const report = {
+    top3Findings,
     blindSpots: detectBlindSpots(executedRoles),
     consensusSummary: buildConsensusSummary(findings),
   };
+  const buried = sorted.slice(3).filter(isHighSeveritySingle);
+  if (buried.length > 0) report.highSeveritySingles = buried;
+  return report;
+}
+
+/**
+ * top3 に入らなかった critical / major の single を別枠で見せるための判定（#3173）。
+ * consensusLevel が severity より優先する top3 の順は変えない。
+ */
+function isHighSeveritySingle(f) {
+  return (
+    (f.consensusLevel ?? 'single') === 'single' &&
+    (f.severity === 'critical' || f.severity === 'major')
+  );
 }
 
 // EXTERNAL MODULE: ./src/lib/review-coverage.mjs
@@ -118708,7 +118737,7 @@ function taskLines(content) {
     if (fence !== null) continue;
     const task = TASK_LINE.exec(line);
     const text = task ? (0,promotion_candidates/* nonEmptyNfcString */.bS)(task[2]) : null;
-    if (text !== null) tasks.push({ checked: task[1] !== ' ', ref: taskRef(text) });
+    if (text !== null) tasks.push({ checked: task[1] !== ' ', ref: taskRef(text), text });
   }
   return tasks;
 }
@@ -118741,6 +118770,29 @@ function deriveTaskJudge(content) {
     },
     reason: null,
   };
+}
+
+const ID_TOKEN = /(?<![A-Za-z0-9-])([A-Z][A-Z0-9]*)-(\d+)(?![A-Za-z0-9])/g;
+
+/**
+ * IDs written in the task lines that the evidence has no criterion for. Only IDs with a prefix the
+ * evidence itself uses (`AC` for `AC-1`) are compared, so `TASK-2` is never reported. Guidance
+ * only: the result says nothing about the AC population and changes no judgement.
+ *
+ * @param {string} content - the task record
+ * @param {string[]} evidenceAcIds - the acIds the evidence reports
+ * @returns {string[]} in the order they first appear
+ */
+function taskAcIdsMissingFromEvidence(content, evidenceAcIds) {
+  const known = new Set(evidenceAcIds);
+  const prefixes = new Set(evidenceAcIds.map((id) => /^(.*)-\d+$/.exec(id)?.[1]));
+  const missing = [];
+  for (const { text } of taskLines(content)) {
+    for (const [id, prefix] of text.matchAll(ID_TOKEN)) {
+      if (prefixes.has(prefix) && !known.has(id) && !missing.includes(id)) missing.push(id);
+    }
+  }
+  return missing;
 }
 
 ;// CONCATENATED MODULE: ./src/cli/commands/run-qa-completion.mjs
@@ -118877,6 +118929,17 @@ async function reportQaCompletion({
   const tasks = readTasks(parsed, targetPath);
   const derived =
     tasks.file === null ? { judge: null, reason: null } : deriveTaskJudge(tasks.content);
+  if (tasks.file !== null && Array.isArray(finalAudit?.criteria)) {
+    const missing = taskAcIdsMissingFromEvidence(
+      tasks.content,
+      finalAudit.criteria.map((criterion) => String(criterion.acId))
+    );
+    if (missing.length > 0) {
+      console.error(
+        `QA tasks: in the tasks file but not in the evidence (guidance only; not the AC population): ${missing.join(', ')}`
+      );
+    }
+  }
   let run;
   try {
     run = await runQaCompletionFlow({
