@@ -118732,7 +118732,7 @@ function taskLines(content) {
     if (fence !== null) continue;
     const task = TASK_LINE.exec(line);
     const text = task ? (0,promotion_candidates/* nonEmptyNfcString */.bS)(task[2]) : null;
-    if (text !== null) tasks.push({ checked: task[1] !== ' ', ref: taskRef(text) });
+    if (text !== null) tasks.push({ checked: task[1] !== ' ', ref: taskRef(text), text });
   }
   return tasks;
 }
@@ -118765,6 +118765,29 @@ function deriveTaskJudge(content) {
     },
     reason: null,
   };
+}
+
+const ID_TOKEN = /(?<![A-Za-z0-9-])([A-Z][A-Z0-9]*)-(\d+)(?![A-Za-z0-9])/g;
+
+/**
+ * IDs written in the task lines that the evidence has no criterion for. Only IDs with a prefix the
+ * evidence itself uses (`AC` for `AC-1`) are compared, so `TASK-2` is never reported. Guidance
+ * only: the result says nothing about the AC population and changes no judgement.
+ *
+ * @param {string} content - the task record
+ * @param {string[]} evidenceAcIds - the acIds the evidence reports
+ * @returns {string[]} in the order they first appear
+ */
+function taskAcIdsMissingFromEvidence(content, evidenceAcIds) {
+  const known = new Set(evidenceAcIds);
+  const prefixes = new Set(evidenceAcIds.map((id) => /^(.*)-\d+$/.exec(id)?.[1]));
+  const missing = [];
+  for (const { text } of taskLines(content)) {
+    for (const [id, prefix] of text.matchAll(ID_TOKEN)) {
+      if (prefixes.has(prefix) && !known.has(id) && !missing.includes(id)) missing.push(id);
+    }
+  }
+  return missing;
 }
 
 ;// CONCATENATED MODULE: ./src/cli/commands/run-qa-completion.mjs
@@ -118901,6 +118924,17 @@ async function reportQaCompletion({
   const tasks = readTasks(parsed, targetPath);
   const derived =
     tasks.file === null ? { judge: null, reason: null } : deriveTaskJudge(tasks.content);
+  if (tasks.file !== null && Array.isArray(finalAudit?.criteria)) {
+    const missing = taskAcIdsMissingFromEvidence(
+      tasks.content,
+      finalAudit.criteria.map((criterion) => String(criterion.acId))
+    );
+    if (missing.length > 0) {
+      console.error(
+        `QA tasks: in the tasks file but not in the evidence (guidance only; not the AC population): ${missing.join(', ')}`
+      );
+    }
+  }
   let run;
   try {
     run = await runQaCompletionFlow({
