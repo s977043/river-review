@@ -359,6 +359,37 @@ describe('#3173: the Action summary lists high-severity single findings', () => 
   });
 });
 
+describe('#3173: the Action summary lists areas no role covers', () => {
+  const area = {
+    area: 'database',
+    files: ['db/migrate/001_add.rb'],
+    reason: 'DB マイグレーションを専門に見るロールがありません',
+  };
+
+  it('lists the reason and files under their own heading', async () => {
+    const posted = await run(
+      artifact([IN_DIFF], {
+        teamLeadReport: { top3Findings: [IN_DIFF], uncoveredAreas: [area] },
+      })
+    );
+    assert.ok(
+      posted.summaryBody.includes(
+        '### 担当ロールの無い領域\n- DB マイグレーションを専門に見るロールがありません: db/migrate/001_add.rb'
+      ),
+      posted.summaryBody
+    );
+  });
+
+  it('leaves the summary unchanged when the field is absent', async () => {
+    const without = await run(artifact([IN_DIFF], { teamLeadReport: { top3Findings: [IN_DIFF] } }));
+    const empty = await run(
+      artifact([IN_DIFF], { teamLeadReport: { top3Findings: [IN_DIFF], uncoveredAreas: [] } })
+    );
+    assert.ok(!without.summaryBody.includes('担当ロールの無い領域'));
+    assert.equal(empty.summaryBody, without.summaryBody);
+  });
+});
+
 describe('#1644: a zero severity count must not swallow the folded block', () => {
   // `summary.issueCountBySeverity` is read from the artifact, not derived from
   // `issues`, so the two can disagree. Withholding pre-existing findings from

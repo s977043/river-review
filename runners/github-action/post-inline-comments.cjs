@@ -327,6 +327,12 @@ function formatSummaryFromJson(
       const labels = tlr.blindSpots.map((b) => b.label).join(', ');
       lines.push('', `_未実行のレビュー観点: ${labels}_`);
     }
+    if (tlr.uncoveredAreas?.length > 0) {
+      lines.push('', '### 担当ロールの無い領域');
+      for (const area of tlr.uncoveredAreas) {
+        lines.push(`- ${area.reason}: ${(area.files ?? []).join(', ')}`);
+      }
+    }
   }
 
   return lines.join('\n');

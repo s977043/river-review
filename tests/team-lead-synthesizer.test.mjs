@@ -266,3 +266,45 @@ describe('highSeveritySingles (#3173)', () => {
     assert.equal('highSeveritySingles' in report(findings), false);
   });
 });
+
+describe('uncoveredAreas (#3173)', () => {
+  const findings = [{ id: 'rr-1', severity: 'major', consensusLevel: 'single' }];
+  const reviewerResults = [{ role: 'security-scanner', status: 'fulfilled' }];
+
+  test('lists migration files as a database area even when security-scanner ran', () => {
+    const result = synthesizeTeamLeadReport({
+      findings,
+      reviewerResults,
+      fileTypes: { migration: ['db/migrate/001_add.rb'], app: ['src/a.mjs'] },
+    });
+    assert.deepEqual(result.uncoveredAreas, [
+      {
+        area: 'database',
+        files: ['db/migrate/001_add.rb'],
+        reason: 'DB マイグレーションを専門に見るロールがありません',
+      },
+    ]);
+  });
+
+  test('omits the field when no migration file changed', () => {
+    const result = synthesizeTeamLeadReport({
+      findings,
+      reviewerResults,
+      fileTypes: { migration: [], app: ['src/a.mjs'] },
+    });
+    assert.equal('uncoveredAreas' in result, false);
+  });
+
+  test('returns the same report as before when fileTypes is not passed', () => {
+    const without = synthesizeTeamLeadReport({ findings, reviewerResults });
+    assert.deepEqual(Object.keys(without).sort(), [
+      'blindSpots',
+      'consensusSummary',
+      'top3Findings',
+    ]);
+    assert.deepEqual(
+      synthesizeTeamLeadReport({ findings, reviewerResults, fileTypes: { app: ['src/a.mjs'] } }),
+      without
+    );
+  });
+});

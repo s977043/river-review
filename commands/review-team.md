@@ -130,6 +130,10 @@ JSON 出力（`teamLeadReport` / `issues`）をもとに以下の形式で報告
 
 <blindSpots の label。空なら「なし（全ロールを実行済み）」>
 
+### 担当ロールの無い領域
+
+<uncoveredAreas の reason と files。専門に見るロールが無いため、どのロールを実行しても確認されない。該当が無ければ見出しごと省く>
+
 ### コンセンサス集計
 
 consensus: N件 / multi: N件 / single: N件

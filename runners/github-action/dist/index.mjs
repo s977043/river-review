@@ -34541,6 +34541,16 @@ function formatTeamLeadReportMarkdown(teamLeadReport) {
     lines.push(`_未実行のレビュー観点 (${blindSpots.length}): ${labels}_`, '');
   }
 
+  const uncovered = teamLeadReport.uncoveredAreas ?? [];
+  if (uncovered.length > 0) {
+    lines.push('### 担当ロールの無い領域', '');
+    for (const area of uncovered) {
+      const files = (area.files ?? []).map((f) => sanitizeForMarkdown(f)).join(', ');
+      lines.push(`- ${sanitizeForMarkdown(area.reason)}: ${files}`);
+    }
+    lines.push('');
+  }
+
   return lines.length ? lines.join('\n') : null;
 }
 
@@ -113464,10 +113474,10 @@ function buildConsensusSummary(findings) {
  * Tech Lead 統合レポートを生成する。
  * LLM 呼び出しなし。全て deterministic な計算。
  *
- * @param {{ findings: object[], reviewerResults: object[] }} params
- * @returns {{ top3Findings: object[], highSeveritySingles?: object[], blindSpots: object[], consensusSummary: object }}
+ * @param {{ findings: object[], reviewerResults: object[], fileTypes?: object }} params
+ * @returns {{ top3Findings: object[], highSeveritySingles?: object[], uncoveredAreas?: object[], blindSpots: object[], consensusSummary: object }}
  */
-function synthesizeTeamLeadReport({ findings = [], reviewerResults = [] }) {
+function synthesizeTeamLeadReport({ findings = [], reviewerResults = [], fileTypes }) {
   const executedRoles = reviewerResults.filter(isRoleCovered).map((r) => r.role);
   const sorted = sortFindingsByPriority(findings);
   const top3Findings = sorted.slice(0, 3);
@@ -113478,7 +113488,26 @@ function synthesizeTeamLeadReport({ findings = [], reviewerResults = [] }) {
   };
   const buried = sorted.slice(3).filter(isHighSeveritySingle);
   if (buried.length > 0) report.highSeveritySingles = buried;
+  const uncovered = detectUncoveredAreas(fileTypes);
+  if (uncovered.length > 0) report.uncoveredAreas = uncovered;
   return report;
+}
+
+/**
+ * 変更に含まれるのに、専門に見るロールが REVIEWER_ROLES に無い領域を返す（#3173）。
+ * 判定は file-classifier の migration 分類だけを使う。security-scanner が
+ * 実行されても DB を専門に見るロールではないので、出す。
+ */
+function detectUncoveredAreas(fileTypes) {
+  const migrations = fileTypes?.migration ?? [];
+  if (migrations.length === 0) return [];
+  return [
+    {
+      area: 'database',
+      files: [...migrations],
+      reason: 'DB マイグレーションを専門に見るロールがありません',
+    },
+  ];
 }
 
 /**
@@ -114632,6 +114661,7 @@ async function runReviewerOrchestration({
   const teamLeadReport = synthesizeTeamLeadReport({
     findings: finalFindings,
     reviewerResults,
+    fileTypes,
   });
 
   return {
