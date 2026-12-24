@@ -922,6 +922,25 @@ describe('#1713 Slice 2: teamLeadReport in markdown', () => {
     );
   });
 
+  it('lists areas no role covers even with zero findings (#3173)', () => {
+    const teamLeadReport = {
+      top3Findings: [],
+      uncoveredAreas: [
+        {
+          area: 'database',
+          files: ['db/migrate/001_add.rb'],
+          reason: 'DB マイグレーションを専門に見るロールがありません',
+        },
+      ],
+      blindSpots: [],
+      consensusSummary: { consensus: 0, multi: 0, single: 0, total: 0 },
+    };
+    assert.match(
+      renderMarkdown(makeResult({ findings: [], teamLeadReport })),
+      /### 担当ロールの無い領域\n\n- DB マイグレーションを専門に見るロールがありません: /
+    );
+  });
+
   it('renders the same markdown when uncoveredAreas is absent or empty', () => {
     const teamLeadReport = {
       top3Findings: [{ ...findings[0], consensusLevel: 'consensus' }],

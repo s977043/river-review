@@ -388,6 +388,22 @@ describe('#3173: the Action summary lists areas no role covers', () => {
     assert.ok(!without.summaryBody.includes('担当ロールの無い領域'));
     assert.equal(empty.summaryBody, without.summaryBody);
   });
+
+  it('lists the area under "No issues found" when there are no findings', async () => {
+    const posted = await run(artifact([], { teamLeadReport: { uncoveredAreas: [area] } }));
+    assert.equal(
+      posted.summaryBody,
+      '<!-- river-review -->\n## River Reviewer\n\n✅ No issues found.\n\n### 担当ロールの無い領域\n- DB マイグレーションを専門に見るロールがありません: db/migrate/001_add.rb'
+    );
+  });
+
+  it('keeps the zero-finding body verbatim when the field is absent or empty', async () => {
+    const clean = '<!-- river-review -->\n## River Reviewer\n\n✅ No issues found.';
+    const without = await run(artifact([], { teamLeadReport: { top3Findings: [] } }));
+    const empty = await run(artifact([], { teamLeadReport: { uncoveredAreas: [] } }));
+    assert.equal(without.summaryBody, clean);
+    assert.equal(empty.summaryBody, clean);
+  });
 });
 
 describe('#1644: a zero severity count must not swallow the folded block', () => {
