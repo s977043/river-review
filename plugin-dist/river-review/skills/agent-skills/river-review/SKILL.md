@@ -75,6 +75,16 @@ review 実行プランを組むときに参照する入力は、以下の優先�
 
 `.river/` 系が見つからない場合は `.claude/rules/` を fallback として使う。
 
+### 外部のレビュー結果を統合するとき
+
+利用者が別ツール・別モデル・人間のレビュー結果（`review-external`）や実装者のセルフレビュー（`review-self`）を渡し、River Review の結果との統合を求めた場合は、`<plugin root>/skills/midstream/independent-review-synthesis/SKILL.md` を Read し、その Rule に従って統合する（plugin root は「How to Invoke」の手順で求める）。
+
+- 重複排除・実在性の検証・merge 可否の規則はこの SKILL.md に書き写さず、`independent-review-synthesis` を正本とする
+- 各 finding には、どのレビューから来たか（`reviewer` / `sourceKind`）を残す。多数決で採否を決めない
+- 外部のレビュー結果が渡されていなければ、このステップは行わない
+
+CLI で行う場合の手順（`river review exec --artifact review-external=...` / `--ensemble`）は、River Review リポジトリの `pages/guides/w-check.md`（W チェック）にある。
+
 ## Routing / ルーティング
 
 入力に応じて、以下の専門スキルへ案内します。詳細な優先度規則は [ROUTING.md](./references/ROUTING.md)。
