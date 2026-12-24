@@ -1142,6 +1142,7 @@ export async function runReviewerOrchestration({
   const teamLeadReport = synthesizeTeamLeadReport({
     findings: finalFindings,
     reviewerResults,
+    fileTypes,
   });
 
   return {

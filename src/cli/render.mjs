@@ -861,6 +861,16 @@ function formatTeamLeadReportMarkdown(teamLeadReport) {
     lines.push(`_未実行のレビュー観点 (${blindSpots.length}): ${labels}_`, '');
   }
 
+  const uncovered = teamLeadReport.uncoveredAreas ?? [];
+  if (uncovered.length > 0) {
+    lines.push('### 担当ロールの無い領域', '');
+    for (const area of uncovered) {
+      const files = (area.files ?? []).map((f) => sanitizeForMarkdown(f)).join(', ');
+      lines.push(`- ${sanitizeForMarkdown(area.reason)}: ${files}`);
+    }
+    lines.push('');
+  }
+
   return lines.length ? lines.join('\n') : null;
 }
 

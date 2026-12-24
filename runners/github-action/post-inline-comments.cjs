@@ -250,6 +250,7 @@ function formatSummaryFromJson(
   const inDiffOnHand = inlinePostedCount + remainingIssues.length;
   if (countedTotal === 0 && inDiffOnHand === 0 && preExistingIssues.length === 0) {
     lines.push('✅ No issues found.');
+    lines.push(...formatUncoveredAreas(data.teamLeadReport?.uncoveredAreas));
     return lines.join('\n');
   }
 
@@ -327,9 +328,20 @@ function formatSummaryFromJson(
       const labels = tlr.blindSpots.map((b) => b.label).join(', ');
       lines.push('', `_未実行のレビュー観点: ${labels}_`);
     }
+    lines.push(...formatUncoveredAreas(tlr.uncoveredAreas));
   }
 
   return lines.join('\n');
+}
+
+/** #3173: shown even with zero findings — a migration-only PR needs it most. */
+function formatUncoveredAreas(areas) {
+  if (!(areas?.length > 0)) return [];
+  const lines = ['', '### 担当ロールの無い領域'];
+  for (const area of areas) {
+    lines.push(`- ${area.reason}: ${(area.files ?? []).join(', ')}`);
+  }
+  return lines;
 }
 
 /**
