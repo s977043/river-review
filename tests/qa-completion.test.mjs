@@ -224,6 +224,21 @@ describe('state table', () => {
     assertConforms(assessment);
   });
 
+  for (const scope of ['task', 'final']) {
+    for (const tests of ['missing', 'unreadable']) {
+      test(`${scope}: a blocker takes precedence over ${tests} tests evidence`, () => {
+        const parts = judgeParts(scope, { tests });
+        const audit = AUDITS['failed-only']();
+        assert.equal(build(scope, audit, parts).assessment.state, 'UNVERIFIED');
+        parts.blockedBy = ['artifact store unreachable'];
+        const { assessment } = build(scope, audit, parts);
+        assert.equal(assessment.state, 'BLOCKED');
+        assert.deepEqual(assessment.blockedBy, parts.blockedBy);
+        assertConforms(assessment);
+      });
+    }
+  }
+
   test('a judge-reported blocker gives BLOCKED with blockedBy', () => {
     const parts = { ...judgeParts('task'), blockedBy: ['artifact store unreachable'] };
     const { assessment } = build('task', AUDITS['failed-only'](), parts);
