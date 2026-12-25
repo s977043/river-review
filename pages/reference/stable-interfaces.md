@@ -187,7 +187,7 @@ usage error の終了コードはレビュー結果を含みません。表す�
   3. plugin に同梱した CLI（`scripts/plugin-river.mjs` と `runners/github-action/dist/index.mjs`）
 - インストールした plugin には `src/cli.mjs` と `node_modules` が無いため、通常は 3 の同梱 CLI が動く
 - どの CLI も見つからない場合と実行が失敗した場合は、exit 0 で skip してセッションを止めない。node が無い場合と git リポジトリでない場合も同じ
-- 同梱 CLI は v1.143.0 から入っている。それより前の版では、plugin を更新する
+- この hook が同梱 CLI を使うのは v1.143.0 からである。それより前の版では、plugin を更新する
 - 止め方: 環境変数 `RIVER_TASK_CHECKPOINT_HOOK=0`、または `/plugin disable river-review@river-review-marketplace`
 
 ## バージョニング（破壊的変更の扱い）

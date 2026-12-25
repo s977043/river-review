@@ -175,7 +175,7 @@ See `runners/github-action/action.yml` for definition.
   3. The CLI bundled in the plugin (`scripts/plugin-river.mjs` and `runners/github-action/dist/index.mjs`)
 - An installed plugin has neither `src/cli.mjs` nor `node_modules`, so the bundled CLI in step 3 normally runs
 - Skips with exit 0, so the session is never blocked, in these cases: no CLI is found, node is missing, the directory is not a git repository, or the run fails
-- The bundled CLI ships from v1.143.0. On an earlier version, update the plugin
+- This hook uses the bundled CLI from v1.143.0. On an earlier version, update the plugin
 - Opt out with the environment variable `RIVER_TASK_CHECKPOINT_HOOK=0`, or `/plugin disable river-review@river-review-marketplace`
 
 ## Versioning (Handling Breaking Changes)
