@@ -21,6 +21,8 @@
 | GitHub Actions    | PR 自動レビュー                            | `.river-review.json` |
 | CLI (`river run`) | ローカルまたは任意の CI                    | `.river-review.json` |
 
+表の「設定ファイル」は経路ごとに主に編集するファイルです。`.river/rules.md` は Plugin だけでなく、GitHub Actions と `river run` でもリポジトリのルートから読まれ、レビューのプロンプトに入ります（`src/lib/local-runner.mjs` の `loadProjectRules`）。読まないのは `river skills` だけです。
+
 ## `.river/rules.md` に書くこと
 
 作成後、プロジェクト固有のルールを記入します。コマンドが案内する記入項目は、アーキテクチャ方針、禁止パターン、セキュリティ要件です。ファイルをリポジトリにコミットすると、チーム全員のレビューに同じ前提が渡ります。

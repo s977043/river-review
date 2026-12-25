@@ -4,6 +4,8 @@ title: FAQ（よくある失敗）
 
 起きがちで致命になりやすい失敗を、症状→原因→対処→確認コマンドの形でまとめます。
 
+このページの `river ...` は、リポジトリを clone して `npm ci` を済ませた環境では `npm run river -- ...` で実行します（例: `npm run river -- doctor .`）。npm パッケージは公開していません。
+
 ## 1) PR でレビューが実行されない（fork PR で secrets が使えない）
 
 - 症状:
@@ -33,7 +35,7 @@ title: FAQ（よくある失敗）
 ## 3) planner を指定したのにスキップされる
 
 - 症状:
-  - `Planner: order skipped (OPENAI_API_KEY...)` のように表示される
+  - `Planner: order skipped (AI API key (ANTHROPIC_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY) not set)` のように表示される
 - 原因:
   - `OPENAI_API_KEY`（または `RIVER_OPENAI_API_KEY`）が未設定
   - `dry_run: true`（外部呼び出し抑止）

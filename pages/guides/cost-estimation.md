@@ -6,16 +6,31 @@
 
 ## 1. コスト構造の概要
 
-river-review の 1 回のレビューは「**スキル × 対象ファイル**」ごとに 1 度ずつ LLM API を呼び出します。コストは次の要素の合算です。
+LLM を何回、どのモデルで呼ぶかは導入経路で異なります。まず自分の経路を確認してください。
 
-| 要素                  | 単価例（claude-sonnet-4-6）  | 説明                                                               |
-| --------------------- | ---------------------------- | ------------------------------------------------------------------ |
-| Fresh input tokens    | `$3.00 / 1M` (`0.003 / 1k`)  | プロンプトキャッシュにヒットしない入力。systemPrompt + diff + 文脈 |
-| Cache read tokens     | `$0.30 / 1M` (`0.0003 / 1k`) | キャッシュから読まれた入力。**fresh の 1/10**                      |
-| Cache write surcharge | `+25%` of input rate         | Anthropic 仕様。最初の 1 回のみ発生                                |
-| Output tokens         | `$15.00 / 1M` (`0.015 / 1k`) | レビュー出力                                                       |
+| 経路                        | LLM 呼び出しの単位                                                                              | 使えるモデル                                                           | 既定モデル                                                                      |
+| --------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `river run` / GitHub Action | 1 回の実行で 1 呼び出し。`--reviewers` ではロール × チャンク、`--planner order\|prune` で +1 回 | OpenAI 互換の Chat Completions API のみ（`OPENAI_API_KEY`）            | `gpt-4o-mini`（`RIVER_OPENAI_MODEL` / `OPENAI_MODEL` / `model.modelName`）      |
+| `river skills`              | スキル × 対象ファイルごとに 1 呼び出し                                                          | モデル名の接頭辞で振り分け（`gpt-*` / `o1-*`、`claude-*`、`gemini-*`） | スキルの `model`、なければ `modelHint` から決まる（[3-3](#3-3-モデルの選び方)） |
+| Plugin                      | River Review は API を呼ばない（任意で `river run` を併用した分は 1 行目と同じ）                | ホストエージェント（Claude Code / Codex 等）のモデル                   | ホストの設定に従う                                                              |
 
-OpenAI 系（`gpt-4o-mini` など）も同じ構造ですが、cache read 単価は input の 50% です。
+`river run` と Action の経路は次の値で 1 呼び出しの大きさが決まります。
+
+- 差分本文は 12,000 文字で切り詰める（`src/lib/review-engine.mjs` の `MAX_PROMPT_CHARS`）。差分がそれ以上に大きくても、1 呼び出しの入力は頭打ちになる。
+- 出力の上限は 600 トークン（`model.maxTokens` の既定値。`src/config/default.mjs`）。
+- `--reviewers` は、差分が 10 ファイルまたは 500 行を超えると最大 4 チャンクに分割し、ロールごとに各チャンクを呼ぶ（`src/lib/reviewer-orchestrator.mjs` の `splitDiffIntoChunks`）。
+- `model.provider` を `openai` 以外にすると LLM を呼ばない。`ANTHROPIC_API_KEY` や `GOOGLE_API_KEY` だけを設定した場合も、この経路は LLM を呼ばずにヒューリスティックへフォールバックする。
+
+各呼び出しのコストは次の要素の合算です。単価は `gpt-4o-mini` の例です。
+
+| 要素                  | 単価例（`gpt-4o-mini`）         | 説明                                                               |
+| --------------------- | ------------------------------- | ------------------------------------------------------------------ |
+| Fresh input tokens    | `$0.15 / 1M` (`0.00015 / 1k`)   | プロンプトキャッシュにヒットしない入力。systemPrompt + diff + 文脈 |
+| Cache read tokens     | `$0.075 / 1M` (`0.000075 / 1k`) | キャッシュから読まれた入力。OpenAI は input の 50%                 |
+| Cache write surcharge | `+25%` of input rate            | Anthropic のみ（`river skills` で `claude-*` を使う場合）          |
+| Output tokens         | `$0.60 / 1M` (`0.0006 / 1k`)    | レビュー出力                                                       |
+
+Anthropic（`claude-sonnet-4-6` など）の cache read は input の 10% です。
 
 ### 1 回の API call あたりの式
 
@@ -30,152 +45,168 @@ USD = (fresh_input / 1000) * inputPer1k
 
 ## 2. シナリオ別の試算
 
-数値は `src/core/cost-estimator.mjs` の現行 pricing table を前提にした **推定値** です。実環境では `RIVER_USAGE_TELEMETRY=1` を設定して [Section 4](#4-実測値の収集) の手順で実測値に置き換えてください。
+数値は `src/core/cost-estimator.mjs` の現行 pricing table を前提にした **推定値** です。文字数からトークン数への換算は「4 文字 ≒ 1 トークン」と仮定しています（英語とコードの目安で、日本語の多いルールや差分では増えます）。
 
-### 2-1. 小規模 PR（diff 50 行 / midstream のみ / planner=off）
+### 2-1. 小規模 PR（`river run` 既定 / `gpt-4o-mini`）
 
-| 入力              | 値                                  |
-| ----------------- | ----------------------------------- |
-| diff トークン     | ~600（50 行 × 12 tokens 想定）      |
-| 対象スキル数      | 5（midstream のセキュリティ系のみ） |
-| 平均 systemPrompt | 800 tokens                          |
-| 出力              | 平均 300 tokens / call              |
-| モデル            | `claude-sonnet-4-6`                 |
-
-**初回（キャッシュなし）の概算**:
+小さな差分で `river run` を実行し、OpenAI 互換エンドポイントへ送られた本文を測ると、system が 140 文字、user が 3,769 文字でした。この値は `.river/rules.md` の量や選ばれたスキルで増減します。
 
 ```text
-input  = (800 + 600) × 5 = 7,000
-output = 300 × 5 = 1,500
-USD    = 7,000/1000 × 0.003 + 1,500/1000 × 0.015 = $0.021 + $0.0225 = $0.0435
+input  ≒ (140 + 3,769) / 4 ≒ 1,000 tokens
+output ≦ 600 tokens（上限）
+USD    = 1,000/1000 × 0.00015 + 600/1000 × 0.0006
+       = $0.00015 + $0.00036 = $0.00051
 ```
 
-**2 回目以降（同一 skill systemPrompt がキャッシュヒット）**:
+### 2-2. 差分が上限を超える PR（`river run` 既定）
+
+差分本文が 12,000 文字を超えると切り詰められます。300 行の差分で測ると user は 13,919 文字で、これが 1 呼び出しの入力のおおよその上限です。
 
 ```text
-fresh_input    = 600 × 5 = 3,000
-cache_read     = 800 × 5 = 4,000
-output         = 1,500
-USD = 3,000/1000 × 0.003 + 4,000/1000 × 0.0003 + 1,500/1000 × 0.015
-    = $0.009 + $0.0012 + $0.0225 = $0.0327  (約 25% 削減)
+input  ≒ (140 + 13,919) / 4 ≒ 3,500 tokens
+output ≦ 600 tokens
+
+gpt-4o-mini: 3,500/1000 × 0.00015 + 600/1000 × 0.0006 = $0.000525 + $0.00036 = $0.000885
+gpt-4o     : 3,500/1000 × 0.0025  + 600/1000 × 0.01   = $0.00875  + $0.006   = $0.01475
 ```
 
-### 2-2. 中規模 PR（diff 300 行 / midstream + orchestrator 3 ロール並列）
+### 2-3. 大規模 PR を複数ロールで見る（`--reviewers` 3 ロール + `--planner prune`）
 
-| 入力                | 値                                          |
-| ------------------- | ------------------------------------------- |
-| diff トークン       | ~3,600                                      |
-| 対象スキル数        | 8                                           |
-| Orchestrator ロール | 3（bug-hunter, security-scanner, test-gap） |
-| モデル              | `claude-sonnet-4-6`                         |
+10 ファイルまたは 500 行を超える差分は最大 4 チャンクに分かれます。3 ロールなら 3 × 4 = 12 呼び出し、planner が 1 呼び出しで、合計 13 回です。ロールの指示が加わるため、1 呼び出しの入力は 2-2 より少し大きい 3,700 トークン（実測 14,453 文字）を上限に置きます。
 
 ```text
-calls = 8 (skills) × 3 (roles) = 24
-input/call  = 800 (sys) + 3,600 (diff) = 4,400
-output/call = 600 (中程度のレビュー)
+calls = 3 (roles) × 4 (chunks) + 1 (planner) = 13
 
-# 全体 (キャッシュ無視)
-input_total  = 24 × 4,400 = 105,600 tokens
-output_total = 24 × 600 = 14,400 tokens
-USD ≒ 105.6 × 0.003 + 14.4 × 0.015 = $0.317 + $0.216 = $0.533
+gpt-4o     : 13 × (3,700/1000 × 0.0025  + 600/1000 × 0.01)   = 13 × $0.01525  ≒ $0.20
+gpt-4o-mini: 13 × (3,700/1000 × 0.00015 + 600/1000 × 0.0006) = 13 × $0.000915 ≒ $0.012
 ```
 
-`prompt caching` ON（デフォルト）で同じ systemPrompt が 24 回のうち 23 回ヒットすると仮定すると、**約 30-40% 削減** が期待できます。
+planner の呼び出しはレビュー本体より小さい（実測 2,479 文字）ため、これは上限側の見積もりです。
 
-### 2-3. 大規模 PR（diff 1000 行 / upstream + midstream / planner=prune）
+### 2-4. `river skills` で Anthropic を使う（5 スキル × 2 ファイル / `claude-sonnet-4-6`）
 
-| 入力          | 値                        |
-| ------------- | ------------------------- |
-| diff トークン | ~12,000                   |
-| 対象スキル数  | 12（フェーズ横断）        |
-| planner=prune | 関連スキル 5 つに絞り込み |
-| モデル        | `claude-sonnet-4-6`       |
+| 入力              | 値                         |
+| ----------------- | -------------------------- |
+| 呼び出し回数      | 5 スキル × 2 ファイル = 10 |
+| 平均 systemPrompt | 1,200 tokens               |
+| diff              | 600 tokens / ファイル      |
+| 出力              | 平均 300 tokens / call     |
+
+**キャッシュなしの場合**:
 
 ```text
-calls (after prune) = 5
-input/call  = 800 (sys) + 12,000 (diff) = 12,800
-output/call = 1,000
-
-input_total  = 5 × 12,800 = 64,000
-output_total = 5 × 1,000 = 5,000
-USD ≒ 64 × 0.003 + 5 × 0.015 = $0.192 + $0.075 = $0.267
+input  = (1,200 + 600) × 10 = 18,000
+output = 300 × 10 = 3,000
+USD    = 18,000/1000 × 0.003 + 3,000/1000 × 0.015 = $0.054 + $0.045 = $0.099
 ```
 
-`planner=prune` を使わない場合は 12 / 5 = 2.4 倍、約 **$0.64** に増えます。大規模 PR では `planner=prune` の効果が大きいとわかります。
+**同じスキルの 2 ファイル目で systemPrompt がキャッシュに当たる場合**（5 分以内）:
+
+```text
+fresh_input  = 600 × 10 + 1,200 × 5 = 12,000   # 各スキルの 1 ファイル目は systemPrompt も fresh
+cache_read   = 1,200 × 5 = 6,000
+cache_create = 1,200 × 5 = 6,000
+USD = 12,000/1000 × 0.003 + 6,000/1000 × 0.0003 + 6,000/1000 × 0.003 × 0.25 + 3,000/1000 × 0.015
+    = $0.036 + $0.0018 + $0.0045 + $0.045 = $0.0873  (約 12% 削減)
+```
+
+### 月額への換算
+
+```text
+月額 = 1 回あたりのコスト × 月の PR 数 × PR 1 件あたりの実行回数
+例: 2-2 を gpt-4o-mini で、月 200 PR、push ごとに平均 3 回実行
+    = $0.000885 × 200 × 3 ≒ $0.53
+```
 
 ## 3. コスト最適化の打ち手
 
-### 3-1. プロンプトキャッシュを切らない（デフォルト推奨）
+### 3-1. プロンプトキャッシュを切らない（`river skills` の `claude-*`）
 
-PR #811 で導入された Anthropic ephemeral prompt caching は **5 分 TTL** で systemPrompt の再送料金を ~90% カットします。グローバル無効化は `RIVER_ANTHROPIC_PROMPT_CACHE=0`、skill 単位は `skill.disableCache: true` ですが、特殊な要件がなければ ON のままにしてください。
+PR #811 で導入された Anthropic ephemeral prompt caching は **5 分 TTL** で systemPrompt の再送料金を下げます。効くのは `river skills` で `claude-*` モデルを使う場合だけです。systemPrompt が最小キャッシュ長（sonnet / opus は 1,024 トークン、haiku は 2,048 トークン。`src/ai/factory.mjs` の `buildAnthropicSystem`）に満たないと、Anthropic はキャッシュ指定を無視します。グローバル無効化は `RIVER_ANTHROPIC_PROMPT_CACHE=0`、skill 単位は `skill.disableCache: true` ですが、特殊な要件がなければ ON のままにしてください。
 
-### 3-2. planner=prune で対象スキルを絞る
+### 3-2. 呼び出し回数を増やす設定を確認する
 
-`config.skills[].applyTo` を厳密化し、`planner: prune` を使うことで関連性の低い skill を実行前に除外できます。大規模 PR で **2-3 倍のコスト削減** が見込めます。
+- `river run` / Action では、既定の 1 呼び出しに対し `--reviewers` がロール数 × チャンク数に増やす。`--planner order|prune` は planner の 1 呼び出しを足す。`prune` はプロンプトへ載せるスキルを絞るが、呼び出し回数は減らさない。
+- `river skills` は planner を使わない。呼び出し回数はスキル × ファイルなので、スキルの `files` / `exclude` とフェーズで対象を絞る。
 
-### 3-3. モデルの段階使い分け
+### 3-3. モデルの選び方
 
-| 用途                      | 推奨モデル                        | input 単価比 |
-| ------------------------- | --------------------------------- | ------------ |
-| 軽量 lint / pattern match | `claude-haiku-4-5`, `gpt-4o-mini` | 1x (基準)    |
-| バランス                  | `claude-sonnet-4-6`, `gpt-4o`     | 3-25x        |
-| 重要レビュー              | `claude-opus-4-7`, `o1`           | 15-100x      |
+`river run` / Action のモデルは `RIVER_OPENAI_MODEL`、`OPENAI_MODEL`、`.river-review.json` の `model.modelName` の順で決まります。使えるのは OpenAI 互換 API のモデルだけです。接続先は `RIVER_OPENAI_BASE_URL` で変えられます。
 
-`SkillSchema.modelHint` で `cheap` を指定するか、skill 個別に `model` を切り替えると `mini` 系へ自動振り分けされます。
+`river skills` はスキルの `model` を最優先し、なければ `modelHint` を次のモデルに対応させます（`src/core/skill-dispatcher.mjs` の `MODEL_HINT_TO_NAME`）。
+
+| `modelHint`     | 使われるモデル |
+| --------------- | -------------- |
+| `cheap`         | `gpt-4o-mini`  |
+| `balanced`      | `gpt-4o`       |
+| `high-accuracy` | `gpt-4o`       |
+| 未指定          | `gpt-4o`       |
+
+`modelHint` が対応させるのは OpenAI のモデルだけです。Anthropic や Gemini を使うときは、スキルの `model` に `claude-*` / `gemini-*` を指定し、対応する API キー（`ANTHROPIC_API_KEY` / `GOOGLE_API_KEY`）を設定してください。
 
 ### 3-4. `--estimate` と `--max-cost` の併用
 
-実行前にコスト見積もりだけを出力できます。
+実行前にコスト見積もりだけを出力できます。Action では `estimate` / `max_cost` 入力が同じフラグを渡します。
 
 ```bash
 node src/cli.mjs run --estimate --max-cost 1.50
 ```
 
-**予算内の場合**（見積もりを表示して exit 0）:
+見積もりは実際のプロンプトを測らず、次の式で粗く出します（`CostEstimator.estimateFromDiff`）。
 
 ```text
-Cost Estimate:
-Model: claude-sonnet-4-6
-Estimated cost: $0.0435 USD
-Tokens: 7000 (input) + 1500 (output)
-Pricing last updated: 2026-05-14
+input  = 差分のトークン推定 + 200 × 選ばれたスキル数
+output = max(300, 50 × 選ばれたスキル数)
 ```
 
-**予算超過の場合**（同じブロックを表示後、stderr にエラーを出して exit 1）:
+単価に使うモデルは `OPENAI_MODEL` → `RIVER_OPENAI_MODEL` の順で読み、どちらも無ければ `gpt-4-turbo` です。`.river-review.json` の `model.modelName` は読まないため、実際に使うモデルと合わせるには `OPENAI_MODEL` を設定してください。`MODEL_PRICES` に無いモデル名も `gpt-4-turbo` の単価で計算されます。
+
+**予算内の場合**（見積もりを表示して exit 0。モデル環境変数なしで小さな差分を見積もった実行例）:
 
 ```text
 Cost Estimate:
-Model: claude-sonnet-4-6
-Estimated cost: $1.8320 USD
-Tokens: 105600 (input) + 14400 (output)
+Model: gpt-4-turbo
+Estimated cost: $0.0113 USD
+Tokens: 227 (input) + 300 (output)
 Pricing last updated: 2026-05-14
-Estimated cost $1.8320 exceeds max-cost 1.5. Aborting.
+Files to review: 1
+Lines changed (approx): 2
+```
+
+**予算超過の場合**（見積もりを表示後、stderr にエラーを出して exit 1。`--max-cost 0.0001` の実行例）:
+
+```text
+Model: gpt-4-turbo
+Estimated cost: $0.0113 USD
+Tokens: 227 (input) + 300 (output)
+Pricing last updated: 2026-05-14
+Estimated cost $0.0113 exceeds max-cost 0.0001. Aborting.
 ```
 
 CI スクリプトでは `$?` で exit code を確認し、1 の場合にパイプラインを止められます。`--max-cost` を超える試算が出た場合は実行を中断します。CI のコスト暴走防止に有効です。
 
 ## 4. 実測値の収集
 
-PR #813 / #814 で usage telemetry パイプラインが整備されました。**自分のリポジトリ・自分の skill 構成での実コスト** を測定する手順:
+PR #813 / #814 で usage telemetry パイプラインが整備されました。記録するのは `river skills` の経路（`src/core/skill-dispatcher.mjs`）だけです。`river run` と GitHub Action の実行は記録されないため、この経路の実コストはプロバイダーの利用量画面で確認してください。
 
 ### Step 1. オプトイン
 
 ```bash
 export RIVER_USAGE_TELEMETRY=1   # disk 永続化を有効化
-export RIVER_AI_RETRY_DEBUG=1    # call ごとに stdout にも usage 出力（任意）
+export RIVER_AI_RETRY_DEBUG=1    # Anthropic の call ごとに stdout にも usage 出力（任意）
 ```
 
 ### Step 2. レビュー実行
 
-通常通り `npm run river -- review` 等を実行します。完了時に `artifacts/usage/<YYYY-MM-DD>-<runId>.jsonl` へ 1 (file, skill) ペア = 1 行 で書き込まれます。
+`npm run river -- skills .` を実行します。完了時に `artifacts/usage/<YYYY-MM-DD>-<runId>.jsonl` へ 1 (file, skill) ペア = 1 行 で書き込まれます。
 
-JSONL のスキーマ:
+JSONL のスキーマ（`river skills` からの記録では `runId` と `commit` は `null` になります）:
 
 ```json
 {
   "timestamp": "2026-05-14T05:55:00.000Z",
-  "runId": "abcd1234",
-  "commit": "deadbeef",
+  "runId": null,
+  "commit": null,
   "file": "src/auth.mjs",
   "skill": "security",
   "provider": "anthropic",
@@ -222,12 +253,17 @@ Group: model
 | `claude-haiku-4-5`  | $1.00  | $5.00  | $0.10      |
 | `gpt-4o`            | $2.50  | $10.00 | $1.25      |
 | `gpt-4o-mini`       | $0.15  | $0.60  | $0.075     |
-| `o1`                | $15.00 | $60.00 | —          |
-| `o1-mini`           | $3.00  | $12.00 | —          |
-| `gpt-4-turbo`       | $10.00 | $30.00 | —          |
-| `gpt-3.5-turbo`     | $0.50  | $1.50  | —          |
+| `o1`                | $15.00 | $60.00 | $1.50 \*   |
+| `o1-mini`           | $3.00  | $12.00 | $0.30 \*   |
+| `gpt-4`             | $30.00 | $60.00 | $3.00 \*   |
+| `gpt-4-turbo`       | $10.00 | $30.00 | $1.00 \*   |
+| `gpt-3.5-turbo`     | $0.50  | $1.50  | $0.05 \*   |
+
+\* テーブルに cache read 単価が無いモデルは、input の 10% で計算されます（`estimateFromUsage`）。
 
 Anthropic の cache write は `inputPer1k` の **+25% 課金**、cache read は **10%** です。OpenAI の cache read は **50%** です。
+
+表に無いモデル（`gemini-*` や、日付付きのスナップショット名など）は `gpt-4-turbo` の単価で計算されます（`getPricing` のフォールバック）。`npm run usage:summary` の `usd` も同じ扱いなので、これらのモデルの金額はプロバイダーの請求額で確認してください。
 
 ## 6. 関連リンク
 

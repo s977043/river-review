@@ -178,19 +178,20 @@ Creating new skill
 ? File patterns (comma-separated globs): src/auth/**/*.ts,src/middleware/auth.ts
 ? Tags (comma-separated): security,authentication
 ? Severity: major
-? Create skill at /path/to/skills/auth-review? Yes
+? Create skill at /path/to/skills/midstream/auth-review? Yes
 
 ✓ Skill created successfully
 
-✓ Skill created at: /path/to/skills/auth-review
+✓ Skill created at: /path/to/skills/midstream/auth-review
 
 Next steps:
-  1. cd /path/to/skills/auth-review
+  1. cd /path/to/skills/midstream/auth-review
   2. Edit prompt/system.md and prompt/user.md
   3. Add test fixtures to fixtures/
   4. Add expected output to golden/
-  5. Validate: npm run validate:skill-yaml
-  6. Test: npx promptfoo eval (if configured)
+  5. Add an entry to skills/registry.yaml
+  6. Validate: npm run skills:validate
+  7. Test: npx promptfoo eval (if configured)
 ```
 
 ## Exit Codes

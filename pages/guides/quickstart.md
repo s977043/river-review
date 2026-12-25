@@ -8,6 +8,8 @@ Claude Code または Codex にログインします。Git リポジトリで追
 
 導入手順の詳細（ターミナルからの導入、Codex、版の固定）は [プラグインを導入する](./plugin/install.md) にまとめています。
 
+Claude Code 版を入れると、ファイル編集の後に導入先プロジェクトの prettier が変更ファイルを整形し、作業ツリーを書き換えます。hook の動作とやめ方は [導入前に知っておくこと](./plugin/install.md#before-install) で確認してください。無効化とアンインストールの手順は [更新・無効化・アンインストール](./plugin/update-and-uninstall.md) にあります。
+
 ### 1. Marketplace を追加
 
 ```text
@@ -28,6 +30,8 @@ Claude Code または Codex にログインします。Git リポジトリで追
 ```text
 /river-review:review-local
 ```
+
+対象は追跡中のファイルの未コミットの変更で、未追跡のファイルは `git add` するまで対象外です。未コミットの変更が無いときの動作と通信は、[プラグインを導入する](./plugin/install.md) の「動作を確認する」で説明しています。
 
 より専門的な観点が必要なら、`river-review-security` / `river-review-performance` / `river-review-architecture` / `river-review-testing` などの同梱 Skill を利用できます。
 
@@ -69,9 +73,12 @@ jobs:
       - uses: s977043/river-review/runners/github-action@v1
         with:
           phase: midstream
+          dry_run: false
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 ```
+
+`dry_run` の既定値は `true` で、外部 API を呼び出しません。LLM レビューを実行するには、上の例のように `dry_run: false` を指定してください。
 
 本番運用では `@v1` のような浮動メジャータグではなく、**利用時点の具体的なリリースタグへ固定**することを推奨します。詳細は [GitHub Actions ガイド](./github-actions.md) を参照してください。
 

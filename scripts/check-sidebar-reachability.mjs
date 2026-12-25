@@ -11,6 +11,7 @@
 //   - 分母: pages/**/*.md のうち `.en.md` を除いたもの（日本語ページ）。
 //     英語ページは sidebar 掲載の単位が日本語ページと 1:1 対応であり、
 //     issue #1727 の実測（101 本）も日本語のみを数えているため対象外とする。
+//   - sidebar 側も日本語のサイドバー `docs` だけを数える。英語版サイドバー `docsEn` は対象外。
 //   - パス segment が `_` で始まるファイル / ディレクトリは除外
 //     （Docusaurus docs plugin の既定 exclude と同じ扱い。partials 用）。
 //   - frontmatter に `draft: true` または `unlisted: true` を持つページは除外
@@ -136,7 +137,7 @@ export async function listPublishedJaPages(pagesDir = PAGES_DIR) {
 }
 
 /**
- * sidebar 設定オブジェクトを再帰的に辿り、参照している doc ID を集める。
+ * 日本語のサイドバー `docs` を再帰的に辿り、参照している doc ID を集める。
  * 未知の item 形状は黙って読み飛ばさず throw する（検証の空振り防止）。
  *
  * @param {unknown} sidebars sidebars.js の module.exports
@@ -167,7 +168,7 @@ export function collectSidebarDocIds(sidebars) {
     }
     throw new Error(`sidebars.js に未知の item がある: ${JSON.stringify(item)}`);
   };
-  for (const sidebar of Object.values(sidebars ?? {})) visit(sidebar);
+  visit(sidebars?.docs ?? []);
   return ids;
 }
 

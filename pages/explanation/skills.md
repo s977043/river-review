@@ -55,9 +55,9 @@ version: 0.1.0
 
 スキルは主に以下の5つのコンポーネントで構成されます。最小構成ではスキル定義の`.md`ファイルのみで動作し、評価用アセットは必要に応じて同梱できます。
 
-### 1. メタデータ（skill.yaml）
+### 1. メタデータ（SKILL.md の frontmatter）
 
-スキルの内容と実行タイミングを宣言します。
+スキルの内容と実行タイミングを宣言します。必須フィールドは [スキルスキーマ概要](../reference/skill-schema.md#required-fields) を参照してください。
 
 ```yaml
 id: security-basic # 一意の識別子
@@ -66,7 +66,7 @@ version: 0.1.0 # セマンティックバージョン
 description: Detects common vulnerabilities
 
 # 起動条件
-phase: midstream # SDLCフェーズ
+category: midstream # ストリーム分類（phase はここから決まる）
 applyTo: # ファイルパターン
   - 'src/**/*.ts'
   - 'src/**/*.js'
@@ -161,13 +161,20 @@ tests:
 
 ### 1. 作成
 
-```bash
-# インタラクティブなスキャフォールディング
-npm run create:skill
+対話式のコマンドで、`skills/<phase>/<id>/` に `SKILL.md` と `prompt/`・`eval/` などを生成します。
 
-# 手動作成
-cp -r scripts/templates/skill skills/my-skill
+```bash
+npm run create:skill
 ```
+
+`SKILL.md` だけで足りるとき、または `core` に置くときは、ひな形 `skills/_template.md` を `skills/<category>/<id>/SKILL.md` にコピーします。
+
+```bash
+mkdir -p skills/midstream/my-skill
+cp skills/_template.md skills/midstream/my-skill/SKILL.md
+```
+
+手順の詳細は [スキルを追加する](../guides/add-new-skill.md) を参照してください。
 
 ### 2. 実装
 
@@ -195,7 +202,7 @@ echo "..." > fixtures/01-state-mutation.md
 echo "..." > golden/01-state-mutation.md
 
 # 評価実行
-cd skills/my-skill
+cd skills/midstream/my-skill
 npx promptfoo eval
 ```
 
@@ -204,7 +211,7 @@ npx promptfoo eval
 スキルがスキーマ要件を満たしていることを確認します。
 
 ```bash
-npm run validate:skill-yaml
+npm run skills:validate
 ```
 
 ### 5. デプロイ
@@ -227,7 +234,7 @@ npx promptfoo eval
 
 # 結果に基づきプロンプトを更新
 # エッジケースのフィクスチャーを追加
-# skill.yamlのバージョンをバンプ
+# SKILL.md の frontmatter の version をバンプ
 ```
 
 ## 最初のスキルを作成する
@@ -239,13 +246,14 @@ TypeScriptのnullチェック漏れを検出するスキルを作成します。
 **1. スキャフォールド:**
 
 ```bash
-npm run create:skill
+mkdir -p skills/midstream/typescript-nullcheck
+cp skills/_template.md skills/midstream/typescript-nullcheck/SKILL.md
 
-# 入力:
-# ID: typescript-nullcheck
-# Name: TypeScript Null Safety
-# Phase: midstream
-# Files: src/**/*.ts
+# frontmatter を編集:
+# id: typescript-nullcheck
+# name: TypeScript Null Safety
+# category: midstream
+# applyTo: ['src/**/*.ts']
 ```
 
 **2. システムプロンプトを記述:**
@@ -338,7 +346,7 @@ npx promptfoo eval
 **8. コミット:**
 
 ```bash
-git add skills/typescript-nullcheck
+git add skills/midstream/typescript-nullcheck
 git commit -m "feat: add TypeScript null safety skill"
 ```
 
@@ -530,7 +538,7 @@ assert:
 npm run eval:fixtures
 
 # CIで（オプション—APIキーが必要）
-# .github/workflows/skills-and-tests.ymlを参照
+# .github/workflows/skill-eval.ymlを参照
 ```
 
 スキルの品質をコード品質と同様に扱い、マージ前にテストします。
@@ -561,10 +569,11 @@ npm run eval:fixtures
 # skills/midstream/security-basic/SKILL.md（frontmatter）
 id: security-basic
 name: Baseline Security Checks
-phase: midstream
-applyTo: ['src/**/*.{ts,js}']
+category: midstream
+applyTo:
+  - '**/{api,routes,db,ui,components,auth,security,config}/**/*.{ts,tsx,js,jsx}'
 inputContext: [diff]
-modelHint: cheap
+modelHint: balanced
 severity: major
 ```
 
@@ -576,11 +585,11 @@ severity: major
 # skills/upstream/adr-decision-quality/SKILL.md
 id: adr-decision-quality
 name: ADR Decision Quality
-phase: upstream
-applyTo: ['docs/adr/*.md']
-inputContext: [fullFile, adr]
-modelHint: high-accuracy
-severity: info
+category: upstream
+applyTo: ['docs/adr/**/*', 'adr/**/*', '**/*.adr', '**/*adr*.md']
+inputContext: [diff]
+modelHint: balanced
+severity: major
 ```
 
 **ユースケース:** アーキテクチャ決定の徹底的なレビューです。
@@ -590,39 +599,35 @@ severity: info
 ```yaml
 # skills/downstream/coverage-gap/SKILL.md
 id: coverage-gap
-name: Test Coverage Gap Detection
-phase: downstream
-applyTo: ['src/**/*.{ts,js}']
-inputContext: [diff, tests, coverage_report]
+name: Coverage and Failure Path Gaps
+category: downstream
+applyTo: ['src/**/*', 'lib/**/*', '**/*.test.*', '**/*.spec.*']
+inputContext: [diff, tests]
+dependencies: [test_runner, coverage_report]
 modelHint: balanced
-severity: minor
+severity: major
 ```
 
 **ユースケース:** テストされていないコードパスの特定です。
 
 ## レガシーフォーマットからの移行
 
-既存のMarkdownベースのスキルがある場合は段階的に移行します。
+旧形式のスキル（メタデータを `skill.yaml` に置く形式や、`skills/<category>/` 直下の単体 `.md`）は、`skills/<category>/<id>/SKILL.md` に移します。ローダーはディレクトリに `skill.yaml` があるとそのファイルだけを読むため、メタデータを `SKILL.md` の frontmatter に移したら `skill.yaml` は残さないでください。
 
 ```bash
-# 1. レジストリフォーマットのスキルを作成
-npm run create:skill
+# 1. 新しい配置先に SKILL.md を作る
+mkdir -p skills/midstream/new-skill
+cp skills/_template.md skills/midstream/new-skill/SKILL.md
 
-# 2. プロンプト内容をコピー
-cp skills/midstream/old-skill.md \
-   skills/new-skill/prompt/system.md
+# 2. 旧スキルのメタデータを frontmatter に、本文を frontmatter の下に移す
 
-# 3. メタデータを追加
-# skills/new-skill/skill.yamlを編集
+# 3. フィクスチャーを追加
+# skills/midstream/new-skill/fixtures/*.md を作成
 
-# 4. フィクスチャーを追加
-# skills/new-skill/fixtures/*.mdを作成
+# 4. 検証
+npm run skills:validate
 
-# 5. テスト
-cd skills/new-skill
-npx promptfoo eval
-
-# 6. 旧スキルを廃止
+# 5. 旧スキルを廃止
 # （新スキルが検証されるまで保持）
 ```
 

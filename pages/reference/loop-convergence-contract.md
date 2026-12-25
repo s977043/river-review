@@ -59,6 +59,20 @@ Issue #2467 以降、saved record に `llmNotExecuted: true` を持つ run は�
 | `NO_GO`               | —（emit 値は `field`。監督階層ではなく enum 充足のための値） | revise へ回す（`reasonCode` が理由を示す。`NOT_EXECUTED` = レビュー未実行、`UNDETERMINED` = 判定不能など。全列挙は review-artifact.schema.json が正）        |
 | `ESCALATE`            | 崖                                                           | 人間の事前承認まで停止                                                                                                                                       |
 
+caller は `gate.decision` の 4 値に応じて、継続・観測付き継続・revise・停止のいずれかを選び、revise した場合は再レビューして次の `gate` を受け取ります。
+
+```mermaid
+flowchart LR
+  R["river review / run"] --> G["gate.decision"]
+  G -->|GO| A["自律継続"]
+  G -->|GO_WITH_OBSERVATION| O["進行しつつ<br/>期限内に非同期レビュー"]
+  G -->|NO_GO| V["revise"]
+  G -->|ESCALATE| E["人間の承認まで停止"]
+  V -->|再レビュー| R
+  classDef focal stroke-width:3px
+  class G focal
+```
+
 - **fail-safe**: 判定不能・未知の入力は常に `NO_GO` に写像され、`GO` 側には決して倒れない
 - **ブートストラップ崖**: diff が `.river/**`（risk-map 等の gate 設定）に触れる場合は内容に関わらず `ESCALATE`（`GATE_CONFIG_CHANGED`）となる。gate 設定で gate 自身を無防備化する変更（risk-map の削除を含む）は必ず人間承認を通る
 - **信頼境界**: risk-map / config / plan 文言は被レビューエージェントの書込権限内にある。gate ブロックは**エージェントの書込権限の外（host / CI 側チェックアウト）で導出されたときのみ**信頼できる。`.river/**` は CODEOWNERS / branch protection での保護を推奨する
@@ -81,7 +95,7 @@ Issue #2467 以降、saved record に `llmNotExecuted: true` を持つ run は�
     - 実効があるのは現時点で `river run --gate` 経路のみであり、`review exec` 経路では no-op となる
     - GitHub Action では `gate: true` と step の `env` に `RIVER_GATE_REQUIRE_LLM: '1'` を設定する
 
-`gate` は advisory です。判定の執行（`--gate` モード、strict_block ルーティング）は Epic #1347 S4 で導入されます。
+`gate` は既定では advisory です。`--gate`（GitHub Action では `gate: true`）を付けた実行だけが、判定を終了コードに反映します。
 
 ## Caller側の再計画アドバイス（Issue #2007）
 
@@ -167,18 +181,21 @@ river runs diff <id1> <id2> <id3>
 
 以下は `river run` の exit code 契約です。`river review` 系コマンドは別契約（exit 3 あり）であり、このページのスコープ外です。
 
-findings に基づく exit code は `--fail-on` / `--warn-on` を指定した場合のみ 0 以外になります。**`--fail-on` を指定しない場合、findings があっても正常終了は exit 0 です。** なお usage error（未知オプション・値欠落など）と実行エラーは、`--fail-on` の指定と無関係に exit 1 へ統一済みです（#1709）。
+レビュー結果に基づく exit code は `--fail-on` / `--warn-on` / `--gate` のいずれかを指定した場合のみ 0 以外になります。`--fail-on` と `--warn-on` は片方だけ指定しても、もう片方に既定値（`critical` / `major`）が使われます。`--gate` は `gate.decision` が `NO_GO` なら 1、`ESCALATE` なら 3 を返します。**3 つとも指定しない場合、findings があっても正常終了は exit 0 です。** なお usage error（未知オプション・値欠落など）と実行エラーは、これらの指定と無関係に exit 1 へ統一済みです（#1709）。
 
-| exit code | 条件                                                                     | 説明                                     |
-| --------- | ------------------------------------------------------------------------ | ---------------------------------------- |
-| `0`       | `--fail-on` 未指定 / `--advisory-only` / max severity < warn rank        | pass。findings の有無にかかわらず常に 0  |
-| `1`       | `--fail-on <sev>` を指定し、max severity ≥ fail rank                     | fail。ブロック条件を満たした             |
-| `2`       | `--warn-on <sev>` を指定し、max severity ≥ warn rank かつ fail rank 未満 | warn。閾値には達したが fail には至らない |
-| `1`       | 入力不正 / git diff 取得失敗 / `--max-cost` 超過など                     | エラー終了                               |
+次の表の fail rank と warn rank は、`--fail-on` と `--warn-on` の値（未指定の側は既定値）の rank です。`--gate` を併用しない場合を示します。
+
+| exit code | 条件                                                                    | 説明                                     |
+| --------- | ----------------------------------------------------------------------- | ---------------------------------------- |
+| `0`       | `--fail-on` と `--warn-on` がどちらも未指定 / `--advisory-only`         | pass。findings の有無にかかわらず常に 0  |
+| `0`       | どちらかを指定し、max severity が fail rank にも warn rank にも届かない | pass。閾値に達した finding がない        |
+| `1`       | どちらかを指定し、max severity ≥ fail rank                              | fail。ブロック条件を満たした             |
+| `2`       | どちらかを指定し、max severity ≥ warn rank かつ fail rank 未満          | warn。閾値には達したが fail には至らない |
+| `1`       | 入力不正 / git diff 取得失敗 / `--max-cost` 超過など                    | エラー終了                               |
 
 severity の rank（低→高）: `info`=0 / `minor`=1 / `major`=2 / `critical`=3
 
-> **CI / エージェントでの推奨設定**: `--fail-on critical --warn-on major` を明示的に付けることで、exit code ベースの分岐が有効になります。`--fail-on` を省略すると findings があっても exit 0 になるため、機械判断には `summary.issueCountBySeverity` を直接読む方式（後述の最小例を参照）が確実です。
+> **CI / エージェントでの推奨設定**: `--fail-on critical --warn-on major` を明示的に付けることで、exit code ベースの分岐が有効になります。`--fail-on` / `--warn-on` / `--gate` をすべて省略すると findings があっても exit 0 になるため、機械判断には `summary.issueCountBySeverity` を直接読む方式（後述の最小例を参照）が確実です。
 
 ## 機械消費の最小例
 
@@ -281,7 +298,7 @@ Unknown Coverage Review（#1470）が出力する verdict も、新しい語彙�
 
 `pass` と `needs_review` の境界は **resolution の実行タイミング（merge 前 / merge 後）** を判別軸とします。非 Blocking Unknown が1件でも残ることは、それだけで `needs_review` を意味しません。その resolution が merge 後の観測（次回 eval run・運用レビュー等）で足りるなら `pass`（`GO_WITH_OBSERVATION`）、merge 前に解消すべきものが残る場合のみ `needs_review`（`ESCALATE`）へ倒します（#1470 P1 受入後観測）。`GO_WITH_OBSERVATION` へ写像する非 Blocking Unknown を finding として出す場合、severity は `minor` / `info` に制限します。`major` 以上の finding を伴う `verdict: pass` は `gate.decision` の判定と矛盾するためです。
 
-`gate.decision` の fail-safe 方向（判定不能・未決 → `NO_GO` / `ESCALATE`）は `src/lib/gate-decision.mjs` の決定論純関数が担い、`severity` × `confidence` × `blocking` の 3 軸で出し分けます。出力スキーマ（`severity: critical / major / minor / info`）は変更せず、後方互換を保ちます。
+`gate.decision` の fail-safe 方向（判定不能・未決 → `NO_GO` / `ESCALATE`）は `src/lib/gate-decision.mjs` の決定論純関数が担います。Unknown Coverage の `severity` × `confidence` × `blocking` の 3 軸は、上表のとおり finding の `severity` へ写像した時点で反映されます。gate はそれを critical / major finding の件数（`blockingFindings`）として受け取ります。gate 自身は `confidence` を読みません。出力スキーマ（`severity: critical / major / minor / info`）は変更せず、後方互換を保ちます。
 
 ## 関連ドキュメント
 
