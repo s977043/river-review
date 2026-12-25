@@ -39,7 +39,7 @@ flowchart TD
 
 ## 2) ひな形からスキルを作る
 
-1. `skills/_template.md` をコピーして、選んだディレクトリに `SKILL.md` として置く。
+1. `skills/_template.md` をコピーして、選んだディレクトリに `SKILL.md` として置く。`npm run create:skill` で対話しながら生成してもよい（`upstream` / `midstream` / `downstream` のみ。`prompt/` や `eval/` も作られる）。
    - 例: `skills/midstream/my-skill/SKILL.md`
 2. YAML frontmatter を最低限埋める（必須フィールドは `schemas/skill.schema.json` を参照する）。
    - `id`: 一意な ID（例: `my-skill`）

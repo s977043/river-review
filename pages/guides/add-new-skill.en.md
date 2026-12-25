@@ -39,7 +39,7 @@ Skills that target a specific external library or framework, or that come from s
 
 ## 2) Create Skill from Template
 
-1. Copy `skills/_template.md` into the chosen directory as `SKILL.md`.
+1. Copy `skills/_template.md` into the chosen directory as `SKILL.md`. Alternatively, run `npm run create:skill` to generate it interactively (`upstream` / `midstream` / `downstream` only; it also creates `prompt/`, `eval/`, and so on).
    - Example: `skills/midstream/my-skill/SKILL.md`
 2. Fill in the minimum YAML frontmatter (Refer to `schemas/skill.schema.json` for required fields).
    - `id`: Unique ID (e.g., `my-skill`)
