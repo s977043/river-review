@@ -21,6 +21,19 @@ River Review は、レビュー基準を **versioned / repo-owned な Skill** �
 
 [設計思想](https://river-review.the3396.com/explanation/concept/) / [機能と実行モデル](https://river-review.the3396.com/explanation/what-is-river-review/) / [既知の制限](https://river-review.the3396.com/reference/known-limitations/)
 
+## 指摘の例
+
+上のレビュー例で期待する指摘の 1 件を要約したものです。指摘は、重要度・位置・根拠・修正案を揃えて返します。
+
+```text
+[critical] src/api/users.js:8（confidence: high）
+入力エラーに HTTP 500 を返している。計画の要件 3 は HTTP 400 を返すと定めている。
+根拠: plan.md 要件 3 / diff.patch の res.status(500)
+修正案: return res.status(400).json({ error: "invalid id" });
+```
+
+テストは通っていても、計画とのずれは残ります。こうした判断を Skill に書き、fixture で期待する指摘を固定できます。ほかの例は [代表スキルのショーケース](https://river-review.the3396.com/guides/representative-skills/) と [ユースケース集](https://river-review.the3396.com/use-cases/) にあります。
+
 ## はじめる
 
 Claude Code または Codex にログインします。Git リポジトリで追跡中のファイルを編集し、`git diff` で差分を確認してください。スラッシュコマンドは Claude Code 内で、`codex plugin` はターミナルで実行します。
@@ -58,9 +71,10 @@ codex plugin add river-review@river-review-marketplace
 
 得られるもの（プラグイン名で名前空間化されます）:
 
-- コマンド: `/river-review:setup-team` / `/river-review:review-local` / `/river-review:review-team` / `/river-review:challenge` が含まれる。加えて `/river-review:skill` / `/river-review:check` / `/river-review:pr` も使える。QA の証拠の監査を試す `/river-review:qa`（Experimental）もある。
+- コマンド: `/river-review:setup-team` / `/river-review:review-local` / `/river-review:review-team` / `/river-review:challenge`。`/river-review:skill` / `/river-review:check` / `/river-review:pr` / `/river-review:qa`（Experimental）。
+- スキル: `river-review`（オーケストレーター） / `river-review-code` / `river-review-security` / `river-review-security-audit`。`river-review-performance` / `river-review-architecture` / `river-review-testing` / `river-review-frontend`。`river-review-docs` / `adversarial-review` / `review-team` / `unknown-coverage-review`。
 
-- スキル: オーケストレーターの `river-review` に加えて `river-review-code` / `river-review-security` / `river-review-security-audit` / `river-review-performance` の各スキルが含まれる。さらに `river-review-architecture` / `river-review-testing` / `river-review-frontend` も含まれる。加えて `river-review-docs` / `adversarial-review` / `review-team` / `unknown-coverage-review` も含まれる。いずれも `/river-review:<skill-name>` で呼び出せる
+スキルは `/river-review:<skill-name>` で呼び出せます。Codex はスキルだけを配布します。それぞれの内容は [コマンド・エージェント・スキル](https://river-review.the3396.com/guides/plugin/commands-and-skills/) にまとめています。
 
 スキルを追加する前に、[Starter Cookbook](https://river-review.the3396.com/guides/starter-cookbook/) で既存の観点を試してください。プロジェクト固有の基準は [Skill作成チュートリアル](https://river-review.the3396.com/tutorials/creating-your-first-skill/) に沿って作成できます。
 
@@ -68,20 +82,12 @@ codex plugin add river-review@river-review-marketplace
 
 River Review は QA を実行しません。Host（利用者やエージェント）が実行した QA の結果を証拠 JSON として受け取り、不足・矛盾・古い revision を監査します（[ADR-017](docs/adr/017-qa-evidence-intake.md)）。Experimental の機能であり、形式は予告なく変わることがあります。
 
-レビュー対象のリポジトリで、証拠の雛形を作ってから、プラグイン同梱の CLI で監査します。雛形を作る変換スクリプトは、node_modules なしで動く版をプラグインに同梱しています（JUnit XML からは `--map` と `--junit` で作れます）。
-
-```bash
-node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --skeleton --repository owner/name \
-  --revision "$(git rev-parse HEAD)" --ac AC-1 --output ./qa-evidence.json
-node "<plugin root>/scripts/plugin-river.mjs" run . \
-  --qa-evidence ./qa-evidence.json --qa-audit-output ./qa-audit.json
-```
-
-River Review のリポジトリを clone して `npm ci` を済ませた環境では、`scripts/qa-evidence-from-junit.mjs` を同じ引数で使え、2 つ目のコマンドを `npm run river -- run <対象のパス> ...` に置き換えても実行できます。現時点では AC の母集団を渡す経路が無いため、どの AC も verified になりません。完了判定は `--entry review-qa` と `--artifact tasks=<file>` を足すと出ますが、`UNVERIFIED` などになります。検出した問題は、監査 JSON の理由コード（`reasonCodes` / `globalReasonCodes`）で読みます。`<plugin root>` の求め方や出力の読み方は [プラグインから QA の証拠を監査する](https://river-review.the3396.com/guides/plugin/qa-evidence/) を参照してください。
+Claude Code では `/river-review:qa` から試せます。変換スクリプトと CLI はプラグインに同梱しています。現時点では AC の母集団を渡す経路が無いため、どの AC も verified になりません。コマンド、出力の読み方、制限は [プラグインから QA の証拠を監査する](https://river-review.the3396.com/guides/plugin/qa-evidence/) を参照してください。
 
 ## ドキュメント
 
 - **初回導入**：[Quickstart](https://river-review.the3396.com/guides/quickstart/)
+- **導入を判断する**：[AI コードレビューツールの比較と選び方](https://river-review.the3396.com/comparison/ai-code-review-tools/) / [ユースケース集](https://river-review.the3396.com/use-cases/)
 - **レビュー運用**：[2段構えレビューゲート](https://river-review.the3396.com/guides/two-stage-review-gate/)
 - **GitHub Actions**：[GitHub Actionsガイド](https://river-review.the3396.com/guides/github-actions/)
 - **Skill一覧とスキーマ**：[Skill Catalog](https://river-review.the3396.com/reference/skills-catalog/) / [Schema](https://river-review.the3396.com/reference/skill-schema/)
