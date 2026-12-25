@@ -203,6 +203,7 @@ river run . --output json \
 - 完了判定の capability は QA の Flow（`qa-only-review` / `qa-review`）にだけ渡す。レビュー専用の Flow には渡さない
 - completion-judge の task の部分は、タスク記録の GFM のタスク行（`- [ ]` / `- [x]`）から作る（書式は `docs/development/qa-evidence-contract.md` §8.3.2）。チェック済みのタスクはすべて裏付けの無い完了の主張（`UNSUPPORTED_COMPLETION_CLAIM`）として記録するので、タスク記録だけで `COMPLETE` にはならない。CLI の経路は AC の母集団を確定しないので、判定は `UNVERIFIED` になる
 - 判定を作れたときは `QA completion (<entry>): <state> (scope task; <reasonCodes>)` を出し、`--qa-completion-output` に書き出す。作れなかったときは `QA completion (<entry>): assessment not generated: <理由>` を出し、`--qa-completion-output` は書き出さない。理由は、`tasks` を供給できず Flow が止まった、タスク行が 0 件、チェック済みのタスクの参照が重複した、などである
+- 案内として、監査を通った証拠に `PASS` の AC があれば `PASS:` 行を、tasks にあって証拠に無い AC の ID があれば `QA tasks:` 行を stderr に出す。`PASS:` 行は監査の要約の一部なので、`--entry` が無くても出る。どちらも判定・AC の母集団・終了コードを変えない。`QA tasks:` が読むのは tasks のタスク行（`- [ ]` / `- [x]`）だけで、証拠の ID と同じ接頭辞の ID だけを比べる（`AC-7.a` は拡張子とみなして `AC-7` として比べる）。行が出なくても漏れが無いことは示さない（比べ方の詳細は QA 証拠ガイドの「案内の行」）
 - 変更が無い場合、PR ラベルでレビューを省略した場合、`--max-cost` で中断した場合も、QA Flow を実行する。監査結果を書き出す前に exit 1 で止まった実行では実行しない
 
 ### 終了コード

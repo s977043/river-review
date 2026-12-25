@@ -255,4 +255,17 @@ QA completion (review-qa): assessment written: ./qa-completion.json
 
 The `--qa-completion-output` file holds the state (`state`), the reason codes, the task counts, and completion claims without support (`unsupportedClaims`) as JSON. A checked task line alone does not support completion and is recorded in `unsupportedClaims`.
 
+### Guidance lines (`PASS:` and `QA tasks:`)
+
+stderr carries two more kinds of line, each only when its condition holds. Both are guidance: they change neither the assessment, the AC population, nor the exit code.
+
+- `PASS: ...`: printed when the accepted evidence has at least one `PASS` AC. `PASS` shows only that the tests mapped to the AC passed. It does not show that they cover the AC or that its expected value is right.
+- `QA tasks: in the tasks file but not in the evidence (guidance only; not the AC population): ...`: lists AC ids that the tasks file has and the evidence lacks. The tasks ids are not treated as the AC population. It appears only when the audit accepts the evidence and the run has `--entry` and a readable `--artifact tasks=<file>`. The comparison works like this:
+  - Only the task lines (`- [ ]` / `- [x]`) of the tasks file are read. Headings, body paragraphs, and code blocks are not.
+  - Only ids with a prefix the evidence uses are compared. The prefix runs up to the number, case included (`AC-` for `AC-1`, `S3-AC-` for `S3-AC-1`, `ac-` for `ac-1`). An id with another prefix, such as `TASK-2`, is not compared.
+  - A sub-id such as `AC-7.1`, `AC-7_a`, or `AC-7-a` counts as an id of its own. The exception is a letter right after `.`, which is read as an extension: `AC-7.a` is compared as `AC-7`. When the evidence has `AC-7.a` itself, it matches as is.
+  - A file name loses its extensions and the words after the number (`AC-1_screenshot.png` is `AC-1`, `AC-7.2.md` is `AC-7.2`). Without an extension, `AC-1-login` and `AC-1-7` are compared as one id each. `AC-7-v2`, with no extension and a word that ends in a digit, counts as having another prefix and is not listed.
+  - Two or more dots separate ids (`AC-1..AC-7`). `AC-1-AC-7` is read as one word and not listed.
+  - No such line does not show that nothing is missing between the tasks and the evidence: ids in another form or with another prefix are not compared.
+
 The audit result and the completion assessment do not change the review findings, score, gate, or exit code (ADR-017 D2).
