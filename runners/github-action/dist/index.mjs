@@ -116889,6 +116889,15 @@ function normalizePhase(phase) {
 
 const configLoader = new loader/* ConfigLoader */.UT();
 
+/**
+ * Whether the planner and the review can call the LLM. Both read only the OpenAI keys, unlike
+ * isLlmEnabled(), and the review also skips on another `model.provider` (review-engine.mjs).
+ */
+function resolveLlmAvailability(config) {
+  const planner = !(0,utils/* isOfflineMode */.hN)() && Boolean(resolveOpenAIConfig().apiKey);
+  return { planner, review: planner && (config?.model?.provider ?? 'openai') === 'openai' };
+}
+
 function applyFileExclusions(diff, patterns = []) {
   if (!patterns.length) return diff;
 
@@ -117254,12 +117263,12 @@ async function planLocalReview({
 
   let planner = null;
   let plannerSkipped = null;
-  const llmEnabled = (0,utils/* isLlmEnabled */.Rq)();
+  const llmAvailability = resolveLlmAvailability(config);
 
   if (plannerRequested) {
     if (dryRun) {
       plannerSkipped = 'dry-run enabled';
-    } else if (!llmEnabled) {
+    } else if (!llmAvailability.planner) {
       plannerSkipped = (0,utils/* isOfflineMode */.hN)()
         ? 'offline (rules-only) mode enabled'
         : 'AI API key (OPENAI_API_KEY or RIVER_OPENAI_API_KEY) not set';
@@ -117278,7 +117287,7 @@ async function planLocalReview({
     planner: planner ?? undefined,
     plannerMode: requestedPlannerMode,
     dryRun,
-    llmEnabled,
+    llmEnabled: llmAvailability.review,
     repoRoot,
     riskMap,
     skillIds: effectiveSkillIds,
@@ -117905,8 +117914,6 @@ async function doctorLocalReview({
     availableDependencies: dependencies,
   } = base;
 
-  const llmEnabled = (0,utils/* isLlmEnabled */.Rq)();
-
   const plan = reviewFiles.length
     ? await (0,review_runner.buildExecutionPlan)({
         phase: normalizePhase(phase),
@@ -117916,7 +117923,7 @@ async function doctorLocalReview({
         availableDependencies: dependencies,
         preferredModelHint,
         skills,
-        llmEnabled,
+        llmEnabled: resolveLlmAvailability(base.config).review,
         repoRoot,
       })
     : null;
