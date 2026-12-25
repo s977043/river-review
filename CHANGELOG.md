@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.150.1](https://github.com/s977043/river-review/compare/v1.150.0...v1.150.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **cli:** 必要な API キーの案内を実装に合わせる ([#3205](https://github.com/s977043/river-review/issues/3205)) ([f633a83](https://github.com/s977043/river-review/commit/f633a834c2ddb4a40fe0a082ab5c6de6d3f6c0c8))
+* **doctor:** 表示する LLM の設定状況をレビュー経路が読むキーで判定する ([#3206](https://github.com/s977043/river-review/issues/3206)) ([e9950a4](https://github.com/s977043/river-review/commit/e9950a4c07b92e6dffc833a3f6f2f69706335c7e))
+* make create:skill and river create skill generate a loadable skills/&lt;phase&gt;/&lt;id&gt;/SKILL.md ([#3028](https://github.com/s977043/river-review/issues/3028)) ([2133003](https://github.com/s977043/river-review/commit/2133003903390f3d0b65caba98d40310ea8411f9))
+* **review-team:** select frontend-reviewer beyond app/ and list only DB migration paths ([#3210](https://github.com/s977043/river-review/issues/3210)) ([bfb93f0](https://github.com/s977043/river-review/commit/bfb93f019d29e2532d509593a32982a2676ca713))
+
 ## [1.150.0](https://github.com/s977043/river-review/compare/v1.149.2...v1.150.0) (2026-12-24)
 
 

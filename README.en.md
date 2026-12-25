@@ -73,7 +73,7 @@ For the conditions under which the hooks run, see [Update, disable, and uninstal
 
 <!-- x-release-please-start-version -->
 
-Latest release: [v1.150.0](https://github.com/s977043/river-review/releases/latest)
+Latest release: [v1.150.1](https://github.com/s977043/river-review/releases/latest)
 
 <!-- x-release-please-end -->
 
