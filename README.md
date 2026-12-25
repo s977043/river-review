@@ -48,6 +48,16 @@ codex plugin add river-review@river-review-marketplace
 
 導入手順の詳細は [プラグインを導入する](https://river-review.the3396.com/guides/plugin/install/)、GitHub Actions 設定は [5分クイックスタート](https://river-review.the3396.com/guides/quickstart/) を参照してください。npm パッケージの公開は配布方針に含まれず、リポジトリ内の開発用 CLI は `npm run river -- ...` で実行します。
 
+導入前に確認すること（Claude Code 版）:
+
+- **hook が作業ツリーを書き換える**: Write / Edit / MultiEdit の後に、導入先プロジェクトの prettier が変更ファイルを `--write` で整形する。Stop hook は Review Artifact を `$TMPDIR/river-review-task-checkpoint/` に出力し、作業ツリーには書かない。
+- **無効化**: `claude plugin disable river-review@river-review-marketplace` を実行する。
+- **アンインストール**: `claude plugin uninstall river-review@river-review-marketplace` を実行する。
+- **整形済みのファイル**: hook は整形前の内容を控えない。`git diff` で確認し、必要なら自分で戻す。
+- **`/river-review:review-local` の対象**: 追跡中のファイルの未コミットの変更である。未追跡のファイルは `git add` するまで対象外になる。未コミットの変更が無いときだけ、`git fetch` を実行してから `origin/<デフォルトブランチ>...HEAD` の差分を対象にする。
+
+hook の動作条件は [更新・無効化・アンインストール](https://river-review.the3396.com/guides/plugin/update-and-uninstall/)、レビュー対象の条件は [プラグインを導入する](https://river-review.the3396.com/guides/plugin/install/) を参照してください。
+
 <!-- x-release-please-start-version -->
 
 最新リリース: [v1.150.0](https://github.com/s977043/river-review/releases/latest)
