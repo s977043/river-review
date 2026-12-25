@@ -22,4 +22,4 @@ River Review は、ソフトウェアデリバリーの自然な流れを反映�
 
 なお、いずれのフェーズでも River Review の役割は **レビュー**（問題点・リスク・不足情報の指摘）にとどまる。findings と verdict は判定素材であり、進行を **止める / 通す** 判定は PlanGate と人間（HITL）が担う。その判定はリスク階層で配分される（崖＝人間承認必須／丘＝期限付き観測／原っぱ＝自律収束と事後監査）。
 
-ただし、ゲート判定を CI のジョブ結果として機械的に強制することはできる。GitHub Action の `gate: true`（CLI では `--gate`）を指定すると、ゲート判定が `NO_GO` なら終了コード 1、`ESCALATE` なら 3 になり、ジョブが失敗する。既定の `gate: false` では指摘を報告するだけで、ジョブは失敗しない。ゲート判定の導出は [ループ収束コントラクト](../reference/loop-convergence-contract.md) を参照。
+ただし、ゲート判定を CI のジョブ結果として機械的に強制することはできる。GitHub Action の `gate: true`（CLI では `--gate`）を指定すると、ゲート判定が `NO_GO` なら終了コード 1、`ESCALATE` なら 3 になり、ジョブが失敗する。既定の `gate: false` では指摘を報告するだけで、指摘を理由にジョブは失敗しない。ゲート判定の導出は [ループ収束コントラクト](../reference/loop-convergence-contract.md) を参照。

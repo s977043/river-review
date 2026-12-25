@@ -176,7 +176,7 @@ diff だけでなく、plan／design／tests／JUnit／既存レビューを入�
 - verify ゲートは未実装で、現状は plan と exec のゲートのみである（#802）。
 - Skill Pack は `skills/registry.yaml` に 9 件あるが、`official` tier は `typescript` の 1 件だけで、残り 8 件は `community` tier である。
 - 評価の可観測性は部分的である。[ダッシュボード](../dashboard.md)はスキル数と決定論的な検出器の範囲を示すが、レビュー数やコストの運用指標はまだ載っていない。ループの推移は `river runs diff --output html` で HTML に出せる。
-- npm 配布は方針として行わず、CLI はリポジトリ内からのみ動く。
+- npm 配布は方針として行わず、CLI はリポジトリの clone か、v1.142.0 以降のプラグインに同梱されたランチャーで実行する。
 - 単独メンテかつ初期段階で、OpenSSF Passing は基本的な OSS 慣行を示すのみである。
 - 静的解析の置き換えではなく、構文・型・スタイル・既知パターンは専用ツールに任せる前提である。
 
