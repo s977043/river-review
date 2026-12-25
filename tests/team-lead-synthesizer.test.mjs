@@ -191,3 +191,120 @@ describe('sortFindingsByPriority — scope as the third key (#1644)', () => {
     assert.deepEqual(top3(findings), ['b', 'a', 'c']);
   });
 });
+
+describe('highSeveritySingles (#3173)', () => {
+  const report = (findings) => synthesizeTeamLeadReport({ findings, reviewerResults: [] });
+
+  test('a critical single below three minor consensus findings is not buried', () => {
+    const findings = [
+      { id: 'crit', severity: 'critical', consensusLevel: 'single' },
+      { id: 'm1', severity: 'minor', consensusLevel: 'consensus' },
+      { id: 'm2', severity: 'minor', consensusLevel: 'consensus' },
+      { id: 'm3', severity: 'minor', consensusLevel: 'consensus' },
+    ];
+    const result = report(findings);
+    // top3 の順（consensusLevel が severity に優先）は変わらない。
+    assert.deepEqual(
+      result.top3Findings.map((f) => f.id),
+      ['m1', 'm2', 'm3']
+    );
+    assert.deepEqual(
+      result.highSeveritySingles.map((f) => f.id),
+      ['crit']
+    );
+  });
+
+  test('critical and major singles are listed even when top3 is as heavy', () => {
+    const critical = report([
+      { id: 'c1', severity: 'critical', consensusLevel: 'consensus' },
+      { id: 'c2', severity: 'critical', consensusLevel: 'consensus' },
+      { id: 'c3', severity: 'critical', consensusLevel: 'consensus' },
+      { id: 'crit', severity: 'critical', consensusLevel: 'single' },
+    ]);
+    assert.deepEqual(
+      critical.highSeveritySingles.map((f) => f.id),
+      ['crit']
+    );
+    const major = report([
+      { id: 'm1', severity: 'major', consensusLevel: 'consensus' },
+      { id: 'm2', severity: 'major', consensusLevel: 'consensus' },
+      { id: 'm3', severity: 'major', consensusLevel: 'consensus' },
+      { id: 'maj', severity: 'major', consensusLevel: 'single' },
+    ]);
+    assert.deepEqual(
+      major.highSeveritySingles.map((f) => f.id),
+      ['maj']
+    );
+  });
+
+  test('a minor single is not listed even when top3 holds an info finding', () => {
+    const findings = [
+      { id: 'c1', severity: 'major', consensusLevel: 'consensus' },
+      { id: 'c2', severity: 'minor', consensusLevel: 'consensus' },
+      { id: 'c3', severity: 'info', consensusLevel: 'consensus' },
+      { id: 'min', severity: 'minor', consensusLevel: 'single' },
+    ];
+    assert.equal('highSeveritySingles' in report(findings), false);
+  });
+
+  test('a heavy multi finding outside top3 is not listed, only singles', () => {
+    const findings = [
+      { id: 'm1', severity: 'minor', consensusLevel: 'consensus' },
+      { id: 'm2', severity: 'minor', consensusLevel: 'consensus' },
+      { id: 'm3', severity: 'minor', consensusLevel: 'consensus' },
+      { id: 'multi', severity: 'critical', consensusLevel: 'multi' },
+    ];
+    // multi は consensus の下・single の上なので top3 外になり得るが、本欄の対象外。
+    assert.equal('highSeveritySingles' in report(findings), false);
+  });
+
+  test('with fewer than three findings everything is already in top3', () => {
+    const findings = [
+      { id: 'm1', severity: 'minor', consensusLevel: 'consensus' },
+      { id: 'crit', severity: 'critical', consensusLevel: 'single' },
+    ];
+    assert.equal('highSeveritySingles' in report(findings), false);
+  });
+});
+
+describe('uncoveredAreas (#3173)', () => {
+  const findings = [{ id: 'rr-1', severity: 'major', consensusLevel: 'single' }];
+  const reviewerResults = [{ role: 'security-scanner', status: 'fulfilled' }];
+
+  test('lists migration files as a database area even when security-scanner ran', () => {
+    const result = synthesizeTeamLeadReport({
+      findings,
+      reviewerResults,
+      fileTypes: { migration: ['db/migrate/001_add.rb'], app: ['src/a.mjs'] },
+    });
+    assert.deepEqual(result.uncoveredAreas, [
+      {
+        area: 'database',
+        files: ['db/migrate/001_add.rb'],
+        reason: 'DB マイグレーションを専門に見るロールがありません',
+      },
+    ]);
+  });
+
+  test('omits the field when no migration file changed', () => {
+    const result = synthesizeTeamLeadReport({
+      findings,
+      reviewerResults,
+      fileTypes: { migration: [], app: ['src/a.mjs'] },
+    });
+    assert.equal('uncoveredAreas' in result, false);
+  });
+
+  test('returns the same report as before when fileTypes is not passed', () => {
+    const without = synthesizeTeamLeadReport({ findings, reviewerResults });
+    assert.deepEqual(Object.keys(without).sort(), [
+      'blindSpots',
+      'consensusSummary',
+      'top3Findings',
+    ]);
+    assert.deepEqual(
+      synthesizeTeamLeadReport({ findings, reviewerResults, fileTypes: { app: ['src/a.mjs'] } }),
+      without
+    );
+  });
+});

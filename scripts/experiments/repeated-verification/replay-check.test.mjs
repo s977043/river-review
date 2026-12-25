@@ -1,9 +1,9 @@
-import { checkRoutes, renderRoutes } from './replay-routes.mjs';
+import { checkCollectedRoutes, checkRoutes, renderRoutes } from './replay-routes.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { snapshotId, toRows, verifyPackets } from './replay-check.mjs';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyPackets } from './replay-apply.mjs';
@@ -191,6 +191,29 @@ test('canonical packet bytes reject equivalent patches carrying extra informatio
   snap.diffDigest = createHash('sha256').update(inputs[0]).digest('hex');
   inputs[3] = Buffer.from('--- a/file.js\n+++ b/file.js\n@@ -3,3 +3,3 @@\n c\n-old\n+new\n d\n');
   assert.equal(checkRoutes(cwd, snap, inputs, ['C6-D1']).length, 4);
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const author = 'fixture-author';
+  const record = 'fixture-record';
+  const capturedAt = '2026-01-01T00:00:00.000Z';
+  const payload = JSON.stringify([
+    'rr/manual/v1',
+    snapshotId(snap),
+    createHash('sha256').update(inputs[3]).digest('hex'),
+    author,
+    record,
+    capturedAt,
+    'independent-no-generated-reference',
+  ]);
+  const signature = sign(null, Buffer.from(payload), privateKey);
+  const claim = { author, record, capturedAt, signature };
+  const collect = (c, key = publicKey, source = snap) =>
+    checkCollectedRoutes(cwd, source, inputs, ['C6-D1'], c, key);
+  assert.equal(collect(claim).receipts.length, 4);
+  assert.throws(() => collect(null), /provenance/);
+  assert.throws(() => collect({ ...claim, record: 'substitute' }), /provenance/);
+  assert.throws(() => collect({ ...claim, capturedAt: 'invalid' }), /provenance/);
+  assert.throws(() => collect(claim, generateKeyPairSync('ed25519').publicKey), /provenance/);
+  assert.throws(() => collect(claim, publicKey, { ...snap, pr: 99999 }), /provenance/);
   assert.throws(() => checkRoutes(cwd, snap, inputs, ['+new']), /marker/);
   assert.throws(() => checkRoutes(cwd, snap, inputs, []), /missing/);
   assert.throws(() => checkRoutes(cwd, snap, inputs, Array(1)), /missing/);

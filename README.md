@@ -13,7 +13,7 @@ Review Judgment as Code for AI-assisted development.
 
 River Review は、レビュー基準を **versioned / repo-owned な Skill** として管理し、計画・差分・テスト・既存レビューの根拠を横断して実行する OSS です。Claude Code / Codex のローカルレビューと GitHub Actions に、同じチームの判断基準を持ち込めます。人間の承認や自動マージの代行はしません。
 
-**[レビュー例を見る](./examples/plan-conformance-demo/)**（インストール・API キー不要）。入力エラー時に HTTP 400 を返す計画に対し、実装は 500 を返しています。計画・差分・指摘例を見比べられます。
+**[レビュー例を見る](https://river-review.the3396.com/guides/plan-conformance-demo/)**（インストール・API キー不要）。入力エラー時に HTTP 400 を返す計画に対し、実装は 500 を返しています。計画・差分・指摘例を見比べられます。
 
 - **Skills define judgment**—チームがレビュー観点を所有し、fixture / golden output で評価する。
 - **Gates execute judgment**—計画・差分・検証証跡を対象に、現在利用可能なレビューゲートで判断基準を適用する。
@@ -22,6 +22,8 @@ River Review は、レビュー基準を **versioned / repo-owned な Skill** �
 [設計思想](https://river-review.the3396.com/explanation/concept/) / [機能と実行モデル](https://river-review.the3396.com/explanation/what-is-river-review/) / [既知の制限](https://river-review.the3396.com/reference/known-limitations/)
 
 ## はじめる
+
+Claude Code または Codex にログインします。Git リポジトリで追跡中のファイルを編集し、`git diff` で差分を確認してください。スラッシュコマンドは Claude Code 内で、`codex plugin` はターミナルで実行します。
 
 ### Claude Code（最短）
 
@@ -37,9 +39,10 @@ River Review は、レビュー基準を **versioned / repo-owned な Skill** �
 ```text
 codex plugin marketplace add s977043/river-review
 codex plugin marketplace list
+codex plugin add river-review@river-review-marketplace
 ```
 
-一覧で追加したマーケットプレイスの名前を確認し、`codex plugin add river-review@NAME` の `NAME` をその名前に置き換えて実行します。次に Codex で「river-review-code スキルで現在の差分をレビューして」と依頼します。
+そのリポジトリで Codex の新しいセッションを開き、「`$river-review:river-review-code` で現在の差分をレビューして」と依頼します。
 
 通常のプラグイン利用では、**River Review 専用の LLM API キーは不要**です。GitHub Actions や standalone `river run` のヘッドレス実行では、設定した LLM プロバイダーの API キーが必要です。
 
@@ -47,7 +50,7 @@ codex plugin marketplace list
 
 <!-- x-release-please-start-version -->
 
-最新リリース: [v1.147.1](https://github.com/s977043/river-review/releases/latest)
+最新リリース: [v1.150.0](https://github.com/s977043/river-review/releases/latest)
 
 <!-- x-release-please-end -->
 

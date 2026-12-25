@@ -213,6 +213,28 @@ describe('formatQaAuditSummary', () => {
     };
     assert.deepEqual(formatQaAuditSummary(audit), [
       'Reported ACs: 1, PASS: 1, verified: 1, AC population: confirmed',
+      'PASS: the tests mapped to the AC passed. It does not show that they cover the AC or that its expected value is right.',
+    ]);
+  });
+
+  test('without a PASS the summary does not explain what PASS means (#3174)', () => {
+    const audit = {
+      accepted: true,
+      globalReasonCodes: [],
+      populationDetermined: true,
+      criteria: [
+        {
+          acId: 'AC-1',
+          status: 'FAIL',
+          verified: false,
+          reasonCodes: [],
+          records: [],
+          subcases: [],
+        },
+      ],
+    };
+    assert.deepEqual(formatQaAuditSummary(audit), [
+      'Reported ACs: 1, PASS: 0, verified: 0, AC population: confirmed',
     ]);
   });
 

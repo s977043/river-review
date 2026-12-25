@@ -75,3 +75,20 @@ refs or counts. C4 and C7 still need independent clean adjudication.
 C7 includes contemporary tests. Check contextual hints separately from literal
 marker scanning. Four distinct digests do not attest independent authorship.
 Require a separately sourced manual patch before admitting a B3 block.
+
+## Trusted evaluator inputs
+
+For real rows pass an absolute trusted repository path as the second argument of
+evaluateShadow. Missing, shallow or ambiguous history excludes the row.
+Compare merge-base to head (three-dot review diff), not the two branch tips.
+The caller still checks actual operations and policy. Synthetic rows do not use Git.
+
+For collected B3 inputs use checkCollectedRoutes before joining the ledger.
+Pin the independent custodian’s Ed25519 public key outside the submission.
+The custodian must inspect the original work record and confirm that the author
+did not see generated references. Sign the UTF-8 JSON array in replay-routes.mjs
+with a UTC ISO timestamp including milliseconds. Keep the signature, record,
+key identity and snapshot private. Never send them to the reviewer.
+A valid signature authenticates a claim only. Without the independently
+verified original, keep the route unconfirmed. The synthetic test key and
+rendered references are never evidence of manual collection.

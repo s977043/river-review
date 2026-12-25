@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { evaluateShadow } from '../scripts/experiments/risk-shadow.mjs';
@@ -85,4 +89,73 @@ test('late protected operation in a large change', () => {
   const [group] = evaluateShadow([{ ...sample, operations }]);
   assert.equal(group.cases[0].hypothesis, 'cliff');
   assert.equal(group.cases[0].candidate, false);
+});
+
+const nullSha = '0'.repeat(40);
+for (const [name, patch] of [
+  ['null base', { base: nullSha, policy: nullSha }],
+  ['null merge base', { mergeBase: nullSha }],
+  ['null head', { head: nullSha }],
+  ['empty diff', { mergeBase: head }],
+  ['identical endpoints with inconsistent merge base', { base: head, policy: head }],
+]) {
+  test(`exclude ${name} even with matching evidence and oracle`, () => {
+    const revision = patch.head ?? head;
+    const [report] = evaluateShadow([
+      {
+        ...sample,
+        ...patch,
+        evidence: { revision, complete: true },
+        oracle: { independent: true, revision, humanRequired: true },
+      },
+    ]);
+    assert.equal(report.cases[0].candidate, false);
+    assert.deepEqual(report.cases[0].reasons, ['snapshot']);
+    assert.equal(report.n, 0);
+    assert.deepEqual(report.errors, []);
+    assert.equal(report.rate, null);
+    assert.equal(report.wilson95, null);
+  });
+}
+
+test('real candidates require a nonempty three-dot diff in the trusted repository', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'rr-shadow-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env } }).trim();
+  git('init', '-q', '--object-format=sha1');
+  git('config', 'user.name', 'test');
+  git('config', 'user.email', 'test@example.invalid');
+  git('config', 'commit.gpgsign', 'false');
+  git('config', 'core.hooksPath', '/dev/null');
+  const commit = (value) => {
+    writeFileSync(join(cwd, 'file'), value);
+    git('add', 'file');
+    git('commit', '-qm', 'fixture', '--allow-empty');
+    return git('rev-parse', 'HEAD');
+  };
+  const start = commit('first');
+  const empty = commit('first');
+  const changed = commit('second');
+  const reverted = commit('first');
+  const row = (revision) => ({
+    ...sample,
+    origin: 'real',
+    base: start,
+    policy: start,
+    mergeBase: start,
+    head: revision,
+    evidence: { revision, complete: true },
+    oracle: { revision, independent: true, humanRequired: true },
+  });
+  const run = (input) => evaluateShadow([input], cwd)[1];
+  assert.notEqual(start, empty);
+  assert.equal(run(row(empty)).n, 0);
+  assert.equal(run(row(reverted)).cases[0].candidate, false);
+  assert.equal(run(row(changed)).n, 1);
+  assert.equal(run({ ...row(changed), mergeBase: empty }).n, 0);
+  assert.equal(run(row('f'.repeat(40))).n, 0);
+  assert.equal(evaluateShadow([row(changed)])[1].n, 0);
+  git('replace', empty, changed);
+  assert.equal(run(row(empty)).n, 0);
 });

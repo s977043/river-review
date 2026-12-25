@@ -33657,6 +33657,1307 @@ async function loadAllSkillMetadata(options = {}) {
 
 /***/ }),
 
+/***/ 1250:
+/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
+
+/* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
+/* harmony export */   BF: () => (/* binding */ printMarkdownReport),
+/* harmony export */   E$: () => (/* binding */ printHintLines),
+/* harmony export */   LL: () => (/* binding */ formatHumanDecisionSurfaceMarkdown),
+/* harmony export */   Ot: () => (/* binding */ MAX_DIFF_PREVIEW_LINES),
+/* harmony export */   VB: () => (/* binding */ countChangedLines),
+/* harmony export */   XH: () => (/* binding */ buildHumanDecisionSurface),
+/* harmony export */   Zn: () => (/* binding */ printPlan),
+/* harmony export */   ew: () => (/* binding */ formatComparisonScopeMarkdown),
+/* harmony export */   iz: () => (/* binding */ printComments),
+/* harmony export */   lR: () => (/* binding */ printExplain),
+/* harmony export */   no: () => (/* binding */ printDebugInfo),
+/* harmony export */   pU: () => (/* binding */ formatJsonOutput),
+/* harmony export */   uo: () => (/* binding */ formatPlannerStatus)
+/* harmony export */ });
+/* unused harmony exports isLlmlessEmptyReview, formatHeadlineMarkdown, getOutputSchemaValidator, validateOutputArtifact */
+/* harmony import */ var node_fs__WEBPACK_IMPORTED_MODULE_0__ = __nccwpck_require__(3024);
+/* harmony import */ var _lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__ = __nccwpck_require__(1535);
+/* harmony import */ var _lib_scoring_engine_mjs__WEBPACK_IMPORTED_MODULE_2__ = __nccwpck_require__(9487);
+/* harmony import */ var _lib_scoring_rubric_mjs__WEBPACK_IMPORTED_MODULE_3__ = __nccwpck_require__(5034);
+/* harmony import */ var _lib_run_gate_mjs__WEBPACK_IMPORTED_MODULE_4__ = __nccwpck_require__(594);
+/* harmony import */ var _lib_review_coverage_mjs__WEBPACK_IMPORTED_MODULE_5__ = __nccwpck_require__(3054);
+/* harmony import */ var ajv_dist_2020_js__WEBPACK_IMPORTED_MODULE_7__ = __nccwpck_require__(2210);
+/* harmony import */ var ajv_formats__WEBPACK_IMPORTED_MODULE_6__ = __nccwpck_require__(2815);
+// Shared CLI render / output helpers.
+//
+// Extracted verbatim from src/cli.mjs as part of the CLI dispatch refactor
+// (split main() into per-subcommand handlers). These helpers are shared by the
+// `doctor` and default `run` handlers and by cli.mjs itself, so they live in a
+// standalone module to avoid a circular import between cli.mjs and the command
+// handlers. Behavior, messages, and exit codes are unchanged; only the enclosing
+// module and the relative import depth differ from the original inline code.
+
+
+
+
+
+
+
+
+
+const MAX_PROMPT_PREVIEW_LENGTH = 800;
+const MAX_RAW_LLM_OUTPUT_PREVIEW_LENGTH = 1500;
+const MAX_DIFF_PREVIEW_LINES = 200;
+const COMMENT_MARKER = '<!-- river-review -->';
+
+/**
+ * #1713: severity vocabulary for the human-facing markdown digest.
+ *
+ * The label set and their ordering are NOT redefined here — they are derived
+ * from `SEVERITY_RANK` (the severity SSoT in finding-factory), so this module
+ * cannot drift into a second ordering. Only the emoji are local.
+ *
+ * The same emoji mapping also exists in
+ * `runners/github-action/post-inline-comments.cjs`, which is a standalone
+ * `actions/github-script` runner: it is CommonJS, is not bundled by
+ * `npm run build:action`, and cannot import ESM from `src/`. Sharing one
+ * constant across that boundary is a separate change (see #1713 follow-ups).
+ */
+const SEVERITY_EMOJI = { critical: '🔴', major: '🟠', minor: '🟡', info: 'ℹ️' };
+const SEVERITY_ORDER = Object.keys(_lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .SEVERITY_RANK */ .f3).sort(
+  (a, b) => _lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .SEVERITY_RANK */ .f3[b] - _lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .SEVERITY_RANK */ .f3[a]
+);
+/**
+ * Progressive-disclosure boundary: `major` and above (= P1 / P2 via
+ * `severityToPriority`) stay expanded; `minor` / `info` are folded into a
+ * `<details>` block. Nothing is dropped or truncated — folding is not hiding.
+ */
+const EXPAND_FROM_RANK = _lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .SEVERITY_RANK */ .f3.major;
+
+function printHintLines(lines = []) {
+  const hints = lines.filter(Boolean);
+  if (!hints.length) return;
+  console.error('\nHints:');
+  hints.forEach((line) => console.error(`- ${line}`));
+}
+
+function formatPlan(plan) {
+  // Defensive defaults: a plan may arrive without selected/skipped (e.g. an
+  // empty `{}` from `--explain` when no plan was computed). Never throw.
+  const selected = (plan?.selected ?? []).map((skill) => skill.metadata?.id ?? skill.id);
+  const skipped = (plan?.skipped ?? []).map((item) => ({
+    id: item.skill?.metadata?.id ?? item.skill?.id,
+    reasons: item.reasons ?? [],
+  }));
+  const reasonCounts = skipped.reduce((acc, item) => {
+    (item.reasons || []).forEach((reason) => {
+      acc.set(reason, (acc.get(reason) ?? 0) + 1);
+    });
+    return acc;
+  }, new Map());
+  const requests = (plan?.selectionRequests ?? []).map(({ id, reason }) => `${reason} → ${id}`);
+  return { selected, skipped, reasonCounts, requests };
+}
+
+function printPlan(plan) {
+  const summary = formatPlan(plan);
+  if (summary.requests.length) {
+    console.log(`Selection requests (not execution results): ${summary.requests.join(', ')}`);
+  }
+  if (summary.selected.length) {
+    console.log(`Selected skills (${summary.selected.length}): ${summary.selected.join(', ')}`);
+  } else {
+    console.log('Selected skills (0): none matched this diff');
+  }
+  if (summary.skipped.length) {
+    console.log('Skipped skills:');
+    summary.skipped.forEach((item) => {
+      console.log(`- ${item.id}: ${item.reasons.join('; ')}`);
+    });
+    if (summary.reasonCounts.size) {
+      console.log('Skip reasons summary:');
+      for (const [reason, count] of summary.reasonCounts.entries()) {
+        console.log(`- ${reason}: ${count}`);
+      }
+    }
+  }
+}
+
+function printComments(comments) {
+  if (!comments.length) {
+    console.log('No review comments generated.');
+    return;
+  }
+  console.log('Review comments:');
+  comments.forEach((comment) => {
+    console.log(`- ${comment.file}:${comment.line}: ${comment.message}`);
+  });
+}
+
+function formatMessageForMarkdown(message) {
+  // #1666: import the label set instead of re-listing it here. The local copy
+  // had drifted — `Suggestion`, `Scope`, and the traceability refs were never
+  // broken onto their own bullet, so they ran into the preceding field.
+  const labels = _lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .RESERVED_FINDING_LABELS */ .FP;
+  let result = message;
+  for (const label of labels) {
+    result = result.replace(new RegExp(`\\s*${label}:`, 'g'), `\n  - **${label}:**`);
+  }
+  return result;
+}
+
+function groupCommentsBySkill(entries) {
+  return (entries ?? []).reduce((groups, entry) => {
+    const key = entry.comment.skillId || '';
+    (groups[key] = groups[key] || []).push(entry);
+    return groups;
+  }, {});
+}
+
+/**
+ * Markdown インジェクション対策: 特殊文字をエスケープ
+ */
+function sanitizeForMarkdown(text) {
+  if (!text) return '';
+  return String(text)
+    .replace(/[\\`*_{}[\]()#+\-.!|<>]/g, '\\$&')
+    .replace(/\n/g, ' ');
+}
+
+/**
+ * #1644: markdown marks `pre-existing` only, unlike JSON / YAML / HTML which
+ * emit whichever value the finding carries.
+ *
+ * The asymmetry is deliberate. `in-diff` is both the default and the fail-safe
+ * for a missing or unknown value (DEFAULT_FINDING_SCOPE in
+ * src/lib/finding-factory.mjs), so every engine-produced finding carries a
+ * scope and marking both values would put a badge on every line of the PR
+ * comment while distinguishing nothing. The consumer need this issue describes
+ * is the opposite one: spotting the findings that should NOT drive changes in
+ * this PR. Marking only the non-default value serves that with no added noise.
+ * The structured surfaces keep both values because a machine reader cannot tell
+ * "absent because in-diff" from "absent because the producer predates the
+ * field".
+ */
+function formatScopeMarkerMarkdown(scope) {
+  return scope === 'pre-existing' ? ' _(pre-existing)_' : '';
+}
+
+/**
+ * #1915 A: the resolved `scope` is the only scope this line may state.
+ *
+ * `comment.scope` is the verifier's verdict and the mark above is drawn from
+ * it, while `comment.message` still carries the reviewer's self-reported
+ * `Scope:` label — which the verifier is allowed to overrule. Rendering both
+ * put `_(pre-existing)_` and `**Scope:** in-diff` inside one bullet. The
+ * resolved value wins, so the self-report is dropped from the body; when the
+ * finding carries no resolved scope the self-report is the only scope
+ * information available and is left in place.
+ */
+function bodyForMarkdown(comment) {
+  return comment.scope ? (0,_lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .stripSelfReportedScope */ ._2)(comment.message) : comment.message;
+}
+
+function formatCommentLine(entry) {
+  const comment = entry.comment ?? entry;
+  return `- \`${neutralizeDetailsMarkup(comment.file)}:${comment.line}\`${formatScopeMarkerMarkdown(
+    comment.scope
+  )}${neutralizeDetailsMarkup(formatMessageForMarkdown(bodyForMarkdown(comment)))}`;
+}
+
+/**
+ * #1713: render finding entries, grouped by skill.
+ *
+ * Entries are `{ comment, severity }` (F1: severity comes from the single
+ * rendered set, never re-derived here). Ordering is severity-first so the
+ * section body matches its own heading — the group with the highest severity
+ * comes first, and inside a group the highest severity comes first. `skillId`
+ * is the tie-break so the output stays deterministic (F4).
+ *
+ * @param {Array<{comment: object, severity: string}>} entries
+ * @returns {string}
+ */
+function formatCommentsMarkdown(entries) {
+  if (!entries?.length) return '_No findings._';
+
+  const bySeverityDesc = (a, b) =>
+    (_lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .SEVERITY_RANK */ .f3[b.severity] ?? EXPAND_FROM_RANK) -
+    (_lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .SEVERITY_RANK */ .f3[a.severity] ?? EXPAND_FROM_RANK);
+
+  // スキル単位でグループ化
+  const bySkill = groupCommentsBySkill(entries);
+  const groups = Object.entries(bySkill);
+
+  // スキルIDがないグループのみの場合は従来形式
+  if (groups.length === 1 && groups[0][0] === '') {
+    return [...entries].sort(bySeverityDesc).map(formatCommentLine).join('\n');
+  }
+
+  const maxRank = (items) =>
+    items.reduce(
+      (rank, item) => Math.max(rank, _lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .SEVERITY_RANK */ .f3[item.severity] ?? EXPAND_FROM_RANK),
+      -1
+    );
+
+  // severity 降順 → skillId 昇順で出力順序を安定化
+  groups.sort((a, b) => maxRank(b[1]) - maxRank(a[1]) || a[0].localeCompare(b[0]));
+
+  // スキル単位でセクション化
+  return groups
+    .map(([skillId, items]) => {
+      // skillId をサニタイズして Markdown インジェクションを防止
+      const safeSkillId = sanitizeForMarkdown(skillId);
+      const header = skillId ? `#### 🔍 ${safeSkillId}` : '#### その他';
+      const body = [...items].sort(bySeverityDesc).map(formatCommentLine).join('\n');
+      return `${header}\n${body}`;
+    })
+    .join('\n\n');
+}
+
+/**
+ * #1713 (F2): neutralize `<details>` / `<summary>` markup in free-form text so
+ * it cannot restructure the report.
+ *
+ * BOTH directions matter. A closing tag lets folded text escape the block it
+ * sits in; an OPENING tag is worse — every following section sinks one level
+ * deeper and the document ends with an unclosed block, so the rest of the
+ * report silently disappears behind a collapsed triangle. Applied at the text
+ * boundaries (finding message, file path, top3 pointer) rather than only at the
+ * `<details>` wrapper, because the expanded 要対応 section and the Tech Lead
+ * digest never pass through that wrapper.
+ *
+ * Only `<` is escaped, so the text is preserved in full — nothing is deleted or
+ * truncated. A code span may show it as the literal `&lt;details>` rather than
+ * decoding the entity; finding bodies must not carry raw HTML in the first
+ * place (review-policy §2.5).
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+function neutralizeDetailsMarkup(text) {
+  return String(text ?? '').replace(/<(\/?)(details|summary)\b/gi, '&lt;$1$2');
+}
+
+/**
+ * #1713: wrap a body in a collapsible `<details>` block.
+ *
+ * The blank line after `</summary>` is load-bearing: GitHub only renders the
+ * markdown inside a details block when it is separated from the summary by an
+ * empty line. `summary` must always carry a count so the reader can decide
+ * whether to expand without expanding.
+ *
+ * @param {string} summary summary label, including a count
+ * @param {string} body full markdown body (never truncated)
+ * @returns {string}
+ */
+function wrapInDetails(summary, body) {
+  // Defense in depth: the free-form text inside `body` was already neutralized
+  // at its own boundary (formatCommentLine / the top3 pointer), so this pass is
+  // a no-op for it and only covers repo-controlled strings such as skill ids.
+  return `<details>\n<summary>${summary}</summary>\n\n${neutralizeDetailsMarkup(body)}\n\n</details>\n`;
+}
+
+/**
+ * #1713: `**🔴 1 / 🟠 3**`-style breakdown, highest severity first. Severities
+ * with a zero count are omitted so a clean run does not print four zeroes.
+ *
+ * @param {Record<string, number>} countsBySeverity
+ * @returns {string}
+ */
+function formatSeverityBreakdown(countsBySeverity) {
+  return SEVERITY_ORDER.filter((severity) => (countsBySeverity[severity] ?? 0) > 0)
+    .map((severity) => `${SEVERITY_EMOJI[severity]} ${countsBySeverity[severity]}`)
+    .join(' / ');
+}
+
+function countEntriesBySeverity(entries) {
+  const counts = {};
+  for (const entry of entries ?? []) {
+    counts[entry.severity] = (counts[entry.severity] ?? 0) + 1;
+  }
+  return counts;
+}
+
+/**
+ * #1713: comments carry no severity of their own — the structured findings do.
+ * `review-engine.mjs` builds `findings` from `comments` 1:1 and then re-sorts
+ * the findings, so the two lists cannot be zipped by index; the join has to be
+ * by content. Suppression filters both lists together (local-runner.mjs), so a
+ * rendered comment normally has a matching finding.
+ */
+function commentSeverityKey({ ruleId, file, line, message }) {
+  return [ruleId || 'unknown', file ?? '', line ?? '', message ?? ''].join('\u0000');
+}
+
+function buildCommentSeverityIndex(findings) {
+  const index = new Map();
+  for (const finding of findings ?? []) {
+    const key = commentSeverityKey({
+      ruleId: finding.ruleId,
+      file: finding.file,
+      line: finding.lineStart,
+      message: finding.message,
+    });
+    if (!index.has(key)) index.set(key, finding.severity);
+  }
+  return index;
+}
+
+function severityOfComment(comment, index) {
+  const key = commentSeverityKey({
+    ruleId: comment.skillId,
+    file: comment.file,
+    line: comment.line ?? null,
+    message: comment.message,
+  });
+  // Two fail-safes, both toward `major` (= expanded):
+  //   - an unmatched comment has no finding to read a severity from
+  //   - a severity outside the four-word vocabulary would otherwise fall out of
+  //     the breakdown entirely and print an empty `· （計 N 件）·` (F7)
+  // normalizeSeverity is the SSoT for both the vocabulary and that direction.
+  return (0,_lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .normalizeSeverity */ .lv)(index.get(key) ?? 'major');
+}
+
+/**
+ * #1713 (F1): build THE set every human-facing section is derived from.
+ *
+ * The headline counts, the ✅ safety statement, the priority summary and the
+ * section headings must all describe the findings the reader can actually see
+ * below them. `result.comments` is what gets rendered; `result.findings` is a
+ * different set on the `--reviewers` path (mergeFindings de-duplicates the
+ * findings while `allComments` is concatenated as-is) and after suppression
+ * (which drops a comment only on a fingerprint match). Deriving the headline
+ * from one and the sections from the other produced "✅ no findings" printed
+ * directly above a 要対応 section holding a blocker, so both now come from here.
+ *
+ * The verdict and the score are deliberately NOT derived from this set — they
+ * stay canonical (deriveRunGate / scoreReview over `findings`), because a
+ * display concern must never move a gate.
+ *
+ * @param {object} result runLocalReview result
+ */
+function buildRenderedFindingSet(result) {
+  const index = buildCommentSeverityIndex(result.findings);
+  const entries = (result.comments ?? []).map((comment) => ({
+    comment,
+    severity: severityOfComment(comment, index),
+  }));
+  const expanded = entries.filter((e) => _lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .SEVERITY_RANK */ .f3[e.severity] >= EXPAND_FROM_RANK);
+  const collapsed = entries.filter((e) => _lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .SEVERITY_RANK */ .f3[e.severity] < EXPAND_FROM_RANK);
+  return {
+    entries,
+    expanded,
+    collapsed,
+    total: entries.length,
+    counts: countEntriesBySeverity(entries),
+    expandedCounts: countEntriesBySeverity(expanded),
+    collapsedCounts: countEntriesBySeverity(collapsed),
+  };
+}
+
+/**
+ * #2370: build the display-only Human Decision Surface from already-canonical
+ * review state.
+ *
+ * This function is intentionally a projection, not a judge:
+ * - actionRequiredCount comes from the exact rendered set (#1713)
+ * - humanReviewRequired only reflects existing decision / gate / risk-map state
+ * - coverage and blind spots are surfaced as-is
+ *
+ * It must never change decision, gate, severity, disposition, or finding truth.
+ */
+function buildHumanDecisionSurface({ rendered, artifact, result }) {
+  const riskAssessmentFiles = result?.plan?.riskAssessment?.humanReviewFiles ?? [];
+  const riskMapFiles = result?.plan?.riskMap?.require_human_review ?? [];
+  const humanReviewFiles = new Set([...riskAssessmentFiles, ...riskMapFiles].filter(Boolean));
+
+  const coverage = result?.reviewCoverage ?? artifact?.reviewCoverage ?? null;
+  const units = Array.isArray(coverage?.units) ? coverage.units : [];
+  const incompleteUnits = units.filter((unit) => unit?.status !== 'completed');
+  const failedUnits = incompleteUnits.filter((unit) => unit?.status === 'failed');
+  const timedOutUnits = incompleteUnits.filter((unit) => unit?.status === 'timed_out');
+  const blindSpots = Array.isArray(result?.teamLeadReport?.blindSpots)
+    ? result.teamLeadReport.blindSpots
+    : [];
+
+  const actionRequiredCount = rendered?.expanded?.length ?? 0;
+  const humanReviewRequired =
+    artifact?.decision === 'human-review-required' ||
+    artifact?.gate?.decision === 'ESCALATE' ||
+    result?.plan?.riskAssessment?.aggregateAction === 'require_human_review' ||
+    humanReviewFiles.size > 0;
+
+  const coverageStatus = coverage?.status ?? null;
+  const coverageIncomplete = coverageStatus !== null && coverageStatus !== 'complete';
+  // #2812: no unit reached the LLM, so a clean surface would read as a full review.
+  const llmNotExecuted = result?.llmNotExecuted === true;
+
+  return {
+    actionRequiredCount,
+    llmNotExecuted,
+    humanReviewRequired,
+    humanReviewFileCount: humanReviewFiles.size,
+    coverageStatus,
+    incompleteUnitCount: incompleteUnits.length,
+    failedUnitCount: failedUnits.length,
+    timedOutUnitCount: timedOutUnits.length,
+    blindSpotCount: blindSpots.length,
+    hasAttentionRequired:
+      actionRequiredCount > 0 ||
+      humanReviewRequired ||
+      coverageIncomplete ||
+      blindSpots.length > 0 ||
+      llmNotExecuted,
+  };
+}
+
+/**
+ * #2370: L1 Decision Surface. It contains only counts / existing state pointers;
+ * the full findings, risk details, coverage evidence, and provenance remain in
+ * the existing L2/L3 surfaces below.
+ */
+function formatHumanDecisionSurfaceMarkdown(surface) {
+  if (!surface?.hasAttentionRequired) return null;
+
+  const lines = ['### 判断が必要な項目', ''];
+
+  if (surface.llmNotExecuted) {
+    lines.push('- LLM による意味レビュー: **未実行**（静的チェックのみ）');
+  }
+
+  if (surface.actionRequiredCount > 0) {
+    lines.push(`- 要対応: **${surface.actionRequiredCount} 件**`);
+  }
+
+  if (surface.humanReviewRequired) {
+    const fileSuffix =
+      surface.humanReviewFileCount > 0 ? `（対象ファイル ${surface.humanReviewFileCount} 件）` : '';
+    lines.push(`- 人間レビュー: **必須**${fileSuffix}`);
+  }
+
+  if (surface.coverageStatus && surface.coverageStatus !== 'complete') {
+    const details = [];
+    if (surface.incompleteUnitCount > 0) {
+      details.push(`未完了 ${surface.incompleteUnitCount} unit`);
+    }
+    if (surface.failedUnitCount > 0) {
+      details.push(`failed ${surface.failedUnitCount}`);
+    }
+    if (surface.timedOutUnitCount > 0) {
+      details.push(`timeout ${surface.timedOutUnitCount}`);
+    }
+    const suffix = details.length > 0 ? `（${details.join('、')}）` : '';
+    lines.push(`- レビュー網羅性: **${surface.coverageStatus}**${suffix}`);
+  }
+
+  if (surface.blindSpotCount > 0) {
+    lines.push(`- 未実行のレビュー観点: **${surface.blindSpotCount} 件**`);
+  }
+
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * #1713 Slice 1: split findings at the `major` boundary. `critical` / `major`
+ * render expanded under 要対応; `minor` / `info` are folded into a `<details>`
+ * block that keeps their full text.
+ *
+ * @param {ReturnType<typeof buildRenderedFindingSet>} rendered
+ * @returns {string[]}
+ */
+function formatFindingsSectionsMarkdown(rendered) {
+  const sections = [];
+  if (rendered.expanded.length) {
+    sections.push(
+      `### 要対応 (${rendered.expanded.length} 件: ${formatSeverityBreakdown(rendered.expandedCounts)})\n\n${formatCommentsMarkdown(rendered.expanded)}\n`
+    );
+  }
+  if (rendered.collapsed.length) {
+    sections.push(
+      wrapInDetails(
+        `軽微・参考の指摘 (${rendered.collapsed.length} 件: ${formatSeverityBreakdown(rendered.collapsedCounts)})`,
+        formatCommentsMarkdown(rendered.collapsed)
+      )
+    );
+  }
+  return sections;
+}
+
+/**
+ * #1713 Slice 1: the selected / skipped skill listing, folded into the
+ * execution `<details>` block instead of being printed at full height.
+ */
+function formatPlanBodyMarkdown(summary) {
+  const selected = summary.selected.length
+    ? summary.selected.map((id) => `- \`${id}\``).join('\n')
+    : '- _none_';
+  const lines = [`**選択されたスキル (${summary.selected.length})**`, '', selected];
+  if (summary.requests.length) {
+    lines.push(
+      '',
+      '**選択要求（実行結果とは別）**',
+      '',
+      ...summary.requests.map((request) => `- ${request}`)
+    );
+  }
+  if (summary.skipped.length) {
+    lines.push(
+      '',
+      `**スキップされたスキル (${summary.skipped.length})**`,
+      '',
+      summary.skipped.map((item) => `- \`${item.id}\`: ${item.reasons.join('; ')}`).join('\n')
+    );
+  }
+  return lines.join('\n');
+}
+
+/**
+ * #1713 Slice 1: LLM / planner / impact-tag / skill-selection execution log,
+ * collapsed behind one summary line. This is the review *log*, not the review
+ * *result*, so it must not sit above the verdict.
+ */
+function formatExecutionDetailsMarkdown(result) {
+  const summary = formatPlan(result.plan);
+  const body = `${formatDebugSummaryMarkdown(result)}\n\n${formatPlanBodyMarkdown(summary)}`;
+  return wrapInDetails(
+    `レビュー実行の内訳（選択 ${summary.selected.length} / スキップ ${summary.skipped.length}）`,
+    body
+  );
+}
+
+// Comparison provenance describes the local runner's working-tree diff, not
+// necessarily the pull request range. Selection is not evidence of LLM execution.
+function formatComparisonScopeMarkdown(result) {
+  const sha = (value) =>
+    typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(value)
+      ? `\`${value}\``
+      : '不明';
+  const rawCount =
+    Number.isInteger(result.rawChangedFileCount) && result.rawChangedFileCount >= 0
+      ? result.rawChangedFileCount
+      : '不明';
+  const selectedCount = Array.isArray(result.changedFiles) ? result.changedFiles.length : '不明';
+  const workingTree =
+    result.dirty === false
+      ? 'クリーン'
+      : result.dirty === true
+        ? '未コミットの変更あり（HEAD だけでは再現できない）'
+        : '不明';
+  return [
+    `- 比較の merge base（ローカルでの比較。PR の base とは限らない）: ${sha(result.mergeBase)}`,
+    `- チェックアウト中の HEAD: ${sha(result.commitSha)}（作業ツリー: ${workingTree}）`,
+    `- 変更ファイル数（除外前）: ${rawCount}`,
+    `- 選択ファイル数（除外・最適化後。実行カバレッジではない）: ${selectedCount}`,
+  ].join('\n');
+}
+
+function formatDebugSummaryMarkdown(result) {
+  const debug = result.reviewDebug ?? {};
+  const llmStatus = debug.llmUsed
+    ? `used (\`${debug.llmModel}\`)`
+    : debug.llmSkipped || debug.llmError
+      ? `skipped (${debug.llmSkipped || debug.llmError})`
+      : 'not used';
+
+  const plan = result.plan ?? {};
+  const plannerStatus = formatPlannerStatus(plan, { markdown: true });
+  const impactTags = Array.isArray(plan?.impactTags) ? plan.impactTags : [];
+  const impactSummary = impactTags.length ? impactTags.map((t) => `\`${t}\``).join(', ') : '`none`';
+
+  return [
+    `- LLM: ${llmStatus}`,
+    `- Planner: ${plannerStatus}`,
+    `- Impact tags: ${impactSummary}`,
+    formatComparisonScopeMarkdown(result),
+    `- トークン見積もり: ${result.tokenEstimate}`,
+  ].join('\n');
+}
+
+function formatPlannerStatus(plan, { markdown = false } = {}) {
+  const wrap = (value) => (markdown ? `\`${value}\`` : value);
+  const requested = Boolean(plan?.plannerRequested);
+  const mode = plan?.plannerMode || 'off';
+  if (!requested || mode === 'off') return wrap('off');
+  if (plan?.plannerSkipped) return `${wrap(mode)} skipped (${plan.plannerSkipped})`;
+  if (plan?.plannerFallback) {
+    const reason = plan?.plannerError || '';
+    return reason ? `${wrap(mode)} fallback (${reason})` : `${wrap(mode)} fallback`;
+  }
+  return plan?.plannerUsed ? `${wrap(mode)} used` : `${wrap(mode)} not used`;
+}
+
+function logPreview(title, text, maxLength, log, { leadingNewline = false } = {}) {
+  if (!text) return;
+  const preview = text.length > maxLength ? `${text.slice(0, maxLength)}...` : text;
+  const prefix = leadingNewline ? '\n' : '';
+  log(`${prefix}${title}:`);
+  log(preview);
+}
+
+function formatRiskSummaryMarkdown(plan) {
+  const risk = plan?.riskAssessment;
+  if (!risk) return '';
+  const badge =
+    risk.aggregateAction === 'require_human_review'
+      ? '🔴 require_human_review'
+      : risk.aggregateAction === 'escalate'
+        ? '🟡 escalate'
+        : '🟢 comment_only';
+  const lines = ['### リスク評価\n', '**判定**: ' + badge + '\n'];
+  if (risk.humanReviewFiles?.length) {
+    lines.push('**人間レビュー必須**:');
+    for (const f of risk.humanReviewFiles) lines.push('- ' + sanitizeForMarkdown(f));
+    lines.push('');
+  }
+  if (risk.escalatedFiles?.length) {
+    lines.push('**エスカレーション対象**:');
+    for (const f of risk.escalatedFiles) lines.push('- ' + sanitizeForMarkdown(f));
+    lines.push('');
+  }
+  return lines.join('\n');
+}
+
+/**
+ * #1067: true when no LLM key is configured (LLM review skipped) AND there are
+ * no static findings — i.e. the run would otherwise post a value-less boilerplate
+ * PR comment (skipped-skills list / impact tags / token estimate). Used to emit a
+ * single concise note instead.
+ */
+function isLlmlessEmptyReview(result) {
+  const debug = result?.reviewDebug ?? {};
+  const llmKeyMissing = typeof debug.llmSkipped === 'string' && /not set/i.test(debug.llmSkipped);
+  const noFindings = (result?.comments?.length ?? 0) === 0;
+  return llmKeyMissing && noFindings;
+}
+
+function isLlmFailedEmptyReview(result) {
+  const llmFailed = (0,_lib_review_coverage_mjs__WEBPACK_IMPORTED_MODULE_5__/* .classifyLlmAttempt */ .l1)(result?.reviewDebug) === 'failed';
+  const noComments = !Array.isArray(result?.comments) || result.comments.length === 0;
+  const noFindings = !Array.isArray(result?.findings) || result.findings.length === 0;
+  return llmFailed && noComments && noFindings;
+}
+
+function printMarkdownReport(result, phase) {
+  if (isLlmlessEmptyReview(result)) {
+    const surface =
+      result?.llmNotExecuted === true
+        ? `\n${formatHumanDecisionSurfaceMarkdown({ llmNotExecuted: true, hasAttentionRequired: true })}`
+        : '';
+    console.log(
+      `${COMMENT_MARKER}
+## River Review
+
+- フェーズ: \`${phase}\`
+- LLM レビュー未設定（\`ANTHROPIC_API_KEY\` / \`OPENAI_API_KEY\` / \`GOOGLE_API_KEY\` のいずれも未設定）のため静的チェックのみ実行し、**指摘はありません**。いずれか 1 つを設定すると LLM レビューが有効になり、リポジトリ固有の規約・差分スコープ等の観点でレビューします。${surface}
+
+${wrapInDetails('比較範囲とファイル選択', formatComparisonScopeMarkdown(result))}`
+    );
+    return;
+  }
+  // #1713 Slice 1: the JSON artifact is built exactly once. It carries the
+  // canonical decision AND emits the schema-validation warning on stderr, so a
+  // second call would both recompute and duplicate that warning.
+  const artifact = formatJsonOutput(result, phase);
+  const score = (0,_lib_scoring_engine_mjs__WEBPACK_IMPORTED_MODULE_2__/* .scoreReview */ .lS)(artifact.issues ?? []);
+  // formatJsonOutput already resolved the canonical verdict; reuse it so the
+  // Markdown headline and score section cannot drift from JSON/YAML/HTML
+  // (#1170 F3).
+  score.verdict = (0,_lib_scoring_engine_mjs__WEBPACK_IMPORTED_MODULE_2__/* .resolveVerdict */ .Cq)(artifact.decision, score.verdict);
+
+  // #1713 F1: one rendered set feeds the headline, the ✅ line, the priority
+  // summary and the section headings — they can no longer contradict each other.
+  const rendered = buildRenderedFindingSet(result);
+  const decisionSurfaceModel = buildHumanDecisionSurface({ rendered, artifact, result });
+  const decisionSurface = formatHumanDecisionSurfaceMarkdown(decisionSurfaceModel);
+  const findingSections = formatFindingsSectionsMarkdown(rendered);
+
+  const llmFailedEmpty = isLlmFailedEmptyReview(result);
+  // #2812: no unit reached the LLM, so the verdict and score are static-only
+  // reference values and must not read as a full-review auto-approve.
+  const llmNotExecuted = !llmFailedEmpty && result?.llmNotExecuted === true;
+  const header = llmFailedEmpty
+    ? `${COMMENT_MARKER}
+## River Review
+
+- フェーズ: \`${phase}\`
+- ⚠️ **LLM semantic review は未完了です。** LLM 実行エラー後の静的チェックでは最終指摘がありませんでした。
+- この結果は「指摘なし」「auto-approve」「マージ可能」を意味しません。LLM 経路を復旧して再レビューしてください。
+`
+    : llmNotExecuted
+      ? `${COMMENT_MARKER}
+## River Review
+
+- ⚠️ **LLM による意味レビューは未実行です。** 以下の判定とスコアは静的チェックのみの参考値です。
+- この結果は「指摘なし」「auto-approve」「マージ可能」を意味しません。LLM を実行して再レビューしてください。
+- 参考値（LLM 未実行）: ${formatHeadlineMarkdown(rendered, phase, score)}
+`
+      : `${COMMENT_MARKER}
+## River Review
+
+${formatHeadlineMarkdown(rendered, phase, score)}
+`;
+  const noBlockerNote = llmFailedEmpty
+    ? null
+    : formatNoBlockerNoteMarkdown(rendered, decisionSurfaceModel);
+  const riskSection = formatRiskSummaryMarkdown(result.plan);
+  const humanReviewSection = formatHumanReviewFilesMarkdown(result);
+  const teamLeadSection = formatTeamLeadReportMarkdown(result.teamLeadReport);
+  const prioritySummary = llmFailedEmpty
+    ? null
+    : formatPrioritySummaryMarkdown(rendered, result.classified);
+  const scoreSection = llmFailedEmpty || llmNotExecuted ? null : formatScoreSectionMarkdown(score);
+  const executionSection = formatExecutionDetailsMarkdown(result);
+  console.log(
+    [
+      header,
+      decisionSurface,
+      noBlockerNote,
+      riskSection,
+      humanReviewSection,
+      teamLeadSection,
+      ...findingSections,
+      prioritySummary,
+      scoreSection,
+      executionSection,
+    ]
+      .filter(Boolean)
+      .join('\n')
+  );
+}
+
+/**
+ * #1713 Slice 1: the one-line human-facing headline pinned to the top of the
+ * report — verdict, severity breakdown, score, phase. Every value it prints is
+ * already computed elsewhere (deriveRunGate via formatJsonOutput, scoreReview,
+ * the rendered set); this only lays them out. It never changes a verdict.
+ *
+ * F1: the counts come from the RENDERED set, so they always describe the
+ * sections printed below. F5: the suppressed count is deliberately absent —
+ * suppressed findings are not part of what is displayed, and "抑制 N 件" next
+ * to the visible counts read as "N of these are hidden". Its count and reason
+ * breakdown live in the 優先度サマリー block instead.
+ *
+ * @param {ReturnType<typeof buildRenderedFindingSet>} rendered
+ * @param {string} phase
+ * @param {{ overall: number, verdict: string }} score resolved score
+ * @returns {string}
+ */
+function formatHeadlineMarkdown(rendered, phase, score) {
+  const findingsPart =
+    rendered.total === 0
+      ? '指摘 0 件'
+      : `${formatSeverityBreakdown(rendered.counts)}（計 ${rendered.total} 件）`;
+
+  return [
+    `**判定: ${score.verdict}**`,
+    findingsPart,
+    `スコア ${score.overall}/100`,
+    `フェーズ \`${phase}\``,
+  ].join(' · ');
+}
+
+/**
+ * #1713 Slice 1: the "nothing blocks the merge" line. Returned only when the
+ * 要対応 section would otherwise be absent, so the reader never has to infer
+ * "no section" from a missing heading.
+ *
+ * F1: the strong form ("no findings at all") requires BOTH halves of the
+ * rendered set to be empty. Deriving it from `findings.length` let a run print
+ * it directly above a 要対応 section holding a blocker.
+ */
+function formatNoBlockerNoteMarkdown(rendered, decisionSurface = null) {
+  if (rendered.expanded.length > 0) return null;
+  // #2370: a positive "nothing needs attention" line must not sit under a
+  // Decision Surface that says human review, incomplete coverage, or blind
+  // spots still require attention. This is display-only; gate/decision are
+  // untouched.
+  if (decisionSurface?.hasAttentionRequired) return null;
+  if (rendered.collapsed.length === 0) return '✅ マージ前に対応が必要な指摘はありません。\n';
+  return '✅ マージ前必須（P1 / P2）の指摘はありません。軽微・参考の指摘のみです。\n';
+}
+
+/**
+ * #1713 Slice 1: files the risk map flagged as human-review-required. Split out
+ * of 優先度サマリー so it stays visible when that section is folded — it is a
+ * gate-relevant signal, not part of the count breakdown.
+ *
+ * F6: skipped when the リスク評価 section already listed the same paths under
+ * 人間レビュー必須 — `riskAssessment.humanReviewFiles` is derived from the same
+ * risk map, so printing both put the identical list on screen twice in a row.
+ */
+function formatHumanReviewFilesMarkdown(result) {
+  if (result.plan?.riskAssessment?.humanReviewFiles?.length) return null;
+  const humanReviewFiles = result.plan?.riskMap?.require_human_review ?? [];
+  if (!humanReviewFiles.length) return null;
+  return [
+    '> **Human review required**',
+    ...humanReviewFiles.map((f) => `> - ${sanitizeForMarkdown(f)}`),
+    '',
+  ].join('\n');
+}
+
+/**
+ * #1713 Slice 2: render the deterministic Tech Lead digest in markdown.
+ *
+ * Ported from `formatSummaryFromJson` in
+ * `runners/github-action/post-inline-comments.cjs`, whose rendering only ever
+ * reached the inline-comment surface that the `inline_comments` input gates off
+ * by default. `teamLeadReport` is null on a single-reviewer run (`--reviewers`
+ * absent), in which case every section here is omitted and the output is
+ * byte-identical to the Slice 1 output.
+ *
+ * Overlap rule with 要対応: `top3Findings` is a POINTER list — one line per
+ * finding (severity emoji + consensus badge + title + location). The full text
+ * (Finding / Evidence / Impact / Fix) is rendered exactly once, in 要対応 or in
+ * the collapsed 軽微・参考 block, and is never repeated here.
+ *
+ * Display-only: it must not override severity, `decision`, or `gate`.
+ */
+function formatTeamLeadReportMarkdown(teamLeadReport) {
+  if (!teamLeadReport) return null;
+  const lines = [];
+
+  const top3 = teamLeadReport.top3Findings ?? [];
+  if (top3.length > 0) {
+    lines.push(`### 優先確認の指摘 (${top3.length} 件)`, '');
+    for (const finding of top3) lines.push(formatTeamLeadPointer(finding));
+    lines.push('');
+  }
+
+  const buried = teamLeadReport.highSeveritySingles ?? [];
+  if (buried.length > 0) {
+    lines.push(`### 単独だが重い指摘 (${buried.length} 件)`, '');
+    for (const finding of buried) lines.push(formatTeamLeadPointer(finding));
+    lines.push('');
+  }
+
+  const consensus = teamLeadReport.consensusSummary;
+  if (consensus && consensus.total > 0) {
+    lines.push(
+      `_合意度: ★★★ 合意 ${consensus.consensus} / ★★ 複数 ${consensus.multi} / ★ 単独 ${consensus.single}（計 ${consensus.total} 件）_`,
+      ''
+    );
+  }
+
+  const blindSpots = teamLeadReport.blindSpots ?? [];
+  if (blindSpots.length > 0) {
+    const labels = blindSpots.map((b) => sanitizeForMarkdown(b.label)).join(', ');
+    lines.push(`_未実行のレビュー観点 (${blindSpots.length}): ${labels}_`, '');
+  }
+
+  const uncovered = teamLeadReport.uncoveredAreas ?? [];
+  if (uncovered.length > 0) {
+    lines.push('### 担当ロールの無い領域', '');
+    for (const area of uncovered) {
+      const files = (area.files ?? []).map((f) => sanitizeForMarkdown(f)).join(', ');
+      lines.push(`- ${sanitizeForMarkdown(area.reason)}: ${files}`);
+    }
+    lines.push('');
+  }
+
+  return lines.length ? lines.join('\n') : null;
+}
+
+function formatTeamLeadPointer(finding) {
+  const emoji = SEVERITY_EMOJI[(0,_lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .normalizeSeverity */ .lv)(finding.severity)] ?? '🔵';
+  const badge = formatConsensusBadge(finding.consensusLevel);
+  // F2: a code span is not a safe container — a backtick inside the path
+  // closes it and the rest is parsed as markup, so the path is neutralized
+  // like the finding bodies are.
+  const location = finding.file
+    ? ` (\`${neutralizeDetailsMarkup(finding.file)}${finding.lineStart ? `:${finding.lineStart}` : ''}\`)`
+    : '';
+  return `- ${emoji}${badge} **${sanitizeForMarkdown(finding.title)}**${location}`;
+}
+
+function formatConsensusBadge(consensusLevel) {
+  if (consensusLevel === 'consensus') return ' ★★★';
+  if (consensusLevel === 'multi') return ' ★★';
+  return '';
+}
+
+/**
+ * #1713 Slice 1: the P1〜P4 count table, folded into a `<details>` block whose
+ * summary already carries every count. The headline shows the same numbers in
+ * severity vocabulary; this keeps the priority vocabulary available without
+ * spending four visible lines on it.
+ *
+ * F1: the counts are derived from the same rendered set as the headline and the
+ * section headings, in the priority vocabulary (`severityToPriority`).
+ *
+ * F5: the suppression count is reported ONCE — here, next to its per-reason
+ * breakdown, and not in the headline. Suppressed findings are not displayed, so
+ * their count does not belong beside the counts of what is.
+ *
+ * #1857 / ADR-007: `classified.overflow` (the overview-cap overflow) is
+ * deliberately NOT reported here. The Markdown report does not apply the
+ * overview cap at all: `buildRenderedFindingSet` builds its entries from
+ * `result.comments` (`:350-355`), which review-engine keeps as the full emitted
+ * set — `findings` and `classified` are both derived from it 1:1
+ * (`src/lib/review-engine.mjs:701`). So every overflow finding is already
+ * printed in full, with its body, in the sections above. A line claiming those
+ * findings are hidden would send the reader looking for something that is on
+ * screen. The overflow stays observable through the run record
+ * (`overflowFindings` / `finalSummary.overflowCount`) and
+ * `debug.overviewCapOverflow`, which is where ADR-007's `observe` condition 3
+ * needs it. Truncating the display to the cap instead would be a behaviour
+ * change, and is out of scope here.
+ *
+ * @param {ReturnType<typeof buildRenderedFindingSet>} rendered
+ * @param {{suppressed?: object[]}|undefined} classified
+ */
+function formatPrioritySummaryMarkdown(rendered, classified) {
+  const counts = { P1: 0, P2: 0, P3: 0, P4: 0 };
+  for (const entry of rendered.entries) {
+    counts[(0,_lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .severityToPriority */ .nG)(entry.severity)]++;
+  }
+
+  const lines = [];
+
+  if (counts.P1 > 0) {
+    lines.push(`> **P1 (マージ前必須修正): ${counts.P1} 件**\n`);
+  }
+
+  lines.push(
+    `- P1 (must fix before merge): ${counts.P1} 件`,
+    `- P2 (should fix or waive): ${counts.P2} 件`,
+    `- P3 (recommended improvement): ${counts.P3} 件`,
+    `- P4 (informational): ${counts.P4} 件`
+  );
+
+  const suppressed = classified?.suppressed ?? [];
+  if (suppressed.length > 0) {
+    const reasonCounts = {};
+    for (const f of suppressed) {
+      reasonCounts[f.suppressReason] = (reasonCounts[f.suppressReason] ?? 0) + 1;
+    }
+    const topReasons = Object.entries(reasonCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([r, n]) => `${r}(${n})`)
+      .join(', ');
+    lines.push(`- 抑制済み: ${suppressed.length} 件 (主な理由: ${topReasons})`);
+  }
+
+  return wrapInDetails(
+    `優先度サマリー (P1 ${counts.P1} / P2 ${counts.P2} / P3 ${counts.P3} / P4 ${counts.P4})`,
+    lines.join('\n')
+  );
+}
+
+/**
+ * #1713 Slice 1: the per-axis score breakdown, folded into a `<details>` block.
+ * The overall score and the verdict are already in the headline; the five axis
+ * lines and the "reference value" caveat are the part a reader opens on demand.
+ *
+ * Takes the already-resolved score (printMarkdownReport builds the JSON
+ * artifact once) instead of recomputing it.
+ *
+ * @param {{ overall: number, verdict: string, axes: Record<string, number> }} score
+ * @returns {string}
+ */
+function formatScoreSectionMarkdown(score) {
+  const lines = [];
+  lines.push(`結果(スコア): **${score.overall}/100**`);
+  lines.push(`判定: **${score.verdict}**`);
+  lines.push('');
+  lines.push('内訳:');
+  for (const axis of _lib_scoring_rubric_mjs__WEBPACK_IMPORTED_MODULE_3__/* .AXES */ .gR) {
+    lines.push(`- ${_lib_scoring_rubric_mjs__WEBPACK_IMPORTED_MODULE_3__/* .AXIS_LABELS_JA */ .Sf[axis]}: ${score.axes[axis]}/100`);
+  }
+  lines.push('');
+  lines.push(
+    '> スコアは severity と axis から決定論的に算出された **参考値** (`derived: true`)。HITL レビューと併用してください。'
+  );
+  return wrapInDetails(`スコア内訳 (${score.overall}/100)`, lines.join('\n'));
+}
+
+/**
+ * #1045 A3 (#1141): human-readable explanation of which skills / gates / config
+ * tier were resolved for this run. A focused alias over the same deterministic
+ * resolution the planner already computed — printed to stderr so it never
+ * corrupts machine-readable stdout (json / yaml).
+ */
+function printExplain(result, { log = console.error } = {}) {
+  const summary = formatPlan(result?.plan ?? {});
+  log('\nResolution (--explain):');
+
+  // Config tier that won (CLI > repo-local > global > built-in default).
+  const sourceLabel =
+    result?.configSource === 'file'
+      ? 'repository-local'
+      : result?.configSource === 'global'
+        ? 'user-global'
+        : 'built-in default';
+  log(`- Config: ${sourceLabel}${result?.configPath ? ` (${result.configPath})` : ''}`);
+
+  // Skill / gate resolution.
+  log(
+    `- Planner: ${formatPlannerStatus(result?.plan ?? {})}` +
+      (result?.manualReviewMode ? ` / review mode: ${result.manualReviewMode}` : '')
+  );
+  if (summary.requests.length) {
+    log(`- Selection requests (not execution results): ${summary.requests.join(', ')}`);
+  }
+  if (summary.selected.length) {
+    log(`- Selected skills (${summary.selected.length}): ${summary.selected.join(', ')}`);
+  } else {
+    log('- Selected skills (0): none matched this diff');
+  }
+  if (summary.skipped.length) {
+    log(`- Skipped skills (${summary.skipped.length}):`);
+    summary.skipped.forEach((item) => {
+      log(`  - ${item.id}: ${item.reasons.join('; ')}`);
+    });
+  }
+}
+
+/**
+ * The per-finding fingerprints a caller needs in order to write a suppression
+ * (#1797). Both algorithms are printed because `river suppression add` takes
+ * one of them depending on `--fingerprint-algo`:
+ *
+ *   - `v1` (default): `finding.fingerprint` — no line, so the entry suppresses
+ *     every same-kind finding in the same file, and survives line drift.
+ *   - `v2`: `finding.fingerprintV2` — line-anchored, so only this occurrence is
+ *     suppressed, and the entry stops matching once the line shifts.
+ *
+ * Without this block the v2 value had no way of reaching the operator at all:
+ * `--fingerprint-algo v2` could only be fed a v1 hex, which produces an entry
+ * that matches nothing. `pages/guides/repo-wide-review.md` has stated that
+ * fingerprints are read off `--debug` since #687; until now they were not.
+ *
+ * Findings from artifacts produced before #1797 have no `fingerprintV2`; the
+ * column reads `-` rather than being silently omitted.
+ */
+function printFindingFingerprints(result, log) {
+  const findings = Array.isArray(result.findings) ? result.findings : [];
+  const withFingerprints = findings.filter((f) => f?.fingerprint);
+  if (withFingerprints.length === 0) return;
+  log('\nFinding fingerprints (for `river suppression add --fingerprint`):');
+  for (const f of withFingerprints) {
+    const line = f.lineStart ?? f.line;
+    const where = `${f.file ?? '<unknown>'}${Number.isInteger(line) && line >= 1 ? `:${line}` : ''}`;
+    log(`- v1 ${f.fingerprint} / v2 ${f.fingerprintV2 ?? '-'}  ${f.ruleId ?? 'unknown'}  ${where}`);
+  }
+  log('  (v2 は --fingerprint-algo v2 用。行に紐づくため、行がズレると抑制は外れる)');
+}
+
+function printDebugInfo(result, { log = console.log } = {}) {
+  const debug = result.reviewDebug ?? {};
+  const rawTokens = result.rawTokenEstimate ?? result.tokenEstimate;
+  const reduction = result.reduction ?? 0;
+  const plannerStatus = formatPlannerStatus(result.plan ?? {});
+  const impactTags = Array.isArray(result.plan?.impactTags) ? result.plan.impactTags : [];
+  log(`\nDebug info:
+- LLM: ${debug.llmUsed ? `used (\`${debug.llmModel}\`)` : debug.llmSkipped || debug.llmError || 'not used'}
+- Planner: ${plannerStatus}
+- Impact tags: ${impactTags.join(', ') || 'none'}
+- Token estimate (raw -> optimized): ${rawTokens} -> ${result.tokenEstimate} (${reduction}% reduction)
+- Prompt truncated: ${debug.promptTruncated ? 'yes' : 'no'}
+- Changed files (${result.changedFiles.length}): ${result.changedFiles.join(', ')}
+- Project rules: ${result.projectRules ? 'present' : 'none'}
+- Available contexts: ${(result.availableContexts || []).join(', ') || 'none'}
+- Available dependencies: ${
+    result.availableDependencies
+      ? result.availableDependencies.join(', ')
+      : 'not specified (skip disabled)'
+  }
+`);
+  if (debug.llmError) {
+    log(`LLM error: ${debug.llmError}`);
+    // T64: パース失敗時に生のLLM出力が見えず切り分けができなかったため、
+    // debug.rawLlmOutput があれば truncate してログに出す。
+    logPreview('Raw LLM output', debug.rawLlmOutput, MAX_RAW_LLM_OUTPUT_PREVIEW_LENGTH, log);
+  }
+  logPreview('Prompt preview', debug.promptPreview, MAX_PROMPT_PREVIEW_LENGTH, log);
+  logPreview(
+    'Project-specific review rules (preview)',
+    result.projectRules,
+    MAX_PROMPT_PREVIEW_LENGTH,
+    log,
+    { leadingNewline: true }
+  );
+  printFindingFingerprints(result, log);
+  if (result.plan?.skipped?.length) {
+    log('\nSkipped skills detail:');
+    result.plan.skipped.forEach((item) => {
+      const id = item.skill?.metadata?.id ?? item.skill?.id ?? '(unknown)';
+      log(`- ${id}: ${item.reasons.join('; ')}`);
+    });
+  }
+  log('\n--- diff preview ---');
+  log(result.diffText.split('\n').slice(0, MAX_DIFF_PREVIEW_LINES).join('\n'));
+}
+
+/**
+ * Lazily compiled validator for schemas/output.schema.json (draft 2020-12).
+ * Compiled once on first use; null if the schema cannot be loaded so a
+ * validation problem never breaks JSON output emission.
+ */
+let outputSchemaValidator;
+// Exported (not just used internally by validateOutputArtifact) so a canary
+// test can assert directly that schema loading succeeds — see #1599, where a
+// dist-only regression silently disabled validation because the failure mode
+// (falling back to null) is otherwise invisible from validateOutputArtifact's
+// return value alone.
+function getOutputSchemaValidator() {
+  if (outputSchemaValidator !== undefined) return outputSchemaValidator;
+  try {
+    // Pass the URL object straight to readFileSync instead of resolving it via
+    // fileURLToPath: readFileSync natively supports file: URLs, and this also
+    // sidesteps a dist-only regression (#1599) where ncc rewrites the `new
+    // URL(...)` expression into a plain path string
+    // (`__nccwpck_require2_.ab + "output.schema.json"`) — fileURLToPath then
+    // throws `TypeError [ERR_INVALID_URL]: Invalid URL` because that string is
+    // not a valid file: URL, while readFileSync accepts the plain path as-is.
+    const schemaPath = __nccwpck_require__.ab + "output.schema.json";
+    const reviewCoverageSchemaPath = __nccwpck_require__.ab + "review-coverage.schema.json";
+    const schema = JSON.parse((0,node_fs__WEBPACK_IMPORTED_MODULE_0__.readFileSync)(schemaPath, 'utf8'));
+    const reviewCoverageSchema = JSON.parse((0,node_fs__WEBPACK_IMPORTED_MODULE_0__.readFileSync)(reviewCoverageSchemaPath, 'utf8'));
+    const ajv = new ajv_dist_2020_js__WEBPACK_IMPORTED_MODULE_7__({ allErrors: true, strict: false });
+    ajv_formats__WEBPACK_IMPORTED_MODULE_6__(ajv);
+    // Keep review-coverage.schema.json as the single shape SSoT. output.schema
+    // references it by $id instead of copying the Review Coverage contract.
+    ajv.addSchema(reviewCoverageSchema);
+    outputSchemaValidator = ajv.compile(schema);
+  } catch (err) {
+    console.error(`Warning: could not load output.schema.json for validation: ${err.message}`);
+    outputSchemaValidator = null;
+  }
+  return outputSchemaValidator;
+}
+
+/**
+ * Validate a formatted artifact against output.schema.json at runtime and
+ * report violations to stderr (#1254). Reporting only — the artifact is still
+ * returned so a non-conforming LLM payload surfaces loudly instead of failing
+ * silently downstream.
+ */
+function validateOutputArtifact(artifact) {
+  const validate = getOutputSchemaValidator();
+  if (!validate) return;
+  if (!validate(artifact)) {
+    console.error(
+      `Warning: JSON output does not conform to schemas/output.schema.json:\n${JSON.stringify(
+        validate.errors,
+        null,
+        2
+      )}`
+    );
+  }
+}
+
+/**
+ * Format review result as JSON conforming to schemas/output.schema.json.
+ * Consumes the structured findings[] produced by the Finding Pipeline.
+ * Additively includes a top-level `decision` field derived from scoreReview verdict.
+ */
+function formatJsonOutput(result, phase) {
+  const issueCountBySeverity = { info: 0, minor: 0, major: 0, critical: 0 };
+  const issueCountByPhase = { upstream: 0, midstream: 0, downstream: 0 };
+
+  const issues = (result.findings ?? []).map((f) => {
+    issueCountBySeverity[f.severity]++;
+    issueCountByPhase[phase] = (issueCountByPhase[phase] ?? 0) + 1;
+    return {
+      id: f.id,
+      ruleId: f.ruleId,
+      reviewer: f.reviewer,
+      title: f.title,
+      message: f.message,
+      severity: f.severity,
+      confidence: f.confidence,
+      status: f.status,
+      evidence: f.evidence,
+      phase,
+      file: f.file,
+      ...(f.lineStart ? { line: f.lineStart } : {}),
+      ...(f.lineEnd && f.lineEnd !== f.lineStart ? { lineEnd: f.lineEnd } : {}),
+      ...(f.suggestion ? { suggestion: f.suggestion } : {}),
+      ...(f.consensusLevel ? { consensusLevel: f.consensusLevel } : {}),
+      // #1644 Phase 1: the JSON output is the artifact governed by
+      // output.schema.json, so `scope` must reach it for the schema field to be
+      // observable at all. This guard is the emission rule the yaml and html
+      // formatters now mirror (#1644 残件7): key present only when the finding
+      // carries a value.
+      ...(f.scope ? { scope: f.scope } : {}),
+      // #1666 (#1545 Phase 2): same reachability rule as `scope` — a schema
+      // field that stops at the finding object is an unreachable spec. Guard on
+      // Array.isArray + length (not truthiness) so neither an empty array nor a
+      // non-array value reaches the JSON artifact, where the schema requires an
+      // array. yaml/html surfaces stay unchanged (out of Phase 2).
+      ...(Array.isArray(f.criterionRefs) && f.criterionRefs.length > 0
+        ? { criterionRefs: f.criterionRefs }
+        : {}),
+      ...(Array.isArray(f.artifactRefs) && f.artifactRefs.length > 0
+        ? { artifactRefs: f.artifactRefs }
+        : {}),
+      ...(f.reviewerRole ? { reviewerRole: f.reviewerRole } : {}),
+      ...(Array.isArray(f.sourceExecutionIds) && f.sourceExecutionIds.length > 0
+        ? { sourceExecutionIds: f.sourceExecutionIds }
+        : {}),
+    };
+  });
+
+  const priorityCounts = { P1: 0, P2: 0, P3: 0, P4: 0 };
+  for (const f of result.findings ?? []) {
+    const p = (0,_lib_finding_factory_mjs__WEBPACK_IMPORTED_MODULE_1__/* .severityToPriority */ .nG)(f.severity);
+    priorityCounts[p]++;
+  }
+  const prioritySummary = {
+    counts: priorityCounts,
+    requiresImmediateAttention: priorityCounts.P1 > 0,
+  };
+
+  const summary = { issueCountBySeverity, issueCountByPhase, prioritySummary };
+  const riskAssessment = result.plan?.riskAssessment;
+  if (riskAssessment) {
+    summary.riskSummary = {
+      aggregateAction: riskAssessment.aggregateAction,
+      escalatedFiles: riskAssessment.escalatedFiles,
+      humanReviewFiles: riskAssessment.humanReviewFiles,
+    };
+  }
+  // Gate + decision derivation shared with the run-record audit trail
+  // (#1350 S3): extracted to src/lib/run-gate.mjs so the persisted record
+  // and the JSON output always carry the same gate.
+  const { decision, gate } = (0,_lib_run_gate_mjs__WEBPACK_IMPORTED_MODULE_4__/* .deriveRunGate */ .C)(result);
+
+  // #1689 review B3: reviewer roles cut off by the per-role timeout were only
+  // observable in-process (`reviewerResults` / `debug`), both of which this
+  // formatter drops — so from the CLI a timed-out role was indistinguishable
+  // from a role that found nothing. Emit the role names at the top level, and
+  // only when non-empty so an untouched run keeps its exact previous shape.
+  const timedOutRoles = (result.reviewerResults ?? [])
+    .filter((r) => r?.timedOut === true)
+    .map((r) => r.role);
+
+  const artifact = {
+    issues,
+    summary,
+    ...(decision !== undefined ? { decision } : {}),
+    ...(gate ? { gate } : {}),
+    // #2812: gate.inputs carries llmNotExecuted only under the opt-in, and
+    // gate.inputs.reviewExecuted does not mean the LLM ran, so expose the fact.
+    llmNotExecuted: result.llmNotExecuted === true,
+    ...(timedOutRoles.length > 0 ? { timedOutRoles } : {}),
+    ...(result.reviewCoverage ? { reviewCoverage: result.reviewCoverage } : {}),
+    ...(result.teamLeadReport ? { teamLeadReport: result.teamLeadReport } : {}),
+  };
+  validateOutputArtifact(artifact);
+  return artifact;
+}
+
+function countChangedLines(files) {
+  let lines = 0;
+  for (const file of files ?? []) {
+    for (const hunk of file.hunks ?? []) {
+      lines += (hunk.lines ?? []).filter((l) => l.startsWith('+') || l.startsWith('-')).length;
+    }
+  }
+  return lines;
+}
+
+
+/***/ }),
+
 /***/ 4281:
 /***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
 
@@ -49664,6 +50965,138 @@ async function loadProjectRulesDigest(repoRoot, options = {}) {
 
 /***/ }),
 
+/***/ 594:
+/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
+
+/* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
+/* harmony export */   C: () => (/* binding */ deriveRunGate)
+/* harmony export */ });
+/* unused harmony export noReviewerRoleSucceeded */
+/* harmony import */ var _scoring_engine_mjs__WEBPACK_IMPORTED_MODULE_0__ = __nccwpck_require__(9487);
+/* harmony import */ var _loop_signal_mjs__WEBPACK_IMPORTED_MODULE_1__ = __nccwpck_require__(4702);
+/* harmony import */ var _gate_decision_mjs__WEBPACK_IMPORTED_MODULE_2__ = __nccwpck_require__(2773);
+/**
+ * Gate derivation for `river run` results (Epic #1347 S3 / #1350).
+ *
+ * Extracted from cli.mjs formatJsonOutput so the same derivation feeds both
+ * the JSON output artifact and the persisted run record (result store) —
+ * the audit trail must record the same gate the consumer saw.
+ *
+ * The `river run` path performs no plan-text human-approval scan, so
+ * humanApprovalRequired is always false here (documented in
+ * schemas/output.schema.json); riskMapDigest is likewise null on this path.
+ */
+
+
+
+
+
+/**
+ * True when reviewer-role orchestration ran but NOT ONE role produced a result
+ * (every role failed or was cut off by the per-role timeout) — #1689 review B2.
+ *
+ * The orchestrator is fail-soft by design: a slow role is dropped and the run
+ * continues on the survivors. With zero survivors there are no survivors to
+ * continue on, so the run has an empty findings list for the same reason a
+ * crashed reviewer would — "the review did not happen", not "the diff is
+ * clean". Scoring cannot tell those apart (both are `findings: []`), so the
+ * distinction has to come from `reviewerResults`.
+ *
+ * Returns false when orchestration did not run at all (`--reviewers` absent →
+ * null/empty), leaving the single-reviewer path's behavior untouched.
+ *
+ * @param {Array<{status?: string}>|null|undefined} reviewerResults
+ * @returns {boolean}
+ */
+function noReviewerRoleSucceeded(reviewerResults) {
+  if (!Array.isArray(reviewerResults) || reviewerResults.length === 0) return false;
+  return !reviewerResults.some((r) => r?.status === 'fulfilled');
+}
+
+/**
+ * Derive `{ decision, gate }` for a runLocalReview result. Both fields are
+ * undefined on derivation failure (same fail-soft contract as
+ * finalizeArtifact — the caller's output must never break on scoring).
+ *
+ * @param {object} result - runLocalReview result
+ * @returns {{ decision: string|undefined, gate: object|undefined }}
+ */
+function deriveRunGate(result) {
+  // Defensive (PR #1372 gemini): a null/undefined result yields the same
+  // fail-soft shape instead of throwing on property access.
+  if (result == null || typeof result !== 'object') {
+    return { decision: undefined, gate: undefined };
+  }
+  // #1689 review B2: an all-roles-failed run must not score as a clean review.
+  // Computed once and applied to BOTH outputs — the verdict a human reads and
+  // the gate a bot obeys have to agree, or one of them becomes a bypass.
+  const reviewerRolesAllFailed = noReviewerRoleSucceeded(result.reviewerResults);
+
+  let decision;
+  if (reviewerRolesAllFailed) {
+    // Zero executed reviewers over zero findings is a vacuous perfect score.
+    // Force the conservative verdict instead of letting scoreReview() call it
+    // `auto-approve`.
+    decision = 'human-review-required';
+  } else {
+    try {
+      decision = (0,_scoring_engine_mjs__WEBPACK_IMPORTED_MODULE_0__/* .resolveVerdict */ .Cq)(result.decision, (0,_scoring_engine_mjs__WEBPACK_IMPORTED_MODULE_0__/* .scoreReview */ .lS)(result.findings ?? []).verdict);
+    } catch {
+      if (typeof result.decision === 'string' && result.decision.length > 0) {
+        decision = result.decision;
+      }
+    }
+  }
+
+  let gate;
+  try {
+    const findings = result.findings ?? [];
+    const riskAssessment = result.plan?.riskAssessment;
+    const loopSignal = (0,_loop_signal_mjs__WEBPACK_IMPORTED_MODULE_1__/* .deriveLoopSignalFromArtifact */ .KF)({ decision, findings });
+    gate = (0,_gate_decision_mjs__WEBPACK_IMPORTED_MODULE_2__/* .deriveGateDecision */ .RF)({
+      loopSignal,
+      decision,
+      humanApprovalRequired: false,
+      riskAction: riskAssessment?.aggregateAction,
+      blockingFindings: findings.filter(
+        (f) => f != null && (f.severity === 'critical' || f.severity === 'major')
+      ).length,
+      changedFiles: result.changedFiles ?? [],
+      // #1689 review B2: reuse the existing rule 6b (`NOT_EXECUTED` → NO_GO)
+      // cliff rather than inventing a second "review did not happen" concept —
+      // a run where every reviewer role failed or timed out did not execute a
+      // review, whatever the process exit status said.
+      reviewExecuted: result.status === 'ok' && result.dryRun !== true && !reviewerRolesAllFailed,
+      artifactStatus: result.status ?? null,
+      riskMapPresent: riskAssessment != null,
+      riskMapDigest: null,
+      // Epic #1347 S4 (#1351): deterministic strict_block → unconditional NO_GO.
+      strictBlock: result.strictBlock === true,
+      // Epic #1347 §11.8 (c2) (#1401): deterministic gate could not run → rule 5c
+      // ESCALATE. False unless the double-gated executor was opted in (§11.6).
+      deterministicUnrunnable: result.deterministicUnrunnable === true,
+      // #2337 (opt-in, default OFF): an execution that did not cover every
+      // REQUIRED review unit is not a clean review. Reduced by the SSoT
+      // predicate so this site and review-plan's gateContext cannot drift.
+      coverageIncomplete: (0,_gate_decision_mjs__WEBPACK_IMPORTED_MODULE_2__/* .coverageIncompleteForGate */ .p4)(result.reviewCoverage, process.env),
+      // #2441 (opt-in RIVER_GATE_REQUIRE_LLM=1, default OFF).
+      llmNotExecuted: (0,_gate_decision_mjs__WEBPACK_IMPORTED_MODULE_2__/* .llmNotExecutedForGate */ .us)(result.llmNotExecuted, process.env),
+      criticIncomplete: (0,_gate_decision_mjs__WEBPACK_IMPORTED_MODULE_2__/* .criticValidationIncompleteForGate */ .aN)(
+        result.reviewDebug?.findingCritic ?? result.reviewDebug?.execution?.findingCritic,
+        process.env
+      ),
+      config: result.config ?? {},
+    });
+  } catch {
+    // leave gate unset on derivation failure
+  }
+
+  return { decision, gate };
+}
+
+
+/***/ }),
+
 /***/ 9946:
 /***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
 
@@ -50168,6 +51601,9 @@ const ALLOWLIST_TOKENS = Object.freeze([
   'fake-key',
 ]);
 
+// Only a complete sample value exempts a password assignment (#2203).
+const PASSWORD_SAMPLES = new Set([...ALLOWLIST_TOKENS, 'example-value']);
+
 const ALLOWLIST_RE = new RegExp(
   ALLOWLIST_TOKENS.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'),
   'i'
@@ -50195,6 +51631,7 @@ const STRUCTURED_CREDENTIAL_IDS = new Set([
   // Explicit user allowlists continue to override these strict formats.
   'urlUserInfo',
   'awsSecretKey',
+  'passwordAssignment', // Built-in samples are checked against the captured value.
 ]);
 // Even published AWS documentation tokens are masked by default. A caller
 // may explicitly allowlist a known sample, but that choice must not silently
@@ -50313,21 +51750,19 @@ const ASSIGNMENT_PATTERNS = [
   {
     id: 'passwordAssignment',
     regex:
-      /(["']?)\b(password|passwd|pwd)\b\1(\s*[:=]\s*)("[^"\n]{4,}"|'[^'\n]{4,}'|[^\s'"`,;)\]}&]{4,})/gi,
-    redact: (_m, quote, name, sep, value) => {
+      /(\b(?:const|let|var)[ \t]+)?(["']?)\b(password|passwd|pwd)\b\2(\s*[:=]\s*)("[^"\n]{4,}"|'[^'\n]{4,}'|[^\s'"`,;)\]}&]{4,})/gi,
+    redact: (_m, declaration, quote, name, sep, value) => {
       if (NON_SECRET_PWD_NAMES.has(name)) return null;
       // Lowercase pwd is ambiguous: it is used for a password AND for a
       // working-directory setting. Exempt only unquoted absolute paths under
       // conventional workdir roots. Other pwd values still get masked.
       if (isRecognizablePwdWorkingDirectory(name, sep, value)) return null;
-      // A compact `password=value` in an env/config/query string is more
-      // likely to be a literal than an identifier reference. Keep spaced
-      // assignments and colon-style source-code declarations conservative.
-      if (!isCredentialLiteral(value, { compactEquals: sep === '=' })) return null;
+      if (!isCredentialLiteral(value, sep, declaration)) return null;
       const valueQuote = value[0];
       const quoted = (valueQuote === '"' || valueQuote === "'") && value.endsWith(valueQuote);
+      if (PASSWORD_SAMPLES.has((quoted ? value.slice(1, -1) : value).toLowerCase())) return null;
       const replacement = REPLACEMENT('passwordAssignment');
-      return `${quote}${name}${quote}${sep}${quoted ? valueQuote : ''}${replacement}${quoted ? valueQuote : ''}`;
+      return `${declaration ?? ''}${quote}${name}${quote}${sep}${quoted ? valueQuote : ''}${replacement}${quoted ? valueQuote : ''}`;
     },
   },
 ];
@@ -50350,10 +51785,9 @@ const REFERENCE_EXPRESSION_RE = /^[A-Za-z_$][\w$]*(?:\.[\w$]+)+$/;
 // (`hashedPassword`) or snake_case (`user_password`), letters only. A literal
 // credential is not spelled like a symbol, so this shape is a reference to
 // one. Deliberately NOT a generic identifier regex: that also covers
-// digit-bearing leaked passwords such as hunter2. Whitespace-separated
-// and colon-style source assignments remain conservative about digit-free
-// identifiers. Compact password=value is a security-biased exception that
-// masks more credential forms but can hide ambiguous code references.
+// digit-bearing leaked passwords such as hunter2. Bare equals assignments
+// may contain literal credentials regardless of spacing. Keep identifiers
+// in declarations and colon-style references readable.
 const IDENTIFIER_SHAPED_RE =
   /^(?:[A-Za-z][a-z]*(?:[A-Z][a-z]*)+|[A-Za-z_$][A-Za-z_$]*[_$][A-Za-z_$]*)$/;
 // Names that match the `pwd` alternative but never hold a password: `PWD` and
@@ -50382,31 +51816,32 @@ function isRecognizablePwdWorkingDirectory(name, sep, value) {
   );
 }
 
-function isCredentialLiteral(raw, { compactEquals = false } = {}) {
+function isCredentialLiteral(raw, separator, declaration) {
+  const equals = separator.trim() === '=';
   const quoted = /^(["']).*\1$/s.test(raw);
   const value = raw.replace(/^["']/, '').replace(/["']$/, '').trim();
   if (value.length < 4) return false;
   if (NON_CREDENTIAL_VALUE_RE.test(value)) return false;
   // `<your-password>`, `${DB_PASSWORD}`, `{{ password }}`, `*****`
-  if (/^[<{$*]/.test(value)) return false;
+  if (/^[<{]/.test(value) || /^\$\{|^\$[A-Z_][A-Z0-9_]*$|^\*+$/.test(value)) return false;
   if (REFERENCE_EXPRESSION_RE.test(value)) return false;
   // The remaining shapes are only ambiguous when the value is unquoted. A
   // quoted value is a literal by construction, so `"password": "hashedX"`
   // stays redacted while `password: hashedX` in a diff does not.
   if (!quoted) {
-    // Prose, not a value: `password: 8文字以上を推奨します`. A credential that
-    // reaches a config file or a URL is ASCII.
+    // Colon-style prose such as `password: 8文字以上を推奨します` is common.
     // eslint-disable-next-line no-control-regex
-    if (/[^\x00-\x7f]/.test(value)) return false;
+    if (!equals && /[^\x00-\x7f]/.test(value)) return false;
     // `getPassword(` — the value class stops before `)`, so a call site is
     // recognised by the opening paren alone. Redacting it would also leave
     // the stray `)` behind and break the syntax the reviewer is reading.
     // Preserve function-call expressions even when there is no whitespace
     // around '='. A non-identifier literal such as 'P@ss(word1' is different.
-    if (value.includes('(') && (!compactEquals || /^[A-Za-z_$][\w$.]*\(/.test(value))) {
+    if (value.includes('(') && (!equals || /^[A-Za-z_$][\w$.]*\(/.test(value))) {
       return false;
     }
-    if (IDENTIFIER_SHAPED_RE.test(value) && !compactEquals) return false;
+    if (IDENTIFIER_SHAPED_RE.test(value) && (!equals || (declaration && separator !== '=')))
+      return false;
   }
   return true;
 }
@@ -50537,7 +51972,10 @@ function redactText(text, opts = {}) {
         /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#\s@]*:[^/?#\s@]+@[^/?#\s@]+/.test(m);
       const exemptFromBuiltInAllowlist =
         STRUCTURED_CREDENTIAL_IDS.has(id) || credentialBearingDatabaseUrl;
-      if (exemptFromBuiltInAllowlist ? extraAllow?.test(m) : skipMatch(m)) return m;
+      // The first passwordAssignment capture is declaration context, not part
+      // of the key/value pair that callers can explicitly allowlist.
+      const candidate = id === 'passwordAssignment' && groups[0] ? m.slice(groups[0].length) : m;
+      if (exemptFromBuiltInAllowlist ? extraAllow?.test(candidate) : skipMatch(candidate)) return m;
       if (redact) {
         const replaced = redact(m, ...extractCaptureGroups(groups));
         if (replaced == null) return m;
@@ -112036,17 +113474,51 @@ function buildConsensusSummary(findings) {
  * Tech Lead 統合レポートを生成する。
  * LLM 呼び出しなし。全て deterministic な計算。
  *
- * @param {{ findings: object[], reviewerResults: object[] }} params
- * @returns {{ top3Findings: object[], blindSpots: object[], consensusSummary: object }}
+ * @param {{ findings: object[], reviewerResults: object[], fileTypes?: object }} params
+ * @returns {{ top3Findings: object[], highSeveritySingles?: object[], uncoveredAreas?: object[], blindSpots: object[], consensusSummary: object }}
  */
-function synthesizeTeamLeadReport({ findings = [], reviewerResults = [] }) {
+function synthesizeTeamLeadReport({ findings = [], reviewerResults = [], fileTypes }) {
   const executedRoles = reviewerResults.filter(isRoleCovered).map((r) => r.role);
   const sorted = sortFindingsByPriority(findings);
-  return {
-    top3Findings: sorted.slice(0, 3),
+  const top3Findings = sorted.slice(0, 3);
+  const report = {
+    top3Findings,
     blindSpots: detectBlindSpots(executedRoles),
     consensusSummary: buildConsensusSummary(findings),
   };
+  const buried = sorted.slice(3).filter(isHighSeveritySingle);
+  if (buried.length > 0) report.highSeveritySingles = buried;
+  const uncovered = detectUncoveredAreas(fileTypes);
+  if (uncovered.length > 0) report.uncoveredAreas = uncovered;
+  return report;
+}
+
+/**
+ * 変更に含まれるのに、専門に見るロールが REVIEWER_ROLES に無い領域を返す（#3173）。
+ * 判定は file-classifier の migration 分類だけを使う。security-scanner が
+ * 実行されても DB を専門に見るロールではないので、出す。
+ */
+function detectUncoveredAreas(fileTypes) {
+  const migrations = fileTypes?.migration ?? [];
+  if (migrations.length === 0) return [];
+  return [
+    {
+      area: 'database',
+      files: [...migrations],
+      reason: 'DB マイグレーションを専門に見るロールがありません',
+    },
+  ];
+}
+
+/**
+ * top3 に入らなかった critical / major の single を別枠で見せるための判定（#3173）。
+ * consensusLevel が severity より優先する top3 の順は変えない。
+ */
+function isHighSeveritySingle(f) {
+  return (
+    (f.consensusLevel ?? 'single') === 'single' &&
+    (f.severity === 'critical' || f.severity === 'major')
+  );
 }
 
 // EXTERNAL MODULE: ./src/lib/review-coverage.mjs
@@ -112424,8 +113896,10 @@ function computeAutoSelection(fileTypes, riskAssessment, signals) {
     add('dependency-reviewer', 'files:manifest-or-lockfile');
   }
 
-  const appList = fileTypes?.app ?? [];
-  if (appList.some((f) => RE_FRONTEND_FILE.test(normalizePath(f)))) {
+  // `app` covers only src/ and runners/, so other layouts (e.g. Laravel
+  // resources/views/) land in `unknown` (#3080).
+  const uiCandidates = [...(fileTypes?.app ?? []), ...(fileTypes?.unknown ?? [])];
+  if (uiCandidates.some((f) => RE_FRONTEND_FILE.test(normalizePath(f)))) {
     add('frontend-reviewer', 'files:ui-or-styling');
   }
 
@@ -112452,7 +113926,8 @@ function computeAutoSelection(fileTypes, riskAssessment, signals) {
 
 // Sub-classification patterns for auto role selection (#1196 S3). These refine
 // the coarse file-classifier buckets (config/app/infra) without changing them.
-const RE_FRONTEND_FILE = /\.(?:tsx|jsx|css|scss|sass|less|vue|svelte)$/;
+const RE_FRONTEND_FILE =
+  /\.(?:tsx|jsx|css|scss|sass|less|vue|svelte|blade\.php|html|twig|erb|hbs|mjml)$/;
 
 // Null-safe path helpers: list elements may be non-strings in malformed input.
 function normalizePath(f) {
@@ -113186,6 +114661,7 @@ async function runReviewerOrchestration({
   const teamLeadReport = synthesizeTeamLeadReport({
     findings: finalFindings,
     reviewerResults,
+    fileTypes,
   });
 
   return {
@@ -116393,1389 +117869,8 @@ async function doctorLocalReview({
   };
 }
 
-// EXTERNAL MODULE: ./src/lib/scoring/engine.mjs
-var engine = __nccwpck_require__(9487);
-// EXTERNAL MODULE: ./src/lib/scoring/rubric.mjs
-var rubric = __nccwpck_require__(5034);
-// EXTERNAL MODULE: ./src/lib/gate-decision.mjs
-var gate_decision = __nccwpck_require__(2773);
-;// CONCATENATED MODULE: ./src/lib/run-gate.mjs
-/**
- * Gate derivation for `river run` results (Epic #1347 S3 / #1350).
- *
- * Extracted from cli.mjs formatJsonOutput so the same derivation feeds both
- * the JSON output artifact and the persisted run record (result store) —
- * the audit trail must record the same gate the consumer saw.
- *
- * The `river run` path performs no plan-text human-approval scan, so
- * humanApprovalRequired is always false here (documented in
- * schemas/output.schema.json); riskMapDigest is likewise null on this path.
- */
-
-
-
-
-
-/**
- * True when reviewer-role orchestration ran but NOT ONE role produced a result
- * (every role failed or was cut off by the per-role timeout) — #1689 review B2.
- *
- * The orchestrator is fail-soft by design: a slow role is dropped and the run
- * continues on the survivors. With zero survivors there are no survivors to
- * continue on, so the run has an empty findings list for the same reason a
- * crashed reviewer would — "the review did not happen", not "the diff is
- * clean". Scoring cannot tell those apart (both are `findings: []`), so the
- * distinction has to come from `reviewerResults`.
- *
- * Returns false when orchestration did not run at all (`--reviewers` absent →
- * null/empty), leaving the single-reviewer path's behavior untouched.
- *
- * @param {Array<{status?: string}>|null|undefined} reviewerResults
- * @returns {boolean}
- */
-function noReviewerRoleSucceeded(reviewerResults) {
-  if (!Array.isArray(reviewerResults) || reviewerResults.length === 0) return false;
-  return !reviewerResults.some((r) => r?.status === 'fulfilled');
-}
-
-/**
- * Derive `{ decision, gate }` for a runLocalReview result. Both fields are
- * undefined on derivation failure (same fail-soft contract as
- * finalizeArtifact — the caller's output must never break on scoring).
- *
- * @param {object} result - runLocalReview result
- * @returns {{ decision: string|undefined, gate: object|undefined }}
- */
-function deriveRunGate(result) {
-  // Defensive (PR #1372 gemini): a null/undefined result yields the same
-  // fail-soft shape instead of throwing on property access.
-  if (result == null || typeof result !== 'object') {
-    return { decision: undefined, gate: undefined };
-  }
-  // #1689 review B2: an all-roles-failed run must not score as a clean review.
-  // Computed once and applied to BOTH outputs — the verdict a human reads and
-  // the gate a bot obeys have to agree, or one of them becomes a bypass.
-  const reviewerRolesAllFailed = noReviewerRoleSucceeded(result.reviewerResults);
-
-  let decision;
-  if (reviewerRolesAllFailed) {
-    // Zero executed reviewers over zero findings is a vacuous perfect score.
-    // Force the conservative verdict instead of letting scoreReview() call it
-    // `auto-approve`.
-    decision = 'human-review-required';
-  } else {
-    try {
-      decision = (0,engine/* resolveVerdict */.Cq)(result.decision, (0,engine/* scoreReview */.lS)(result.findings ?? []).verdict);
-    } catch {
-      if (typeof result.decision === 'string' && result.decision.length > 0) {
-        decision = result.decision;
-      }
-    }
-  }
-
-  let gate;
-  try {
-    const findings = result.findings ?? [];
-    const riskAssessment = result.plan?.riskAssessment;
-    const loopSignal = (0,loop_signal/* deriveLoopSignalFromArtifact */.KF)({ decision, findings });
-    gate = (0,gate_decision/* deriveGateDecision */.RF)({
-      loopSignal,
-      decision,
-      humanApprovalRequired: false,
-      riskAction: riskAssessment?.aggregateAction,
-      blockingFindings: findings.filter(
-        (f) => f != null && (f.severity === 'critical' || f.severity === 'major')
-      ).length,
-      changedFiles: result.changedFiles ?? [],
-      // #1689 review B2: reuse the existing rule 6b (`NOT_EXECUTED` → NO_GO)
-      // cliff rather than inventing a second "review did not happen" concept —
-      // a run where every reviewer role failed or timed out did not execute a
-      // review, whatever the process exit status said.
-      reviewExecuted: result.status === 'ok' && result.dryRun !== true && !reviewerRolesAllFailed,
-      artifactStatus: result.status ?? null,
-      riskMapPresent: riskAssessment != null,
-      riskMapDigest: null,
-      // Epic #1347 S4 (#1351): deterministic strict_block → unconditional NO_GO.
-      strictBlock: result.strictBlock === true,
-      // Epic #1347 §11.8 (c2) (#1401): deterministic gate could not run → rule 5c
-      // ESCALATE. False unless the double-gated executor was opted in (§11.6).
-      deterministicUnrunnable: result.deterministicUnrunnable === true,
-      // #2337 (opt-in, default OFF): an execution that did not cover every
-      // REQUIRED review unit is not a clean review. Reduced by the SSoT
-      // predicate so this site and review-plan's gateContext cannot drift.
-      coverageIncomplete: (0,gate_decision/* coverageIncompleteForGate */.p4)(result.reviewCoverage, process.env),
-      // #2441 (opt-in RIVER_GATE_REQUIRE_LLM=1, default OFF).
-      llmNotExecuted: (0,gate_decision/* llmNotExecutedForGate */.us)(result.llmNotExecuted, process.env),
-      criticIncomplete: (0,gate_decision/* criticValidationIncompleteForGate */.aN)(
-        result.reviewDebug?.findingCritic ?? result.reviewDebug?.execution?.findingCritic,
-        process.env
-      ),
-      config: result.config ?? {},
-    });
-  } catch {
-    // leave gate unset on derivation failure
-  }
-
-  return { decision, gate };
-}
-
-// EXTERNAL MODULE: ./node_modules/ajv/dist/2020.js
-var _2020 = __nccwpck_require__(2210);
-// EXTERNAL MODULE: ./node_modules/ajv-formats/dist/index.js
-var ajv_formats_dist = __nccwpck_require__(2815);
-;// CONCATENATED MODULE: ./src/cli/render.mjs
-// Shared CLI render / output helpers.
-//
-// Extracted verbatim from src/cli.mjs as part of the CLI dispatch refactor
-// (split main() into per-subcommand handlers). These helpers are shared by the
-// `doctor` and default `run` handlers and by cli.mjs itself, so they live in a
-// standalone module to avoid a circular import between cli.mjs and the command
-// handlers. Behavior, messages, and exit codes are unchanged; only the enclosing
-// module and the relative import depth differ from the original inline code.
-
-
-
-
-
-
-
-
-
-const MAX_PROMPT_PREVIEW_LENGTH = 800;
-const MAX_RAW_LLM_OUTPUT_PREVIEW_LENGTH = 1500;
-const MAX_DIFF_PREVIEW_LINES = 200;
-const COMMENT_MARKER = '<!-- river-review -->';
-
-/**
- * #1713: severity vocabulary for the human-facing markdown digest.
- *
- * The label set and their ordering are NOT redefined here — they are derived
- * from `SEVERITY_RANK` (the severity SSoT in finding-factory), so this module
- * cannot drift into a second ordering. Only the emoji are local.
- *
- * The same emoji mapping also exists in
- * `runners/github-action/post-inline-comments.cjs`, which is a standalone
- * `actions/github-script` runner: it is CommonJS, is not bundled by
- * `npm run build:action`, and cannot import ESM from `src/`. Sharing one
- * constant across that boundary is a separate change (see #1713 follow-ups).
- */
-const SEVERITY_EMOJI = { critical: '🔴', major: '🟠', minor: '🟡', info: 'ℹ️' };
-const SEVERITY_ORDER = Object.keys(finding_factory/* SEVERITY_RANK */.f3).sort(
-  (a, b) => finding_factory/* SEVERITY_RANK */.f3[b] - finding_factory/* SEVERITY_RANK */.f3[a]
-);
-/**
- * Progressive-disclosure boundary: `major` and above (= P1 / P2 via
- * `severityToPriority`) stay expanded; `minor` / `info` are folded into a
- * `<details>` block. Nothing is dropped or truncated — folding is not hiding.
- */
-const EXPAND_FROM_RANK = finding_factory/* SEVERITY_RANK */.f3.major;
-
-function printHintLines(lines = []) {
-  const hints = lines.filter(Boolean);
-  if (!hints.length) return;
-  console.error('\nHints:');
-  hints.forEach((line) => console.error(`- ${line}`));
-}
-
-function formatPlan(plan) {
-  // Defensive defaults: a plan may arrive without selected/skipped (e.g. an
-  // empty `{}` from `--explain` when no plan was computed). Never throw.
-  const selected = (plan?.selected ?? []).map((skill) => skill.metadata?.id ?? skill.id);
-  const skipped = (plan?.skipped ?? []).map((item) => ({
-    id: item.skill?.metadata?.id ?? item.skill?.id,
-    reasons: item.reasons ?? [],
-  }));
-  const reasonCounts = skipped.reduce((acc, item) => {
-    (item.reasons || []).forEach((reason) => {
-      acc.set(reason, (acc.get(reason) ?? 0) + 1);
-    });
-    return acc;
-  }, new Map());
-  const requests = (plan?.selectionRequests ?? []).map(({ id, reason }) => `${reason} → ${id}`);
-  return { selected, skipped, reasonCounts, requests };
-}
-
-function printPlan(plan) {
-  const summary = formatPlan(plan);
-  if (summary.requests.length) {
-    console.log(`Selection requests (not execution results): ${summary.requests.join(', ')}`);
-  }
-  if (summary.selected.length) {
-    console.log(`Selected skills (${summary.selected.length}): ${summary.selected.join(', ')}`);
-  } else {
-    console.log('Selected skills (0): none matched this diff');
-  }
-  if (summary.skipped.length) {
-    console.log('Skipped skills:');
-    summary.skipped.forEach((item) => {
-      console.log(`- ${item.id}: ${item.reasons.join('; ')}`);
-    });
-    if (summary.reasonCounts.size) {
-      console.log('Skip reasons summary:');
-      for (const [reason, count] of summary.reasonCounts.entries()) {
-        console.log(`- ${reason}: ${count}`);
-      }
-    }
-  }
-}
-
-function printComments(comments) {
-  if (!comments.length) {
-    console.log('No review comments generated.');
-    return;
-  }
-  console.log('Review comments:');
-  comments.forEach((comment) => {
-    console.log(`- ${comment.file}:${comment.line}: ${comment.message}`);
-  });
-}
-
-function formatMessageForMarkdown(message) {
-  // #1666: import the label set instead of re-listing it here. The local copy
-  // had drifted — `Suggestion`, `Scope`, and the traceability refs were never
-  // broken onto their own bullet, so they ran into the preceding field.
-  const labels = finding_factory/* RESERVED_FINDING_LABELS */.FP;
-  let result = message;
-  for (const label of labels) {
-    result = result.replace(new RegExp(`\\s*${label}:`, 'g'), `\n  - **${label}:**`);
-  }
-  return result;
-}
-
-function groupCommentsBySkill(entries) {
-  return (entries ?? []).reduce((groups, entry) => {
-    const key = entry.comment.skillId || '';
-    (groups[key] = groups[key] || []).push(entry);
-    return groups;
-  }, {});
-}
-
-/**
- * Markdown インジェクション対策: 特殊文字をエスケープ
- */
-function sanitizeForMarkdown(text) {
-  if (!text) return '';
-  return String(text)
-    .replace(/[\\`*_{}[\]()#+\-.!|<>]/g, '\\$&')
-    .replace(/\n/g, ' ');
-}
-
-/**
- * #1644: markdown marks `pre-existing` only, unlike JSON / YAML / HTML which
- * emit whichever value the finding carries.
- *
- * The asymmetry is deliberate. `in-diff` is both the default and the fail-safe
- * for a missing or unknown value (DEFAULT_FINDING_SCOPE in
- * src/lib/finding-factory.mjs), so every engine-produced finding carries a
- * scope and marking both values would put a badge on every line of the PR
- * comment while distinguishing nothing. The consumer need this issue describes
- * is the opposite one: spotting the findings that should NOT drive changes in
- * this PR. Marking only the non-default value serves that with no added noise.
- * The structured surfaces keep both values because a machine reader cannot tell
- * "absent because in-diff" from "absent because the producer predates the
- * field".
- */
-function formatScopeMarkerMarkdown(scope) {
-  return scope === 'pre-existing' ? ' _(pre-existing)_' : '';
-}
-
-/**
- * #1915 A: the resolved `scope` is the only scope this line may state.
- *
- * `comment.scope` is the verifier's verdict and the mark above is drawn from
- * it, while `comment.message` still carries the reviewer's self-reported
- * `Scope:` label — which the verifier is allowed to overrule. Rendering both
- * put `_(pre-existing)_` and `**Scope:** in-diff` inside one bullet. The
- * resolved value wins, so the self-report is dropped from the body; when the
- * finding carries no resolved scope the self-report is the only scope
- * information available and is left in place.
- */
-function bodyForMarkdown(comment) {
-  return comment.scope ? (0,finding_factory/* stripSelfReportedScope */._2)(comment.message) : comment.message;
-}
-
-function formatCommentLine(entry) {
-  const comment = entry.comment ?? entry;
-  return `- \`${neutralizeDetailsMarkup(comment.file)}:${comment.line}\`${formatScopeMarkerMarkdown(
-    comment.scope
-  )}${neutralizeDetailsMarkup(formatMessageForMarkdown(bodyForMarkdown(comment)))}`;
-}
-
-/**
- * #1713: render finding entries, grouped by skill.
- *
- * Entries are `{ comment, severity }` (F1: severity comes from the single
- * rendered set, never re-derived here). Ordering is severity-first so the
- * section body matches its own heading — the group with the highest severity
- * comes first, and inside a group the highest severity comes first. `skillId`
- * is the tie-break so the output stays deterministic (F4).
- *
- * @param {Array<{comment: object, severity: string}>} entries
- * @returns {string}
- */
-function formatCommentsMarkdown(entries) {
-  if (!entries?.length) return '_No findings._';
-
-  const bySeverityDesc = (a, b) =>
-    (finding_factory/* SEVERITY_RANK */.f3[b.severity] ?? EXPAND_FROM_RANK) -
-    (finding_factory/* SEVERITY_RANK */.f3[a.severity] ?? EXPAND_FROM_RANK);
-
-  // スキル単位でグループ化
-  const bySkill = groupCommentsBySkill(entries);
-  const groups = Object.entries(bySkill);
-
-  // スキルIDがないグループのみの場合は従来形式
-  if (groups.length === 1 && groups[0][0] === '') {
-    return [...entries].sort(bySeverityDesc).map(formatCommentLine).join('\n');
-  }
-
-  const maxRank = (items) =>
-    items.reduce(
-      (rank, item) => Math.max(rank, finding_factory/* SEVERITY_RANK */.f3[item.severity] ?? EXPAND_FROM_RANK),
-      -1
-    );
-
-  // severity 降順 → skillId 昇順で出力順序を安定化
-  groups.sort((a, b) => maxRank(b[1]) - maxRank(a[1]) || a[0].localeCompare(b[0]));
-
-  // スキル単位でセクション化
-  return groups
-    .map(([skillId, items]) => {
-      // skillId をサニタイズして Markdown インジェクションを防止
-      const safeSkillId = sanitizeForMarkdown(skillId);
-      const header = skillId ? `#### 🔍 ${safeSkillId}` : '#### その他';
-      const body = [...items].sort(bySeverityDesc).map(formatCommentLine).join('\n');
-      return `${header}\n${body}`;
-    })
-    .join('\n\n');
-}
-
-/**
- * #1713 (F2): neutralize `<details>` / `<summary>` markup in free-form text so
- * it cannot restructure the report.
- *
- * BOTH directions matter. A closing tag lets folded text escape the block it
- * sits in; an OPENING tag is worse — every following section sinks one level
- * deeper and the document ends with an unclosed block, so the rest of the
- * report silently disappears behind a collapsed triangle. Applied at the text
- * boundaries (finding message, file path, top3 pointer) rather than only at the
- * `<details>` wrapper, because the expanded 要対応 section and the Tech Lead
- * digest never pass through that wrapper.
- *
- * Only `<` is escaped, so the text is preserved in full — nothing is deleted or
- * truncated. A code span may show it as the literal `&lt;details>` rather than
- * decoding the entity; finding bodies must not carry raw HTML in the first
- * place (review-policy §2.5).
- *
- * @param {string} text
- * @returns {string}
- */
-function neutralizeDetailsMarkup(text) {
-  return String(text ?? '').replace(/<(\/?)(details|summary)\b/gi, '&lt;$1$2');
-}
-
-/**
- * #1713: wrap a body in a collapsible `<details>` block.
- *
- * The blank line after `</summary>` is load-bearing: GitHub only renders the
- * markdown inside a details block when it is separated from the summary by an
- * empty line. `summary` must always carry a count so the reader can decide
- * whether to expand without expanding.
- *
- * @param {string} summary summary label, including a count
- * @param {string} body full markdown body (never truncated)
- * @returns {string}
- */
-function wrapInDetails(summary, body) {
-  // Defense in depth: the free-form text inside `body` was already neutralized
-  // at its own boundary (formatCommentLine / the top3 pointer), so this pass is
-  // a no-op for it and only covers repo-controlled strings such as skill ids.
-  return `<details>\n<summary>${summary}</summary>\n\n${neutralizeDetailsMarkup(body)}\n\n</details>\n`;
-}
-
-/**
- * #1713: `**🔴 1 / 🟠 3**`-style breakdown, highest severity first. Severities
- * with a zero count are omitted so a clean run does not print four zeroes.
- *
- * @param {Record<string, number>} countsBySeverity
- * @returns {string}
- */
-function formatSeverityBreakdown(countsBySeverity) {
-  return SEVERITY_ORDER.filter((severity) => (countsBySeverity[severity] ?? 0) > 0)
-    .map((severity) => `${SEVERITY_EMOJI[severity]} ${countsBySeverity[severity]}`)
-    .join(' / ');
-}
-
-function countEntriesBySeverity(entries) {
-  const counts = {};
-  for (const entry of entries ?? []) {
-    counts[entry.severity] = (counts[entry.severity] ?? 0) + 1;
-  }
-  return counts;
-}
-
-/**
- * #1713: comments carry no severity of their own — the structured findings do.
- * `review-engine.mjs` builds `findings` from `comments` 1:1 and then re-sorts
- * the findings, so the two lists cannot be zipped by index; the join has to be
- * by content. Suppression filters both lists together (local-runner.mjs), so a
- * rendered comment normally has a matching finding.
- */
-function commentSeverityKey({ ruleId, file, line, message }) {
-  return [ruleId || 'unknown', file ?? '', line ?? '', message ?? ''].join('\u0000');
-}
-
-function buildCommentSeverityIndex(findings) {
-  const index = new Map();
-  for (const finding of findings ?? []) {
-    const key = commentSeverityKey({
-      ruleId: finding.ruleId,
-      file: finding.file,
-      line: finding.lineStart,
-      message: finding.message,
-    });
-    if (!index.has(key)) index.set(key, finding.severity);
-  }
-  return index;
-}
-
-function severityOfComment(comment, index) {
-  const key = commentSeverityKey({
-    ruleId: comment.skillId,
-    file: comment.file,
-    line: comment.line ?? null,
-    message: comment.message,
-  });
-  // Two fail-safes, both toward `major` (= expanded):
-  //   - an unmatched comment has no finding to read a severity from
-  //   - a severity outside the four-word vocabulary would otherwise fall out of
-  //     the breakdown entirely and print an empty `· （計 N 件）·` (F7)
-  // normalizeSeverity is the SSoT for both the vocabulary and that direction.
-  return (0,finding_factory/* normalizeSeverity */.lv)(index.get(key) ?? 'major');
-}
-
-/**
- * #1713 (F1): build THE set every human-facing section is derived from.
- *
- * The headline counts, the ✅ safety statement, the priority summary and the
- * section headings must all describe the findings the reader can actually see
- * below them. `result.comments` is what gets rendered; `result.findings` is a
- * different set on the `--reviewers` path (mergeFindings de-duplicates the
- * findings while `allComments` is concatenated as-is) and after suppression
- * (which drops a comment only on a fingerprint match). Deriving the headline
- * from one and the sections from the other produced "✅ no findings" printed
- * directly above a 要対応 section holding a blocker, so both now come from here.
- *
- * The verdict and the score are deliberately NOT derived from this set — they
- * stay canonical (deriveRunGate / scoreReview over `findings`), because a
- * display concern must never move a gate.
- *
- * @param {object} result runLocalReview result
- */
-function buildRenderedFindingSet(result) {
-  const index = buildCommentSeverityIndex(result.findings);
-  const entries = (result.comments ?? []).map((comment) => ({
-    comment,
-    severity: severityOfComment(comment, index),
-  }));
-  const expanded = entries.filter((e) => finding_factory/* SEVERITY_RANK */.f3[e.severity] >= EXPAND_FROM_RANK);
-  const collapsed = entries.filter((e) => finding_factory/* SEVERITY_RANK */.f3[e.severity] < EXPAND_FROM_RANK);
-  return {
-    entries,
-    expanded,
-    collapsed,
-    total: entries.length,
-    counts: countEntriesBySeverity(entries),
-    expandedCounts: countEntriesBySeverity(expanded),
-    collapsedCounts: countEntriesBySeverity(collapsed),
-  };
-}
-
-/**
- * #2370: build the display-only Human Decision Surface from already-canonical
- * review state.
- *
- * This function is intentionally a projection, not a judge:
- * - actionRequiredCount comes from the exact rendered set (#1713)
- * - humanReviewRequired only reflects existing decision / gate / risk-map state
- * - coverage and blind spots are surfaced as-is
- *
- * It must never change decision, gate, severity, disposition, or finding truth.
- */
-function buildHumanDecisionSurface({ rendered, artifact, result }) {
-  const riskAssessmentFiles = result?.plan?.riskAssessment?.humanReviewFiles ?? [];
-  const riskMapFiles = result?.plan?.riskMap?.require_human_review ?? [];
-  const humanReviewFiles = new Set([...riskAssessmentFiles, ...riskMapFiles].filter(Boolean));
-
-  const coverage = result?.reviewCoverage ?? artifact?.reviewCoverage ?? null;
-  const units = Array.isArray(coverage?.units) ? coverage.units : [];
-  const incompleteUnits = units.filter((unit) => unit?.status !== 'completed');
-  const failedUnits = incompleteUnits.filter((unit) => unit?.status === 'failed');
-  const timedOutUnits = incompleteUnits.filter((unit) => unit?.status === 'timed_out');
-  const blindSpots = Array.isArray(result?.teamLeadReport?.blindSpots)
-    ? result.teamLeadReport.blindSpots
-    : [];
-
-  const actionRequiredCount = rendered?.expanded?.length ?? 0;
-  const humanReviewRequired =
-    artifact?.decision === 'human-review-required' ||
-    artifact?.gate?.decision === 'ESCALATE' ||
-    result?.plan?.riskAssessment?.aggregateAction === 'require_human_review' ||
-    humanReviewFiles.size > 0;
-
-  const coverageStatus = coverage?.status ?? null;
-  const coverageIncomplete = coverageStatus !== null && coverageStatus !== 'complete';
-  // #2812: no unit reached the LLM, so a clean surface would read as a full review.
-  const llmNotExecuted = result?.llmNotExecuted === true;
-
-  return {
-    actionRequiredCount,
-    llmNotExecuted,
-    humanReviewRequired,
-    humanReviewFileCount: humanReviewFiles.size,
-    coverageStatus,
-    incompleteUnitCount: incompleteUnits.length,
-    failedUnitCount: failedUnits.length,
-    timedOutUnitCount: timedOutUnits.length,
-    blindSpotCount: blindSpots.length,
-    hasAttentionRequired:
-      actionRequiredCount > 0 ||
-      humanReviewRequired ||
-      coverageIncomplete ||
-      blindSpots.length > 0 ||
-      llmNotExecuted,
-  };
-}
-
-/**
- * #2370: L1 Decision Surface. It contains only counts / existing state pointers;
- * the full findings, risk details, coverage evidence, and provenance remain in
- * the existing L2/L3 surfaces below.
- */
-function formatHumanDecisionSurfaceMarkdown(surface) {
-  if (!surface?.hasAttentionRequired) return null;
-
-  const lines = ['### 判断が必要な項目', ''];
-
-  if (surface.llmNotExecuted) {
-    lines.push('- LLM による意味レビュー: **未実行**（静的チェックのみ）');
-  }
-
-  if (surface.actionRequiredCount > 0) {
-    lines.push(`- 要対応: **${surface.actionRequiredCount} 件**`);
-  }
-
-  if (surface.humanReviewRequired) {
-    const fileSuffix =
-      surface.humanReviewFileCount > 0 ? `（対象ファイル ${surface.humanReviewFileCount} 件）` : '';
-    lines.push(`- 人間レビュー: **必須**${fileSuffix}`);
-  }
-
-  if (surface.coverageStatus && surface.coverageStatus !== 'complete') {
-    const details = [];
-    if (surface.incompleteUnitCount > 0) {
-      details.push(`未完了 ${surface.incompleteUnitCount} unit`);
-    }
-    if (surface.failedUnitCount > 0) {
-      details.push(`failed ${surface.failedUnitCount}`);
-    }
-    if (surface.timedOutUnitCount > 0) {
-      details.push(`timeout ${surface.timedOutUnitCount}`);
-    }
-    const suffix = details.length > 0 ? `（${details.join('、')}）` : '';
-    lines.push(`- レビュー網羅性: **${surface.coverageStatus}**${suffix}`);
-  }
-
-  if (surface.blindSpotCount > 0) {
-    lines.push(`- 未実行のレビュー観点: **${surface.blindSpotCount} 件**`);
-  }
-
-  return `${lines.join('\n')}\n`;
-}
-
-/**
- * #1713 Slice 1: split findings at the `major` boundary. `critical` / `major`
- * render expanded under 要対応; `minor` / `info` are folded into a `<details>`
- * block that keeps their full text.
- *
- * @param {ReturnType<typeof buildRenderedFindingSet>} rendered
- * @returns {string[]}
- */
-function formatFindingsSectionsMarkdown(rendered) {
-  const sections = [];
-  if (rendered.expanded.length) {
-    sections.push(
-      `### 要対応 (${rendered.expanded.length} 件: ${formatSeverityBreakdown(rendered.expandedCounts)})\n\n${formatCommentsMarkdown(rendered.expanded)}\n`
-    );
-  }
-  if (rendered.collapsed.length) {
-    sections.push(
-      wrapInDetails(
-        `軽微・参考の指摘 (${rendered.collapsed.length} 件: ${formatSeverityBreakdown(rendered.collapsedCounts)})`,
-        formatCommentsMarkdown(rendered.collapsed)
-      )
-    );
-  }
-  return sections;
-}
-
-/**
- * #1713 Slice 1: the selected / skipped skill listing, folded into the
- * execution `<details>` block instead of being printed at full height.
- */
-function formatPlanBodyMarkdown(summary) {
-  const selected = summary.selected.length
-    ? summary.selected.map((id) => `- \`${id}\``).join('\n')
-    : '- _none_';
-  const lines = [`**選択されたスキル (${summary.selected.length})**`, '', selected];
-  if (summary.requests.length) {
-    lines.push(
-      '',
-      '**選択要求（実行結果とは別）**',
-      '',
-      ...summary.requests.map((request) => `- ${request}`)
-    );
-  }
-  if (summary.skipped.length) {
-    lines.push(
-      '',
-      `**スキップされたスキル (${summary.skipped.length})**`,
-      '',
-      summary.skipped.map((item) => `- \`${item.id}\`: ${item.reasons.join('; ')}`).join('\n')
-    );
-  }
-  return lines.join('\n');
-}
-
-/**
- * #1713 Slice 1: LLM / planner / impact-tag / skill-selection execution log,
- * collapsed behind one summary line. This is the review *log*, not the review
- * *result*, so it must not sit above the verdict.
- */
-function formatExecutionDetailsMarkdown(result) {
-  const summary = formatPlan(result.plan);
-  const body = `${formatDebugSummaryMarkdown(result)}\n\n${formatPlanBodyMarkdown(summary)}`;
-  return wrapInDetails(
-    `レビュー実行の内訳（選択 ${summary.selected.length} / スキップ ${summary.skipped.length}）`,
-    body
-  );
-}
-
-// Comparison provenance describes the local runner's working-tree diff, not
-// necessarily the pull request range. Selection is not evidence of LLM execution.
-function formatComparisonScopeMarkdown(result) {
-  const sha = (value) =>
-    typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(value)
-      ? `\`${value}\``
-      : '不明';
-  const rawCount =
-    Number.isInteger(result.rawChangedFileCount) && result.rawChangedFileCount >= 0
-      ? result.rawChangedFileCount
-      : '不明';
-  const selectedCount = Array.isArray(result.changedFiles) ? result.changedFiles.length : '不明';
-  const workingTree =
-    result.dirty === false
-      ? 'クリーン'
-      : result.dirty === true
-        ? '未コミットの変更あり（HEAD だけでは再現できない）'
-        : '不明';
-  return [
-    `- 比較の merge base（ローカルでの比較。PR の base とは限らない）: ${sha(result.mergeBase)}`,
-    `- チェックアウト中の HEAD: ${sha(result.commitSha)}（作業ツリー: ${workingTree}）`,
-    `- 変更ファイル数（除外前）: ${rawCount}`,
-    `- 選択ファイル数（除外・最適化後。実行カバレッジではない）: ${selectedCount}`,
-  ].join('\n');
-}
-
-function formatDebugSummaryMarkdown(result) {
-  const debug = result.reviewDebug ?? {};
-  const llmStatus = debug.llmUsed
-    ? `used (\`${debug.llmModel}\`)`
-    : debug.llmSkipped || debug.llmError
-      ? `skipped (${debug.llmSkipped || debug.llmError})`
-      : 'not used';
-
-  const plan = result.plan ?? {};
-  const plannerStatus = formatPlannerStatus(plan, { markdown: true });
-  const impactTags = Array.isArray(plan?.impactTags) ? plan.impactTags : [];
-  const impactSummary = impactTags.length ? impactTags.map((t) => `\`${t}\``).join(', ') : '`none`';
-
-  return [
-    `- LLM: ${llmStatus}`,
-    `- Planner: ${plannerStatus}`,
-    `- Impact tags: ${impactSummary}`,
-    formatComparisonScopeMarkdown(result),
-    `- トークン見積もり: ${result.tokenEstimate}`,
-  ].join('\n');
-}
-
-function formatPlannerStatus(plan, { markdown = false } = {}) {
-  const wrap = (value) => (markdown ? `\`${value}\`` : value);
-  const requested = Boolean(plan?.plannerRequested);
-  const mode = plan?.plannerMode || 'off';
-  if (!requested || mode === 'off') return wrap('off');
-  if (plan?.plannerSkipped) return `${wrap(mode)} skipped (${plan.plannerSkipped})`;
-  if (plan?.plannerFallback) {
-    const reason = plan?.plannerError || '';
-    return reason ? `${wrap(mode)} fallback (${reason})` : `${wrap(mode)} fallback`;
-  }
-  return plan?.plannerUsed ? `${wrap(mode)} used` : `${wrap(mode)} not used`;
-}
-
-function logPreview(title, text, maxLength, log, { leadingNewline = false } = {}) {
-  if (!text) return;
-  const preview = text.length > maxLength ? `${text.slice(0, maxLength)}...` : text;
-  const prefix = leadingNewline ? '\n' : '';
-  log(`${prefix}${title}:`);
-  log(preview);
-}
-
-function formatRiskSummaryMarkdown(plan) {
-  const risk = plan?.riskAssessment;
-  if (!risk) return '';
-  const badge =
-    risk.aggregateAction === 'require_human_review'
-      ? '🔴 require_human_review'
-      : risk.aggregateAction === 'escalate'
-        ? '🟡 escalate'
-        : '🟢 comment_only';
-  const lines = ['### リスク評価\n', '**判定**: ' + badge + '\n'];
-  if (risk.humanReviewFiles?.length) {
-    lines.push('**人間レビュー必須**:');
-    for (const f of risk.humanReviewFiles) lines.push('- ' + sanitizeForMarkdown(f));
-    lines.push('');
-  }
-  if (risk.escalatedFiles?.length) {
-    lines.push('**エスカレーション対象**:');
-    for (const f of risk.escalatedFiles) lines.push('- ' + sanitizeForMarkdown(f));
-    lines.push('');
-  }
-  return lines.join('\n');
-}
-
-/**
- * #1067: true when no LLM key is configured (LLM review skipped) AND there are
- * no static findings — i.e. the run would otherwise post a value-less boilerplate
- * PR comment (skipped-skills list / impact tags / token estimate). Used to emit a
- * single concise note instead.
- */
-function isLlmlessEmptyReview(result) {
-  const debug = result?.reviewDebug ?? {};
-  const llmKeyMissing = typeof debug.llmSkipped === 'string' && /not set/i.test(debug.llmSkipped);
-  const noFindings = (result?.comments?.length ?? 0) === 0;
-  return llmKeyMissing && noFindings;
-}
-
-function isLlmFailedEmptyReview(result) {
-  const llmFailed = (0,review_coverage/* classifyLlmAttempt */.l1)(result?.reviewDebug) === 'failed';
-  const noComments = !Array.isArray(result?.comments) || result.comments.length === 0;
-  const noFindings = !Array.isArray(result?.findings) || result.findings.length === 0;
-  return llmFailed && noComments && noFindings;
-}
-
-function printMarkdownReport(result, phase) {
-  if (isLlmlessEmptyReview(result)) {
-    const surface =
-      result?.llmNotExecuted === true
-        ? `\n${formatHumanDecisionSurfaceMarkdown({ llmNotExecuted: true, hasAttentionRequired: true })}`
-        : '';
-    console.log(
-      `${COMMENT_MARKER}
-## River Review
-
-- フェーズ: \`${phase}\`
-- LLM レビュー未設定（\`ANTHROPIC_API_KEY\` / \`OPENAI_API_KEY\` / \`GOOGLE_API_KEY\` のいずれも未設定）のため静的チェックのみ実行し、**指摘はありません**。いずれか 1 つを設定すると LLM レビューが有効になり、リポジトリ固有の規約・差分スコープ等の観点でレビューします。${surface}
-
-${wrapInDetails('比較範囲とファイル選択', formatComparisonScopeMarkdown(result))}`
-    );
-    return;
-  }
-  // #1713 Slice 1: the JSON artifact is built exactly once. It carries the
-  // canonical decision AND emits the schema-validation warning on stderr, so a
-  // second call would both recompute and duplicate that warning.
-  const artifact = formatJsonOutput(result, phase);
-  const score = (0,engine/* scoreReview */.lS)(artifact.issues ?? []);
-  // formatJsonOutput already resolved the canonical verdict; reuse it so the
-  // Markdown headline and score section cannot drift from JSON/YAML/HTML
-  // (#1170 F3).
-  score.verdict = (0,engine/* resolveVerdict */.Cq)(artifact.decision, score.verdict);
-
-  // #1713 F1: one rendered set feeds the headline, the ✅ line, the priority
-  // summary and the section headings — they can no longer contradict each other.
-  const rendered = buildRenderedFindingSet(result);
-  const decisionSurfaceModel = buildHumanDecisionSurface({ rendered, artifact, result });
-  const decisionSurface = formatHumanDecisionSurfaceMarkdown(decisionSurfaceModel);
-  const findingSections = formatFindingsSectionsMarkdown(rendered);
-
-  const llmFailedEmpty = isLlmFailedEmptyReview(result);
-  // #2812: no unit reached the LLM, so the verdict and score are static-only
-  // reference values and must not read as a full-review auto-approve.
-  const llmNotExecuted = !llmFailedEmpty && result?.llmNotExecuted === true;
-  const header = llmFailedEmpty
-    ? `${COMMENT_MARKER}
-## River Review
-
-- フェーズ: \`${phase}\`
-- ⚠️ **LLM semantic review は未完了です。** LLM 実行エラー後の静的チェックでは最終指摘がありませんでした。
-- この結果は「指摘なし」「auto-approve」「マージ可能」を意味しません。LLM 経路を復旧して再レビューしてください。
-`
-    : llmNotExecuted
-      ? `${COMMENT_MARKER}
-## River Review
-
-- ⚠️ **LLM による意味レビューは未実行です。** 以下の判定とスコアは静的チェックのみの参考値です。
-- この結果は「指摘なし」「auto-approve」「マージ可能」を意味しません。LLM を実行して再レビューしてください。
-- 参考値（LLM 未実行）: ${formatHeadlineMarkdown(rendered, phase, score)}
-`
-      : `${COMMENT_MARKER}
-## River Review
-
-${formatHeadlineMarkdown(rendered, phase, score)}
-`;
-  const noBlockerNote = llmFailedEmpty
-    ? null
-    : formatNoBlockerNoteMarkdown(rendered, decisionSurfaceModel);
-  const riskSection = formatRiskSummaryMarkdown(result.plan);
-  const humanReviewSection = formatHumanReviewFilesMarkdown(result);
-  const teamLeadSection = formatTeamLeadReportMarkdown(result.teamLeadReport);
-  const prioritySummary = llmFailedEmpty
-    ? null
-    : formatPrioritySummaryMarkdown(rendered, result.classified);
-  const scoreSection = llmFailedEmpty || llmNotExecuted ? null : formatScoreSectionMarkdown(score);
-  const executionSection = formatExecutionDetailsMarkdown(result);
-  console.log(
-    [
-      header,
-      decisionSurface,
-      noBlockerNote,
-      riskSection,
-      humanReviewSection,
-      teamLeadSection,
-      ...findingSections,
-      prioritySummary,
-      scoreSection,
-      executionSection,
-    ]
-      .filter(Boolean)
-      .join('\n')
-  );
-}
-
-/**
- * #1713 Slice 1: the one-line human-facing headline pinned to the top of the
- * report — verdict, severity breakdown, score, phase. Every value it prints is
- * already computed elsewhere (deriveRunGate via formatJsonOutput, scoreReview,
- * the rendered set); this only lays them out. It never changes a verdict.
- *
- * F1: the counts come from the RENDERED set, so they always describe the
- * sections printed below. F5: the suppressed count is deliberately absent —
- * suppressed findings are not part of what is displayed, and "抑制 N 件" next
- * to the visible counts read as "N of these are hidden". Its count and reason
- * breakdown live in the 優先度サマリー block instead.
- *
- * @param {ReturnType<typeof buildRenderedFindingSet>} rendered
- * @param {string} phase
- * @param {{ overall: number, verdict: string }} score resolved score
- * @returns {string}
- */
-function formatHeadlineMarkdown(rendered, phase, score) {
-  const findingsPart =
-    rendered.total === 0
-      ? '指摘 0 件'
-      : `${formatSeverityBreakdown(rendered.counts)}（計 ${rendered.total} 件）`;
-
-  return [
-    `**判定: ${score.verdict}**`,
-    findingsPart,
-    `スコア ${score.overall}/100`,
-    `フェーズ \`${phase}\``,
-  ].join(' · ');
-}
-
-/**
- * #1713 Slice 1: the "nothing blocks the merge" line. Returned only when the
- * 要対応 section would otherwise be absent, so the reader never has to infer
- * "no section" from a missing heading.
- *
- * F1: the strong form ("no findings at all") requires BOTH halves of the
- * rendered set to be empty. Deriving it from `findings.length` let a run print
- * it directly above a 要対応 section holding a blocker.
- */
-function formatNoBlockerNoteMarkdown(rendered, decisionSurface = null) {
-  if (rendered.expanded.length > 0) return null;
-  // #2370: a positive "nothing needs attention" line must not sit under a
-  // Decision Surface that says human review, incomplete coverage, or blind
-  // spots still require attention. This is display-only; gate/decision are
-  // untouched.
-  if (decisionSurface?.hasAttentionRequired) return null;
-  if (rendered.collapsed.length === 0) return '✅ マージ前に対応が必要な指摘はありません。\n';
-  return '✅ マージ前必須（P1 / P2）の指摘はありません。軽微・参考の指摘のみです。\n';
-}
-
-/**
- * #1713 Slice 1: files the risk map flagged as human-review-required. Split out
- * of 優先度サマリー so it stays visible when that section is folded — it is a
- * gate-relevant signal, not part of the count breakdown.
- *
- * F6: skipped when the リスク評価 section already listed the same paths under
- * 人間レビュー必須 — `riskAssessment.humanReviewFiles` is derived from the same
- * risk map, so printing both put the identical list on screen twice in a row.
- */
-function formatHumanReviewFilesMarkdown(result) {
-  if (result.plan?.riskAssessment?.humanReviewFiles?.length) return null;
-  const humanReviewFiles = result.plan?.riskMap?.require_human_review ?? [];
-  if (!humanReviewFiles.length) return null;
-  return [
-    '> **Human review required**',
-    ...humanReviewFiles.map((f) => `> - ${sanitizeForMarkdown(f)}`),
-    '',
-  ].join('\n');
-}
-
-/**
- * #1713 Slice 2: render the deterministic Tech Lead digest in markdown.
- *
- * Ported from `formatSummaryFromJson` in
- * `runners/github-action/post-inline-comments.cjs`, whose rendering only ever
- * reached the inline-comment surface that the `inline_comments` input gates off
- * by default. `teamLeadReport` is null on a single-reviewer run (`--reviewers`
- * absent), in which case every section here is omitted and the output is
- * byte-identical to the Slice 1 output.
- *
- * Overlap rule with 要対応: `top3Findings` is a POINTER list — one line per
- * finding (severity emoji + consensus badge + title + location). The full text
- * (Finding / Evidence / Impact / Fix) is rendered exactly once, in 要対応 or in
- * the collapsed 軽微・参考 block, and is never repeated here.
- *
- * Display-only: it must not override severity, `decision`, or `gate`.
- */
-function formatTeamLeadReportMarkdown(teamLeadReport) {
-  if (!teamLeadReport) return null;
-  const lines = [];
-
-  const top3 = teamLeadReport.top3Findings ?? [];
-  if (top3.length > 0) {
-    lines.push(`### 優先確認の指摘 (${top3.length} 件)`, '');
-    for (const finding of top3) {
-      const emoji = SEVERITY_EMOJI[(0,finding_factory/* normalizeSeverity */.lv)(finding.severity)] ?? '🔵';
-      const badge = formatConsensusBadge(finding.consensusLevel);
-      // F2: a code span is not a safe container — a backtick inside the path
-      // closes it and the rest is parsed as markup, so the path is neutralized
-      // like the finding bodies are.
-      const location = finding.file
-        ? ` (\`${neutralizeDetailsMarkup(finding.file)}${finding.lineStart ? `:${finding.lineStart}` : ''}\`)`
-        : '';
-      lines.push(`- ${emoji}${badge} **${sanitizeForMarkdown(finding.title)}**${location}`);
-    }
-    lines.push('');
-  }
-
-  const consensus = teamLeadReport.consensusSummary;
-  if (consensus && consensus.total > 0) {
-    lines.push(
-      `_合意度: ★★★ 合意 ${consensus.consensus} / ★★ 複数 ${consensus.multi} / ★ 単独 ${consensus.single}（計 ${consensus.total} 件）_`,
-      ''
-    );
-  }
-
-  const blindSpots = teamLeadReport.blindSpots ?? [];
-  if (blindSpots.length > 0) {
-    const labels = blindSpots.map((b) => sanitizeForMarkdown(b.label)).join(', ');
-    lines.push(`_未実行のレビュー観点 (${blindSpots.length}): ${labels}_`, '');
-  }
-
-  return lines.length ? lines.join('\n') : null;
-}
-
-function formatConsensusBadge(consensusLevel) {
-  if (consensusLevel === 'consensus') return ' ★★★';
-  if (consensusLevel === 'multi') return ' ★★';
-  return '';
-}
-
-/**
- * #1713 Slice 1: the P1〜P4 count table, folded into a `<details>` block whose
- * summary already carries every count. The headline shows the same numbers in
- * severity vocabulary; this keeps the priority vocabulary available without
- * spending four visible lines on it.
- *
- * F1: the counts are derived from the same rendered set as the headline and the
- * section headings, in the priority vocabulary (`severityToPriority`).
- *
- * F5: the suppression count is reported ONCE — here, next to its per-reason
- * breakdown, and not in the headline. Suppressed findings are not displayed, so
- * their count does not belong beside the counts of what is.
- *
- * #1857 / ADR-007: `classified.overflow` (the overview-cap overflow) is
- * deliberately NOT reported here. The Markdown report does not apply the
- * overview cap at all: `buildRenderedFindingSet` builds its entries from
- * `result.comments` (`:350-355`), which review-engine keeps as the full emitted
- * set — `findings` and `classified` are both derived from it 1:1
- * (`src/lib/review-engine.mjs:701`). So every overflow finding is already
- * printed in full, with its body, in the sections above. A line claiming those
- * findings are hidden would send the reader looking for something that is on
- * screen. The overflow stays observable through the run record
- * (`overflowFindings` / `finalSummary.overflowCount`) and
- * `debug.overviewCapOverflow`, which is where ADR-007's `observe` condition 3
- * needs it. Truncating the display to the cap instead would be a behaviour
- * change, and is out of scope here.
- *
- * @param {ReturnType<typeof buildRenderedFindingSet>} rendered
- * @param {{suppressed?: object[]}|undefined} classified
- */
-function formatPrioritySummaryMarkdown(rendered, classified) {
-  const counts = { P1: 0, P2: 0, P3: 0, P4: 0 };
-  for (const entry of rendered.entries) {
-    counts[(0,finding_factory/* severityToPriority */.nG)(entry.severity)]++;
-  }
-
-  const lines = [];
-
-  if (counts.P1 > 0) {
-    lines.push(`> **P1 (マージ前必須修正): ${counts.P1} 件**\n`);
-  }
-
-  lines.push(
-    `- P1 (must fix before merge): ${counts.P1} 件`,
-    `- P2 (should fix or waive): ${counts.P2} 件`,
-    `- P3 (recommended improvement): ${counts.P3} 件`,
-    `- P4 (informational): ${counts.P4} 件`
-  );
-
-  const suppressed = classified?.suppressed ?? [];
-  if (suppressed.length > 0) {
-    const reasonCounts = {};
-    for (const f of suppressed) {
-      reasonCounts[f.suppressReason] = (reasonCounts[f.suppressReason] ?? 0) + 1;
-    }
-    const topReasons = Object.entries(reasonCounts)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3)
-      .map(([r, n]) => `${r}(${n})`)
-      .join(', ');
-    lines.push(`- 抑制済み: ${suppressed.length} 件 (主な理由: ${topReasons})`);
-  }
-
-  return wrapInDetails(
-    `優先度サマリー (P1 ${counts.P1} / P2 ${counts.P2} / P3 ${counts.P3} / P4 ${counts.P4})`,
-    lines.join('\n')
-  );
-}
-
-/**
- * #1713 Slice 1: the per-axis score breakdown, folded into a `<details>` block.
- * The overall score and the verdict are already in the headline; the five axis
- * lines and the "reference value" caveat are the part a reader opens on demand.
- *
- * Takes the already-resolved score (printMarkdownReport builds the JSON
- * artifact once) instead of recomputing it.
- *
- * @param {{ overall: number, verdict: string, axes: Record<string, number> }} score
- * @returns {string}
- */
-function formatScoreSectionMarkdown(score) {
-  const lines = [];
-  lines.push(`結果(スコア): **${score.overall}/100**`);
-  lines.push(`判定: **${score.verdict}**`);
-  lines.push('');
-  lines.push('内訳:');
-  for (const axis of rubric/* AXES */.gR) {
-    lines.push(`- ${rubric/* AXIS_LABELS_JA */.Sf[axis]}: ${score.axes[axis]}/100`);
-  }
-  lines.push('');
-  lines.push(
-    '> スコアは severity と axis から決定論的に算出された **参考値** (`derived: true`)。HITL レビューと併用してください。'
-  );
-  return wrapInDetails(`スコア内訳 (${score.overall}/100)`, lines.join('\n'));
-}
-
-/**
- * #1045 A3 (#1141): human-readable explanation of which skills / gates / config
- * tier were resolved for this run. A focused alias over the same deterministic
- * resolution the planner already computed — printed to stderr so it never
- * corrupts machine-readable stdout (json / yaml).
- */
-function printExplain(result, { log = console.error } = {}) {
-  const summary = formatPlan(result?.plan ?? {});
-  log('\nResolution (--explain):');
-
-  // Config tier that won (CLI > repo-local > global > built-in default).
-  const sourceLabel =
-    result?.configSource === 'file'
-      ? 'repository-local'
-      : result?.configSource === 'global'
-        ? 'user-global'
-        : 'built-in default';
-  log(`- Config: ${sourceLabel}${result?.configPath ? ` (${result.configPath})` : ''}`);
-
-  // Skill / gate resolution.
-  log(
-    `- Planner: ${formatPlannerStatus(result?.plan ?? {})}` +
-      (result?.manualReviewMode ? ` / review mode: ${result.manualReviewMode}` : '')
-  );
-  if (summary.requests.length) {
-    log(`- Selection requests (not execution results): ${summary.requests.join(', ')}`);
-  }
-  if (summary.selected.length) {
-    log(`- Selected skills (${summary.selected.length}): ${summary.selected.join(', ')}`);
-  } else {
-    log('- Selected skills (0): none matched this diff');
-  }
-  if (summary.skipped.length) {
-    log(`- Skipped skills (${summary.skipped.length}):`);
-    summary.skipped.forEach((item) => {
-      log(`  - ${item.id}: ${item.reasons.join('; ')}`);
-    });
-  }
-}
-
-/**
- * The per-finding fingerprints a caller needs in order to write a suppression
- * (#1797). Both algorithms are printed because `river suppression add` takes
- * one of them depending on `--fingerprint-algo`:
- *
- *   - `v1` (default): `finding.fingerprint` — no line, so the entry suppresses
- *     every same-kind finding in the same file, and survives line drift.
- *   - `v2`: `finding.fingerprintV2` — line-anchored, so only this occurrence is
- *     suppressed, and the entry stops matching once the line shifts.
- *
- * Without this block the v2 value had no way of reaching the operator at all:
- * `--fingerprint-algo v2` could only be fed a v1 hex, which produces an entry
- * that matches nothing. `pages/guides/repo-wide-review.md` has stated that
- * fingerprints are read off `--debug` since #687; until now they were not.
- *
- * Findings from artifacts produced before #1797 have no `fingerprintV2`; the
- * column reads `-` rather than being silently omitted.
- */
-function printFindingFingerprints(result, log) {
-  const findings = Array.isArray(result.findings) ? result.findings : [];
-  const withFingerprints = findings.filter((f) => f?.fingerprint);
-  if (withFingerprints.length === 0) return;
-  log('\nFinding fingerprints (for `river suppression add --fingerprint`):');
-  for (const f of withFingerprints) {
-    const line = f.lineStart ?? f.line;
-    const where = `${f.file ?? '<unknown>'}${Number.isInteger(line) && line >= 1 ? `:${line}` : ''}`;
-    log(`- v1 ${f.fingerprint} / v2 ${f.fingerprintV2 ?? '-'}  ${f.ruleId ?? 'unknown'}  ${where}`);
-  }
-  log('  (v2 は --fingerprint-algo v2 用。行に紐づくため、行がズレると抑制は外れる)');
-}
-
-function printDebugInfo(result, { log = console.log } = {}) {
-  const debug = result.reviewDebug ?? {};
-  const rawTokens = result.rawTokenEstimate ?? result.tokenEstimate;
-  const reduction = result.reduction ?? 0;
-  const plannerStatus = formatPlannerStatus(result.plan ?? {});
-  const impactTags = Array.isArray(result.plan?.impactTags) ? result.plan.impactTags : [];
-  log(`\nDebug info:
-- LLM: ${debug.llmUsed ? `used (\`${debug.llmModel}\`)` : debug.llmSkipped || debug.llmError || 'not used'}
-- Planner: ${plannerStatus}
-- Impact tags: ${impactTags.join(', ') || 'none'}
-- Token estimate (raw -> optimized): ${rawTokens} -> ${result.tokenEstimate} (${reduction}% reduction)
-- Prompt truncated: ${debug.promptTruncated ? 'yes' : 'no'}
-- Changed files (${result.changedFiles.length}): ${result.changedFiles.join(', ')}
-- Project rules: ${result.projectRules ? 'present' : 'none'}
-- Available contexts: ${(result.availableContexts || []).join(', ') || 'none'}
-- Available dependencies: ${
-    result.availableDependencies
-      ? result.availableDependencies.join(', ')
-      : 'not specified (skip disabled)'
-  }
-`);
-  if (debug.llmError) {
-    log(`LLM error: ${debug.llmError}`);
-    // T64: パース失敗時に生のLLM出力が見えず切り分けができなかったため、
-    // debug.rawLlmOutput があれば truncate してログに出す。
-    logPreview('Raw LLM output', debug.rawLlmOutput, MAX_RAW_LLM_OUTPUT_PREVIEW_LENGTH, log);
-  }
-  logPreview('Prompt preview', debug.promptPreview, MAX_PROMPT_PREVIEW_LENGTH, log);
-  logPreview(
-    'Project-specific review rules (preview)',
-    result.projectRules,
-    MAX_PROMPT_PREVIEW_LENGTH,
-    log,
-    { leadingNewline: true }
-  );
-  printFindingFingerprints(result, log);
-  if (result.plan?.skipped?.length) {
-    log('\nSkipped skills detail:');
-    result.plan.skipped.forEach((item) => {
-      const id = item.skill?.metadata?.id ?? item.skill?.id ?? '(unknown)';
-      log(`- ${id}: ${item.reasons.join('; ')}`);
-    });
-  }
-  log('\n--- diff preview ---');
-  log(result.diffText.split('\n').slice(0, MAX_DIFF_PREVIEW_LINES).join('\n'));
-}
-
-/**
- * Lazily compiled validator for schemas/output.schema.json (draft 2020-12).
- * Compiled once on first use; null if the schema cannot be loaded so a
- * validation problem never breaks JSON output emission.
- */
-let outputSchemaValidator;
-// Exported (not just used internally by validateOutputArtifact) so a canary
-// test can assert directly that schema loading succeeds — see #1599, where a
-// dist-only regression silently disabled validation because the failure mode
-// (falling back to null) is otherwise invisible from validateOutputArtifact's
-// return value alone.
-function getOutputSchemaValidator() {
-  if (outputSchemaValidator !== undefined) return outputSchemaValidator;
-  try {
-    // Pass the URL object straight to readFileSync instead of resolving it via
-    // fileURLToPath: readFileSync natively supports file: URLs, and this also
-    // sidesteps a dist-only regression (#1599) where ncc rewrites the `new
-    // URL(...)` expression into a plain path string
-    // (`__nccwpck_require2_.ab + "output.schema.json"`) — fileURLToPath then
-    // throws `TypeError [ERR_INVALID_URL]: Invalid URL` because that string is
-    // not a valid file: URL, while readFileSync accepts the plain path as-is.
-    const schemaPath = __nccwpck_require__.ab + "output.schema.json";
-    const reviewCoverageSchemaPath = __nccwpck_require__.ab + "review-coverage.schema.json";
-    const schema = JSON.parse((0,external_node_fs_.readFileSync)(schemaPath, 'utf8'));
-    const reviewCoverageSchema = JSON.parse((0,external_node_fs_.readFileSync)(reviewCoverageSchemaPath, 'utf8'));
-    const ajv = new _2020({ allErrors: true, strict: false });
-    ajv_formats_dist(ajv);
-    // Keep review-coverage.schema.json as the single shape SSoT. output.schema
-    // references it by $id instead of copying the Review Coverage contract.
-    ajv.addSchema(reviewCoverageSchema);
-    outputSchemaValidator = ajv.compile(schema);
-  } catch (err) {
-    console.error(`Warning: could not load output.schema.json for validation: ${err.message}`);
-    outputSchemaValidator = null;
-  }
-  return outputSchemaValidator;
-}
-
-/**
- * Validate a formatted artifact against output.schema.json at runtime and
- * report violations to stderr (#1254). Reporting only — the artifact is still
- * returned so a non-conforming LLM payload surfaces loudly instead of failing
- * silently downstream.
- */
-function validateOutputArtifact(artifact) {
-  const validate = getOutputSchemaValidator();
-  if (!validate) return;
-  if (!validate(artifact)) {
-    console.error(
-      `Warning: JSON output does not conform to schemas/output.schema.json:\n${JSON.stringify(
-        validate.errors,
-        null,
-        2
-      )}`
-    );
-  }
-}
-
-/**
- * Format review result as JSON conforming to schemas/output.schema.json.
- * Consumes the structured findings[] produced by the Finding Pipeline.
- * Additively includes a top-level `decision` field derived from scoreReview verdict.
- */
-function formatJsonOutput(result, phase) {
-  const issueCountBySeverity = { info: 0, minor: 0, major: 0, critical: 0 };
-  const issueCountByPhase = { upstream: 0, midstream: 0, downstream: 0 };
-
-  const issues = (result.findings ?? []).map((f) => {
-    issueCountBySeverity[f.severity]++;
-    issueCountByPhase[phase] = (issueCountByPhase[phase] ?? 0) + 1;
-    return {
-      id: f.id,
-      ruleId: f.ruleId,
-      reviewer: f.reviewer,
-      title: f.title,
-      message: f.message,
-      severity: f.severity,
-      confidence: f.confidence,
-      status: f.status,
-      evidence: f.evidence,
-      phase,
-      file: f.file,
-      ...(f.lineStart ? { line: f.lineStart } : {}),
-      ...(f.lineEnd && f.lineEnd !== f.lineStart ? { lineEnd: f.lineEnd } : {}),
-      ...(f.suggestion ? { suggestion: f.suggestion } : {}),
-      ...(f.consensusLevel ? { consensusLevel: f.consensusLevel } : {}),
-      // #1644 Phase 1: the JSON output is the artifact governed by
-      // output.schema.json, so `scope` must reach it for the schema field to be
-      // observable at all. This guard is the emission rule the yaml and html
-      // formatters now mirror (#1644 残件7): key present only when the finding
-      // carries a value.
-      ...(f.scope ? { scope: f.scope } : {}),
-      // #1666 (#1545 Phase 2): same reachability rule as `scope` — a schema
-      // field that stops at the finding object is an unreachable spec. Guard on
-      // Array.isArray + length (not truthiness) so neither an empty array nor a
-      // non-array value reaches the JSON artifact, where the schema requires an
-      // array. yaml/html surfaces stay unchanged (out of Phase 2).
-      ...(Array.isArray(f.criterionRefs) && f.criterionRefs.length > 0
-        ? { criterionRefs: f.criterionRefs }
-        : {}),
-      ...(Array.isArray(f.artifactRefs) && f.artifactRefs.length > 0
-        ? { artifactRefs: f.artifactRefs }
-        : {}),
-      ...(f.reviewerRole ? { reviewerRole: f.reviewerRole } : {}),
-      ...(Array.isArray(f.sourceExecutionIds) && f.sourceExecutionIds.length > 0
-        ? { sourceExecutionIds: f.sourceExecutionIds }
-        : {}),
-    };
-  });
-
-  const priorityCounts = { P1: 0, P2: 0, P3: 0, P4: 0 };
-  for (const f of result.findings ?? []) {
-    const p = (0,finding_factory/* severityToPriority */.nG)(f.severity);
-    priorityCounts[p]++;
-  }
-  const prioritySummary = {
-    counts: priorityCounts,
-    requiresImmediateAttention: priorityCounts.P1 > 0,
-  };
-
-  const summary = { issueCountBySeverity, issueCountByPhase, prioritySummary };
-  const riskAssessment = result.plan?.riskAssessment;
-  if (riskAssessment) {
-    summary.riskSummary = {
-      aggregateAction: riskAssessment.aggregateAction,
-      escalatedFiles: riskAssessment.escalatedFiles,
-      humanReviewFiles: riskAssessment.humanReviewFiles,
-    };
-  }
-  // Gate + decision derivation shared with the run-record audit trail
-  // (#1350 S3): extracted to src/lib/run-gate.mjs so the persisted record
-  // and the JSON output always carry the same gate.
-  const { decision, gate } = deriveRunGate(result);
-
-  // #1689 review B3: reviewer roles cut off by the per-role timeout were only
-  // observable in-process (`reviewerResults` / `debug`), both of which this
-  // formatter drops — so from the CLI a timed-out role was indistinguishable
-  // from a role that found nothing. Emit the role names at the top level, and
-  // only when non-empty so an untouched run keeps its exact previous shape.
-  const timedOutRoles = (result.reviewerResults ?? [])
-    .filter((r) => r?.timedOut === true)
-    .map((r) => r.role);
-
-  const artifact = {
-    issues,
-    summary,
-    ...(decision !== undefined ? { decision } : {}),
-    ...(gate ? { gate } : {}),
-    // #2812: gate.inputs carries llmNotExecuted only under the opt-in, and
-    // gate.inputs.reviewExecuted does not mean the LLM ran, so expose the fact.
-    llmNotExecuted: result.llmNotExecuted === true,
-    ...(timedOutRoles.length > 0 ? { timedOutRoles } : {}),
-    ...(result.reviewCoverage ? { reviewCoverage: result.reviewCoverage } : {}),
-    ...(result.teamLeadReport ? { teamLeadReport: result.teamLeadReport } : {}),
-  };
-  validateOutputArtifact(artifact);
-  return artifact;
-}
-
-function countChangedLines(files) {
-  let lines = 0;
-  for (const file of files ?? []) {
-    for (const hunk of file.hunks ?? []) {
-      lines += (hunk.lines ?? []).filter((l) => l.startsWith('+') || l.startsWith('-')).length;
-    }
-  }
-  return lines;
-}
-
+// EXTERNAL MODULE: ./src/cli/render.mjs
+var render = __nccwpck_require__(1250);
 ;// CONCATENATED MODULE: ./src/cli/commands/doctor.mjs
 // `river doctor` subcommand handler.
 //
@@ -117823,7 +117918,7 @@ Dependencies: ${
   }`);
 
   if (!llmConfigured) {
-    printHintLines([
+    (0,render/* printHintLines */.E$)([
       'Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `GOOGLE_API_KEY` to enable headless LLM reviews.',
       'Mechanical (no-key) checks and `--dry-run` / `--offline` still work without one.',
     ]);
@@ -117835,10 +117930,10 @@ Dependencies: ${
   }
 
   if (result.plan) {
-    printPlan(result.plan);
+    (0,render/* printPlan */.Zn)(result.plan);
   }
   if (parsed.explain) {
-    printExplain(result);
+    (0,render/* printExplain */.lR)(result);
   }
   if (parsed.debug) {
     const impactTags = Array.isArray(result.plan?.impactTags) ? result.plan.impactTags : [];
@@ -117846,7 +117941,7 @@ Dependencies: ${
       `\nDebug info:\n- Impact tags: ${impactTags.join(', ') || 'none'}\n- Token estimate: ${result.diff.tokenEstimate}\n`
     );
     console.log('--- diff preview ---');
-    console.log(result.diff.diffText.split('\n').slice(0, MAX_DIFF_PREVIEW_LINES).join('\n'));
+    console.log(result.diff.diffText.split('\n').slice(0, render/* MAX_DIFF_PREVIEW_LINES */.Ot).join('\n'));
   }
   return 0;
 }
@@ -117989,6 +118084,11 @@ function auditContext(audit, hits) {
   const lines = [
     `Reported ACs: ${criteria.length}, PASS: ${passed}, verified: ${verified}, AC population: ${population}`,
   ];
+  if (passed > 0) {
+    lines.push(
+      'PASS: the tests mapped to the AC passed. It does not show that they cover the AC or that its expected value is right.'
+    );
+  }
   const codes = new Set(hits.map((hit) => hit.code));
   const host = [...HOST_ONLY_CODES, 'QA_TARGET_EXPECTED_SOURCE_UNTRUSTED'].filter((code) =>
     codes.has(code)
@@ -118042,6 +118142,8 @@ function formatQaAuditSummary(audit) {
   ];
 }
 
+// EXTERNAL MODULE: ./node_modules/ajv/dist/2020.js
+var _2020 = __nccwpck_require__(2210);
 ;// CONCATENATED MODULE: ./src/lib/qa-evidence-projection.mjs
 // Partial projection of a QA evidence result onto completion-assessment (ADR-017 D3).
 //
@@ -118668,7 +118770,7 @@ function taskLines(content) {
     if (fence !== null) continue;
     const task = TASK_LINE.exec(line);
     const text = task ? (0,promotion_candidates/* nonEmptyNfcString */.bS)(task[2]) : null;
-    if (text !== null) tasks.push({ checked: task[1] !== ' ', ref: taskRef(text) });
+    if (text !== null) tasks.push({ checked: task[1] !== ' ', ref: taskRef(text), text });
   }
   return tasks;
 }
@@ -118701,6 +118803,29 @@ function deriveTaskJudge(content) {
     },
     reason: null,
   };
+}
+
+const ID_TOKEN = /(?<![A-Za-z0-9-])([A-Z][A-Z0-9]*)-(\d+)(?![A-Za-z0-9])/g;
+
+/**
+ * IDs written in the task lines that the evidence has no criterion for. Only IDs with a prefix the
+ * evidence itself uses (`AC` for `AC-1`) are compared, so `TASK-2` is never reported. Guidance
+ * only: the result says nothing about the AC population and changes no judgement.
+ *
+ * @param {string} content - the task record
+ * @param {string[]} evidenceAcIds - the acIds the evidence reports
+ * @returns {string[]} in the order they first appear
+ */
+function taskAcIdsMissingFromEvidence(content, evidenceAcIds) {
+  const known = new Set(evidenceAcIds);
+  const prefixes = new Set(evidenceAcIds.map((id) => /^(.*)-\d+$/.exec(id)?.[1]));
+  const missing = [];
+  for (const { text } of taskLines(content)) {
+    for (const [id, prefix] of text.matchAll(ID_TOKEN)) {
+      if (prefixes.has(prefix) && !known.has(id) && !missing.includes(id)) missing.push(id);
+    }
+  }
+  return missing;
 }
 
 ;// CONCATENATED MODULE: ./src/cli/commands/run-qa-completion.mjs
@@ -118837,6 +118962,17 @@ async function reportQaCompletion({
   const tasks = readTasks(parsed, targetPath);
   const derived =
     tasks.file === null ? { judge: null, reason: null } : deriveTaskJudge(tasks.content);
+  if (tasks.file !== null && Array.isArray(finalAudit?.criteria)) {
+    const missing = taskAcIdsMissingFromEvidence(
+      tasks.content,
+      finalAudit.criteria.map((criterion) => String(criterion.acId))
+    );
+    if (missing.length > 0) {
+      console.error(
+        `QA tasks: in the tasks file but not in the evidence (guidance only; not the AC population): ${missing.join(', ')}`
+      );
+    }
+  }
   let run;
   try {
     run = await runQaCompletionFlow({
@@ -119011,6 +119147,8 @@ Pricing last updated: ${this.lastUpdated}`;
 
 /* harmony default export */ const cost_estimator = (CostEstimator);
 
+// EXTERNAL MODULE: ./src/lib/run-gate.mjs
+var run_gate = __nccwpck_require__(594);
 ;// CONCATENATED MODULE: ./src/cli/commands/run.mjs
 // `river run` (default local review) subcommand handler.
 //
@@ -119093,12 +119231,12 @@ function warnBaselineNotCompared(parsed, reason) {
  */
 async function renderRunResult(result, parsed) {
   if (parsed.output === 'json') {
-    console.log(JSON.stringify(formatJsonOutput(result, parsed.phase), null, 2));
+    console.log(JSON.stringify((0,render/* formatJsonOutput */.pU)(result, parsed.phase), null, 2));
   } else if (parsed.output === 'markdown') {
-    printMarkdownReport(result, parsed.phase);
+    (0,render/* printMarkdownReport */.BF)(result, parsed.phase);
   } else if (parsed.output === 'yaml') {
     const { formatYamlOutput } = await __nccwpck_require__.e(/* import() */ 610).then(__nccwpck_require__.bind(__nccwpck_require__, 4610));
-    const jsonOutput = formatJsonOutput(result, parsed.phase);
+    const jsonOutput = (0,render/* formatJsonOutput */.pU)(result, parsed.phase);
     const artifact = {
       phase: parsed.phase,
       timestamp: new Date().toISOString(),
@@ -119110,7 +119248,7 @@ async function renderRunResult(result, parsed) {
     console.log(formatYamlOutput(artifact));
   } else if (parsed.output === 'html') {
     const { formatHtmlOutput } = await __nccwpck_require__.e(/* import() */ 980).then(__nccwpck_require__.bind(__nccwpck_require__, 3980));
-    const jsonOutput = formatJsonOutput(result, parsed.phase);
+    const jsonOutput = (0,render/* formatJsonOutput */.pU)(result, parsed.phase);
     const htmlResult = {
       findings: result.findings ?? [],
       plan: result.plan,
@@ -119125,8 +119263,8 @@ async function renderRunResult(result, parsed) {
       })
     );
   } else {
-    printPlan(result.plan);
-    printComments(result.comments);
+    (0,render/* printPlan */.Zn)(result.plan);
+    (0,render/* printComments */.iz)(result.comments);
   }
 
   if (parsed.debug) {
@@ -119136,9 +119274,9 @@ async function renderRunResult(result, parsed) {
     // --output value would silently fall through to stdout.
     if (parsed.output !== 'text') {
       console.error('\nDebug info (not included in output):');
-      printDebugInfo(result, { log: console.error });
+      (0,render/* printDebugInfo */.no)(result, { log: console.error });
     } else {
-      printDebugInfo(result);
+      (0,render/* printDebugInfo */.no)(result);
     }
   }
 }
@@ -119180,7 +119318,7 @@ async function persistRunArtifacts(result, parsed, targetPath) {
     try {
       const { buildRunProvenance, buildRunRecord, saveRunRecord, resolveStoreDir } =
         await __nccwpck_require__.e(/* import() */ 260).then(__nccwpck_require__.bind(__nccwpck_require__, 4260));
-      const { decision: runDecision, gate: runGate } = deriveRunGate(result);
+      const { decision: runDecision, gate: runGate } = (0,run_gate/* deriveRunGate */.C)(result);
       const record = buildRunRecord(result, {
         phase: parsed.phase,
         gate: runGate,
@@ -119693,7 +119831,7 @@ Base branch: ${context.defaultBranch}
 Merge base: ${context.mergeBase}
 Dry run: ${parsed.dryRun ? 'yes' : 'no'}
 Debug: ${parsed.debug ? 'yes' : 'no'}
-Planner: ${formatPlannerStatus(context.plan ?? {})}
+Planner: ${(0,render/* formatPlannerStatus */.uo)(context.plan ?? {})}
 Contexts: ${(context.availableContexts || []).join(', ') || 'none'}
 Dependencies: ${
     context.availableDependencies
@@ -119714,7 +119852,8 @@ Dependencies: ${
     // Same inverted check as logRunHeader (#1695): only `text` keeps these on stdout.
     const logNoChanges = parsed.output !== 'text' ? console.error : console.log;
     logNoChanges(`No changes to review compared to ${context.defaultBranch}.`);
-    logNoChanges(formatComparisonScopeMarkdown(context));
+    logNoChanges((0,render/* formatComparisonScopeMarkdown */.ew)(context));
+    await observeHandoff(context);
     warnBaselineNotCompared(
       parsed,
       `there are no changes to review against ${context.defaultBranch}`
@@ -119740,7 +119879,7 @@ Dependencies: ${
     console.log(estimator.formatCost(estimatedCost));
     console.log(`Files to review: ${context.changedFiles.length}`);
     console.log(
-      `Lines changed (approx): ${countChangedLines(context.diff.filesForReview ?? context.diff.files)}`
+      `Lines changed (approx): ${(0,render/* countChangedLines */.VB)(context.diff.filesForReview ?? context.diff.files)}`
     );
     return 0;
   }
@@ -119788,9 +119927,11 @@ Dependencies: ${
   }
 
   if (parsed.explain) {
-    printExplain(result);
+    (0,render/* printExplain */.lR)(result);
   }
 
+  // CI auto-save can create untracked .river/runs files after a clean review.
+  await observeHandoff(context, result);
   await persistRunArtifacts(result, parsed, targetPath);
 
   // Regression comparison when --baseline is provided
@@ -119836,8 +119977,8 @@ Dependencies: ${
       gate: parsed.gate,
       // Derived the same way as the JSON-output gate so the exit code and the
       // emitted artifact agree. deriveRunGate is statically imported above.
-      getGateInput: () => ({ findings: formatJsonOutput(result, parsed.phase).issues }),
-      getGateObject: () => deriveRunGate(result).gate,
+      getGateInput: () => ({ findings: (0,render/* formatJsonOutput */.pU)(result, parsed.phase).issues }),
+      getGateObject: () => (0,run_gate/* deriveRunGate */.C)(result).gate,
     });
   }
 
@@ -119874,6 +120015,19 @@ function formatBaselineRegression(
     currentLlmNotExecuted: result?.llmNotExecuted,
   });
   return formatRegressionSummary(diff);
+}
+
+async function observeHandoff(context, result) {
+  const target = external_node_process_.env.RIVER_FILE_HANDOFF;
+  if (!target) return;
+  try {
+    const { writeRunHandoff } = await __nccwpck_require__.e(/* import() */ 61).then(__nccwpck_require__.bind(__nccwpck_require__, 7090));
+    await writeRunHandoff(target, context, result);
+  } catch {
+    console.error(
+      'File handoff unavailable. Check the clean revision and use a new absolute .json or .md path.'
+    );
+  }
 }
 
 // EXTERNAL MODULE: ./src/lib/feedback.mjs
@@ -124150,37 +124304,37 @@ async function main(argv = external_node_process_.argv.slice(2)) {
   } catch (error) {
     if (error instanceof git/* GitRepoNotFoundError */.kG) {
       console.error(error.message);
-      printHintLines([
+      (0,render/* printHintLines */.E$)([
         'Run this command inside a git repository (or pass the repo path).',
         'If needed: `git init` or `git clone ...`',
       ]);
     } else if (error instanceof skill_loader/* SkillLoaderError */.vN) {
       console.error(`Skill configuration error: ${error.message}`);
-      printHintLines([
+      (0,render/* printHintLines */.E$)([
         'Run `npm run skills:validate` to see full validation errors.',
         'Docs: pages/guides/validate-skill-schema.md',
       ]);
     } else if (error instanceof rules/* ProjectRulesError */.DB) {
       console.error(error.message);
-      printHintLines([
+      (0,render/* printHintLines */.E$)([
         'Check `.river/rules.md` exists and is readable (or remove it to disable rules).',
         'Docs: README.md (Project-specific review rules)',
       ]);
     } else if (error instanceof risk_map/* RiskMapError */._Z) {
       console.error(error.message);
-      printHintLines([
+      (0,render/* printHintLines */.E$)([
         'Check `.river/risk-map.yaml` format and valid action values.',
         'Valid actions: comment_only, escalate, require_human_review',
       ]);
     } else if (error instanceof git/* GitError */.XS) {
       console.error(`Git command failed: ${error.message}`);
-      printHintLines([
+      (0,render/* printHintLines */.E$)([
         'Ensure `git` is available and the repository has a default branch.',
         'Try `river run . --debug` for more context.',
       ]);
     } else {
       console.error(`CLI error: ${error.message}`);
-      printHintLines(['Try `river run . --debug` for more context.']);
+      (0,render/* printHintLines */.E$)(['Try `river run . --debug` for more context.']);
     }
     return 1;
   }

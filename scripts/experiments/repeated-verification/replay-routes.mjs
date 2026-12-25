@@ -1,4 +1,5 @@
 // Restricted to modified text files in a disposable, trusted clone.
+import { verify } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,7 +13,12 @@ export function renderRoutes(cwd, snapshot) {
     cwd,
     timeout: 15000,
     maxBuffer: 8 * 1024 * 1024,
-    env: { ...process.env, LC_ALL: 'C', GIT_NO_REPLACE_OBJECTS: '1' },
+    env: {
+      PATH: process.env.PATH,
+      LC_ALL: 'C',
+      GIT_NO_REPLACE_OBJECTS: '1',
+      GIT_NO_LAZY_FETCH: '1',
+    },
   };
   const git = (...args) => execFileSync('git', args, options);
   const range = [snapshot.mergeBase, snapshot.head, '--'];
@@ -90,4 +96,35 @@ export function checkRoutes(cwd, snapshot, inputs, forbidden) {
   if (new Set(inputs.map((b) => b.toString())).size !== 4)
     throw new Error('indistinguishable routes');
   return applyPackets(cwd, snapshot, inputs);
+}
+
+// Evaluator pins the independent custodian's public key outside the packet.
+// A signed claim binds a record to bytes. It cannot establish human authorship.
+export function checkCollectedRoutes(cwd, snapshot, inputs, forbidden, claim, trustedKey) {
+  const receipts = checkRoutes(cwd, snapshot, inputs, forbidden);
+  const id = snapshotId(snapshot);
+  const { author, record, capturedAt, signature } = claim ?? {};
+  if (
+    trustedKey?.type !== 'public' ||
+    trustedKey.asymmetricKeyType !== 'ed25519' ||
+    ![author, record].every((v) => typeof v === 'string' && v.trim() && v === v.trim()) ||
+    typeof capturedAt !== 'string' ||
+    !Number.isFinite(Date.parse(capturedAt)) ||
+    new Date(capturedAt).toISOString() !== capturedAt ||
+    Date.parse(capturedAt) > Date.now() ||
+    !Buffer.isBuffer(signature)
+  )
+    throw new Error('missing manual provenance');
+  const payload = JSON.stringify([
+    'rr/manual/v1',
+    id,
+    receipts[3].digest,
+    author,
+    record,
+    capturedAt,
+    'independent-no-generated-reference',
+  ]);
+  if (!verify(null, Buffer.from(payload), trustedKey, signature))
+    throw new Error('invalid manual provenance');
+  return { receipts, snapshotId: id, author, record, capturedAt };
 }
