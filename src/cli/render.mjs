@@ -71,11 +71,15 @@ function formatPlan(plan) {
     });
     return acc;
   }, new Map());
-  return { selected, skipped, reasonCounts };
+  const requests = (plan?.selectionRequests ?? []).map(({ id, reason }) => `${reason} → ${id}`);
+  return { selected, skipped, reasonCounts, requests };
 }
 
 export function printPlan(plan) {
   const summary = formatPlan(plan);
+  if (summary.requests.length) {
+    console.log(`Selection requests (not execution results): ${summary.requests.join(', ')}`);
+  }
   if (summary.selected.length) {
     console.log(`Selected skills (${summary.selected.length}): ${summary.selected.join(', ')}`);
   } else {
@@ -504,6 +508,14 @@ function formatPlanBodyMarkdown(summary) {
     ? summary.selected.map((id) => `- \`${id}\``).join('\n')
     : '- _none_';
   const lines = [`**選択されたスキル (${summary.selected.length})**`, '', selected];
+  if (summary.requests.length) {
+    lines.push(
+      '',
+      '**選択要求（実行結果とは別）**',
+      '',
+      ...summary.requests.map((request) => `- ${request}`)
+    );
+  }
   if (summary.skipped.length) {
     lines.push(
       '',
@@ -824,17 +836,14 @@ function formatTeamLeadReportMarkdown(teamLeadReport) {
   const top3 = teamLeadReport.top3Findings ?? [];
   if (top3.length > 0) {
     lines.push(`### 優先確認の指摘 (${top3.length} 件)`, '');
-    for (const finding of top3) {
-      const emoji = SEVERITY_EMOJI[normalizeSeverity(finding.severity)] ?? '🔵';
-      const badge = formatConsensusBadge(finding.consensusLevel);
-      // F2: a code span is not a safe container — a backtick inside the path
-      // closes it and the rest is parsed as markup, so the path is neutralized
-      // like the finding bodies are.
-      const location = finding.file
-        ? ` (\`${neutralizeDetailsMarkup(finding.file)}${finding.lineStart ? `:${finding.lineStart}` : ''}\`)`
-        : '';
-      lines.push(`- ${emoji}${badge} **${sanitizeForMarkdown(finding.title)}**${location}`);
-    }
+    for (const finding of top3) lines.push(formatTeamLeadPointer(finding));
+    lines.push('');
+  }
+
+  const buried = teamLeadReport.highSeveritySingles ?? [];
+  if (buried.length > 0) {
+    lines.push(`### 単独だが重い指摘 (${buried.length} 件)`, '');
+    for (const finding of buried) lines.push(formatTeamLeadPointer(finding));
     lines.push('');
   }
 
@@ -852,7 +861,29 @@ function formatTeamLeadReportMarkdown(teamLeadReport) {
     lines.push(`_未実行のレビュー観点 (${blindSpots.length}): ${labels}_`, '');
   }
 
+  const uncovered = teamLeadReport.uncoveredAreas ?? [];
+  if (uncovered.length > 0) {
+    lines.push('### 担当ロールの無い領域', '');
+    for (const area of uncovered) {
+      const files = (area.files ?? []).map((f) => sanitizeForMarkdown(f)).join(', ');
+      lines.push(`- ${sanitizeForMarkdown(area.reason)}: ${files}`);
+    }
+    lines.push('');
+  }
+
   return lines.length ? lines.join('\n') : null;
+}
+
+function formatTeamLeadPointer(finding) {
+  const emoji = SEVERITY_EMOJI[normalizeSeverity(finding.severity)] ?? '🔵';
+  const badge = formatConsensusBadge(finding.consensusLevel);
+  // F2: a code span is not a safe container — a backtick inside the path
+  // closes it and the rest is parsed as markup, so the path is neutralized
+  // like the finding bodies are.
+  const location = finding.file
+    ? ` (\`${neutralizeDetailsMarkup(finding.file)}${finding.lineStart ? `:${finding.lineStart}` : ''}\`)`
+    : '';
+  return `- ${emoji}${badge} **${sanitizeForMarkdown(finding.title)}**${location}`;
 }
 
 function formatConsensusBadge(consensusLevel) {
@@ -981,6 +1012,9 @@ export function printExplain(result, { log = console.error } = {}) {
     `- Planner: ${formatPlannerStatus(result?.plan ?? {})}` +
       (result?.manualReviewMode ? ` / review mode: ${result.manualReviewMode}` : '')
   );
+  if (summary.requests.length) {
+    log(`- Selection requests (not execution results): ${summary.requests.join(', ')}`);
+  }
   if (summary.selected.length) {
     log(`- Selected skills (${summary.selected.length}): ${summary.selected.join(', ')}`);
   } else {

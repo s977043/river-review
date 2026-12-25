@@ -1,0 +1,4 @@
+[
+  { "direct": ["uuud", "ddu", "uuzdu", "udzuu"], "patterns": ["?uuud", "du?dd", "uuz?d", "udu?z"] },
+  { "direct": ["uuudd", "dduud", "uuzdu", "uzuzu"], "patterns": ["?uud", "du?", "uuz?", "uudd?"] }
+]

@@ -3,7 +3,9 @@ id: what-is-river-review
 title: River Review とは
 ---
 
-River Review は、**チーム固有のレビュー判断を、要件・設計・計画・差分・レポートにまたがって実行できる OSS フレームワーク**です。
+**チームの判断基準を、コードに。**
+
+River Review は、要件・設計・計画・差分・レポートをチームの基準に照らしてレビューする OSS です。たとえば、計画では不正な入力に HTTP 400 を返すはずが、実装では 500 を返していたら、どこにずれがあるかを根拠とともに示します。何を照合するかはリポジトリで管理する Skill に記述し、承認の判断は人に残します。
 
 中核思想は **Review Judgment as Code** です。現在のプロダクトは **Review Judgment Platform / team-owned audit layer** として、チームの判断基準を所有・実行・観測・改善できる形にします。
 
