@@ -73,9 +73,12 @@ jobs:
       - uses: s977043/river-review/runners/github-action@v1
         with:
           phase: midstream
+          dry_run: false
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 ```
+
+`dry_run` の既定値は `true` で、外部 API を呼び出しません。LLM レビューを実行するには、上の例のように `dry_run: false` を指定してください。
 
 本番運用では `@v1` のような浮動メジャータグではなく、**利用時点の具体的なリリースタグへ固定**することを推奨します。詳細は [GitHub Actions ガイド](./github-actions.md) を参照してください。
 

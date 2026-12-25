@@ -24,6 +24,8 @@ PostToolUse hook がプロジェクトの prettier で変更ファイルを整�
 
 ## CLI（`river run`）
 
+このページの `river ...` は、リポジトリを clone して `npm ci` を済ませた環境では `npm run river -- ...` で実行します（例: `npm run river -- doctor .`）。npm パッケージは公開していません。
+
 ### まず最初に（事前診断）
 
 原因の切り分けが難しい場合は、まず `river doctor .` を実行して「設定の不足」や「差分取得の失敗」を確認してください。
@@ -31,8 +33,8 @@ PostToolUse hook がプロジェクトの prettier で変更ファイルを整�
 ### OpenAI API key が見つからない
 
 - 症状（例）:
-  - `LLM: OPENAI_API_KEY (or RIVER_OPENAI_API_KEY) not set`
-  - `River Review doctor` の `OpenAI (review): not set`
+  - `LLM: LLM API key (ANTHROPIC_API_KEY / OPENAI_API_KEY / GOOGLE_API_KEY) not set`
+  - `River Review doctor` の `LLM (review): not set`
 - 対応:
   - `OPENAI_API_KEY` または `RIVER_OPENAI_API_KEY` を環境変数で設定すること
   - 外部送信を避けたい場合は `--dry-run` を利用すること

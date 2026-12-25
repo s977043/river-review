@@ -73,9 +73,12 @@ jobs:
       - uses: s977043/river-review/runners/github-action@v1
         with:
           phase: midstream
+          dry_run: false
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 ```
+
+`dry_run` defaults to `true`, which makes no external API calls. To run the LLM review, set `dry_run: false` as in the example above.
 
 For production use, pin the Action to a **concrete release tag available at adoption time** instead of the floating `@v1` major tag. See the [GitHub Actions guide](./github-actions.en.md) for details.
 
