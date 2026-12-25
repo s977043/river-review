@@ -49,6 +49,8 @@ PR へのコメント投稿には `issues: write` が必要です。権限不足
 
 定義の正本は `runners/github-action/action.yml` です。既定値もこのファイルに従います。
 
+> 次の表は最新版の入力です。例で固定している `v1.22.0` には `reviewers` / `gate` / `deterministic_exec` / `trusted_tree` / `entry` がなく、指定しても効きません。使えるのは `gate` が v1.41.0、`deterministic_exec` と `trusted_tree` が v1.42.0、`entry` が v1.103.0、`reviewers` が v1.122.0 以降です。
+
 | input                | 既定値      | 説明                                                                                                                                                                                                                                 |
 | -------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `phase`              | `midstream` | レビューフェーズ（`upstream` / `midstream` / `downstream`）                                                                                                                                                                          |
@@ -60,7 +62,7 @@ PR へのコメント投稿には `issues: write` が必要です。権限不足
 | `dry_run`            | `true`      | LLM を呼ばずに実行する。LLM レビューを動かすには `false` を指定する                                                                                                                                                                  |
 | `debug`              | `false`     | デバッグ情報（merge base、トークン見積もり、プロンプトのプレビュー）を出す                                                                                                                                                           |
 | `estimate`           | `false`     | コスト見積もりだけを行い、レビューは実行しない                                                                                                                                                                                       |
-| `max_cost`           | 空          | 見積もりコスト（USD）がこの値を超えたら中断する                                                                                                                                                                                      |
+| `max_cost`           | 空          | 見積もりコスト（USD）がこの値を超えたら中断する。このとき exit 1 になり、`gate` の値によらず job が失敗する                                                                                                                          |
 | `node_version`       | `22`        | Action が使う Node.js のバージョン                                                                                                                                                                                                   |
 | `output_format`      | `markdown`  | 出力形式（`text` / `markdown` / `json` / `yaml` / `html`）                                                                                                                                                                           |
 | `gate`               | `false`     | gate 判定を job の成否にする（GO / GO_WITH_OBSERVATION は exit 0、NO_GO は exit 1、ESCALATE は exit 3）。`dry_run: false` と組み合わせて使う                                                                                         |
@@ -84,12 +86,14 @@ flowchart TD
   F --> H{"gate"}
   G --> H
   H -->|true| I["--gate<br/>終了コードが job の成否"]
-  H -->|false（既定）| J["advisory<br/>job は失敗しない"]
+  H -->|false（既定）| J["advisory<br/>指摘では job は失敗しない"]
 ```
 
 ### gate は `dry_run: false` と組み合わせる
 
-`gate: true` を既定の `dry_run: true` のまま使うと、レビューが実行されないため gate は GO になりません。gate 判定は `NO_GO`（理由 `NOT_EXECUTED`）となり、exit 1 で job が失敗します。エスカレーション条件に当たる場合は `ESCALATE` で exit 3 になります。gate を有効にするときは `dry_run: false` も指定してください。終了コードの契約は [安定インターフェース](../reference/stable-interfaces.md) を参照してください。
+レビュー対象の差分がある run で `gate: true` を既定の `dry_run: true` のまま使うと、レビューが実行されないため gate は GO になりません。gate 判定は `NO_GO`（理由 `NOT_EXECUTED`）となり、exit 1 で job が失敗します。エスカレーション条件に当たる場合は `ESCALATE` で exit 3 になります。gate を有効にするときは `dry_run: false` も指定してください。差分がない run、ラベルで skip された run、`estimate: true` の run は、gate 判定の前に exit 0 で終わります。終了コードの契約は [安定インターフェース](../reference/stable-interfaces.md) を参照してください。
+
+`dry_run: false` でも、API キーが未設定か `model.provider` が未対応で LLM が skip された run は、既定では GO になりえます。これを止めるには、step の `env` に `RIVER_GATE_REQUIRE_LLM: '1'` を設定してください（v1.125.0 以降。判定は `ESCALATE`、exit 3 になります）。詳しくは [ループ収束コントラクト](../reference/loop-convergence-contract.md) を参照してください。
 
 ## Anthropic (Claude) を使う場合
 

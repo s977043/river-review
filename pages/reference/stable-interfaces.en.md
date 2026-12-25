@@ -13,7 +13,7 @@ The following elements are treated as "public interfaces":
 - Skill definitions (`schemas/skill.schema.json`) and their semantics (severity/confidence, etc.)
 - The artifact emitted by `--output json` (`schemas/output.schema.json`): its top-level structure (`issues[]` / `summary` / `decision`) and the meaning of those fields
 - GitHub Actions (`runners/github-action/action.yml`) inputs / outputs and behavior
-- GitHub Action step / job exit codes, and the meaning of the gate-decision exit codes `0` / `1` / `2` / `3`. On a run with `gate: true`, the step's exit code decides whether the job succeeds: GO / GO_WITH_OBSERVATION exit `0`, NO_GO exits `1`, and ESCALATE exits `3` (the `gate` input in `runners/github-action/action.yml`). The codes reachable through the Action are `0` / `1` / `3`. The Action does not pass `--warn-on`, so `2` is reached only when `--warn-on` is given on the CLI. The meaning of all four codes stays Stable. Use the gate with `dry_run: false`: with `dry_run: true` (the default) no review runs, so the gate never returns GO and exits 1 with `NO_GO` (`NOT_EXECUTED`), or 3 with `ESCALATE` if an escalation condition applies
+- GitHub Action step / job exit codes, and the meaning of the gate-decision exit codes `0` / `1` / `2` / `3`. On a run with `gate: true`, the step's exit code decides whether the job succeeds: GO / GO_WITH_OBSERVATION exit `0`, NO_GO exits `1`, and ESCALATE exits `3` (the `gate` input in `runners/github-action/action.yml`). The codes reachable through the Action are `0` / `1` / `3`. The Action passes neither `--warn-on` nor `--fail-on`, so `2` is reached only when one of them is given on the CLI. The meaning of all four codes stays Stable. Use the gate with `dry_run: false`: on a run that has a diff to review, `dry_run: true` (the default) means no review runs, so the gate never returns GO and exits 1 with `NO_GO` (`NOT_EXECUTED`), or 3 with `ESCALATE` if an escalation condition applies
 - Idempotent update method for PR comments (marker)
 
 Exit codes are declared at two granularities by purpose. Only the gate-decision codes above, the ones CI reads as the gate result, belong to the Stable Contract. Users reach these codes through the GitHub Action, where the step's exit code decides whether the job succeeds. Usage-error exit codes (failure to interpret arguments) are excluded and follow **Internal**, the label of the CLI surface as a whole. The "Exit Code Stability" table below declares the same exit codes in the context of the CLI reference; what the Stable Contract guarantees is the surface users reach through the GitHub Action. See that section for the reasoning.
@@ -103,16 +103,16 @@ Here, `independent` establishes **distinct logical execution IDs only**. It does
 
 ### Exit Codes
 
-Findings-based exit codes are non-zero only when `--fail-on` / `--warn-on` / `--gate` is specified. **Without `--fail-on` and `--gate`, a successful run exits `0` regardless of findings.** Usage errors (unknown options, surplus positionals, missing or invalid option values) and runtime errors exit `1` regardless of `--fail-on` (#1709; this is the "Invalid input" row below).
+Findings-based exit codes are non-zero only when `--fail-on` / `--warn-on` / `--gate` is specified. **With none of the three, a successful run exits `0` regardless of findings.** When only one of `--fail-on` and `--warn-on` is given, the other's default (`--fail-on critical` / `--warn-on major`) still applies. For example, with `--warn-on major` alone, `major` exits `2` and `critical` exits `1`. Usage errors (unknown options, surplus positionals, missing or invalid option values) and runtime errors exit `1` regardless of `--fail-on` (#1709; this is the "Invalid input" row below).
 
-| Exit code | Condition                                                                                 | Description                           |
-| --------- | ----------------------------------------------------------------------------------------- | ------------------------------------- |
-| `0`       | `--fail-on` not specified / `--advisory-only` / max severity < warn rank                  | Pass (always 0)                       |
-| `1`       | `--fail-on <sev>` specified and max severity ≥ fail rank                                  | Fail (blocking threshold met)         |
-| `2`       | `--warn-on <sev>` specified and max severity ≥ warn rank but < fail rank                  | Warn (warn threshold met, below fail) |
-| `1`       | `--gate` specified and the gate decision is `NO_GO` (including an underivable decision)   | Gate fail                             |
-| `3`       | `--gate` specified and the gate decision is `ESCALATE`                                    | Escalate (human approval required)    |
-| `1`       | Invalid input / git diff failure / skill validation failure / `--max-cost` exceeded, etc. | Error exit                            |
+| Exit code | Condition                                                                                                                                                                                                                                           | Description                           |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `0`       | None of `--fail-on`, `--warn-on`, `--gate` specified / `--advisory-only` / max severity below both the fail rank and the warn rank / `river run` ends with no diff, a skip by label, or `--estimate` (before the gate decision, even with `--gate`) | Pass                                  |
+| `1`       | `--fail-on` or `--warn-on` specified and max severity ≥ fail rank                                                                                                                                                                                   | Fail (blocking threshold met)         |
+| `2`       | `--fail-on` or `--warn-on` specified and max severity ≥ warn rank but < fail rank                                                                                                                                                                   | Warn (warn threshold met, below fail) |
+| `1`       | `--gate` specified and the gate decision is `NO_GO` (including an underivable decision)                                                                                                                                                             | Gate fail                             |
+| `3`       | `--gate` specified and the gate decision is `ESCALATE`                                                                                                                                                                                              | Escalate (human approval required)    |
+| `1`       | Invalid input / git diff failure / skill validation failure / `--max-cost` exceeded, etc.                                                                                                                                                           | Error exit                            |
 
 When `--gate` is combined with `--fail-on` / `--warn-on`, the stricter exit code wins (`3` > `1` > `2` > `0`; `src/lib/gate-exit.mjs`).
 
@@ -149,9 +149,9 @@ See `runners/github-action/action.yml` for definition.
 - `max_cost`: Abort if estimate exceeds limit
 - `node_version`: Node.js version for Action execution
 
-### inputs (stability not yet declared)
+### inputs (not in the list above)
 
-`action.yml` also has the following inputs. This page does not declare a stability label for them yet. For defaults and descriptions, see the [inputs table in the GitHub Actions guide](../guides/github-actions.en.md#inputs-and-outputs).
+`action.yml` also has the following inputs. The Stable Contract at the top of this page (Action inputs / outputs and behavior) applies to them too. For defaults and descriptions, see the [inputs table in the GitHub Actions guide](../guides/github-actions.en.md#inputs-and-outputs).
 
 - `reviewers`: Perspective-based reviewer roles (comma-separated, or `auto`)
 - `inline_comments`: Whether to post inline comments on changed lines (`true` forces the output format to `json` internally)

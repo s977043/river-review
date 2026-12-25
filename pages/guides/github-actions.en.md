@@ -49,6 +49,8 @@ Most teams should use **`midstream`**. It runs a review when the PR is opened an
 
 The source of truth is `runners/github-action/action.yml`, including the defaults.
 
+> The table below lists the inputs of the latest version. `v1.22.0`, which the example pins to, does not have `reviewers` / `gate` / `deterministic_exec` / `trusted_tree` / `entry`, so setting them has no effect. They are available from v1.41.0 (`gate`), v1.42.0 (`deterministic_exec` and `trusted_tree`), v1.103.0 (`entry`), and v1.122.0 (`reviewers`).
+
 | Input                | Default     | Description                                                                                                                                                                                                                      |
 | -------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `phase`              | `midstream` | Review phase (`upstream` / `midstream` / `downstream`)                                                                                                                                                                           |
@@ -60,7 +62,7 @@ The source of truth is `runners/github-action/action.yml`, including the default
 | `dry_run`            | `true`      | Run without calling the LLM. Set `false` to run an LLM review                                                                                                                                                                    |
 | `debug`              | `false`     | Print debug information (merge base, token estimates, prompt preview)                                                                                                                                                            |
 | `estimate`           | `false`     | Estimate cost only, without running the review                                                                                                                                                                                   |
-| `max_cost`           | empty       | Abort if the estimated cost (USD) exceeds this value                                                                                                                                                                             |
+| `max_cost`           | empty       | Abort if the estimated cost (USD) exceeds this value. The run then exits 1 and the job fails, whatever `gate` is                                                                                                                 |
 | `node_version`       | `22`        | Node.js version the Action uses                                                                                                                                                                                                  |
 | `output_format`      | `markdown`  | Output format (`text` / `markdown` / `json` / `yaml` / `html`)                                                                                                                                                                   |
 | `gate`               | `false`     | Make the gate decision the job status (GO / GO_WITH_OBSERVATION exit 0, NO_GO exits 1, ESCALATE exits 3). Use with `dry_run: false`                                                                                              |
@@ -77,19 +79,21 @@ The command the Action runs depends on three inputs: `entry`, `dry_run`, and `ga
 ```mermaid
 flowchart TD
   B{"entry"} -->|set| C["review plan<br/>--plan-only --entry"]
-  B -->|empty (default)| D["river run"]
+  B -->|"empty (default)"| D["river run"]
   D --> E{"dry_run"}
-  E -->|true (default)| F["no LLM call<br/>--dry-run"]
+  E -->|"true (default)"| F["no LLM call<br/>--dry-run"]
   E -->|false| G["LLM review"]
   F --> H{"gate"}
   G --> H
   H -->|true| I["--gate<br/>exit code sets job status"]
-  H -->|false (default)| J["advisory<br/>job never fails"]
+  H -->|"false (default)"| J["advisory<br/>findings never fail the job"]
 ```
 
 ### Use gate with `dry_run: false`
 
-If you set `gate: true` but keep the default `dry_run: true`, no review runs, so the gate never returns GO. The gate decision is `NO_GO` (reason `NOT_EXECUTED`) and the job fails with exit 1; if an escalation condition applies, it is `ESCALATE` with exit 3. When you enable the gate, also set `dry_run: false`. For the exit-code contract, see [Stable Interfaces](../reference/stable-interfaces.en.md).
+On a run that has a diff to review, if you set `gate: true` but keep the default `dry_run: true`, no review runs, so the gate never returns GO. The gate decision is `NO_GO` (reason `NOT_EXECUTED`) and the job fails with exit 1; if an escalation condition applies, it is `ESCALATE` with exit 3. When you enable the gate, also set `dry_run: false`. A run with no diff, a run skipped by label, and a run with `estimate: true` end with exit 0 before the gate decision. For the exit-code contract, see [Stable Interfaces](../reference/stable-interfaces.en.md).
+
+Even with `dry_run: false`, a run that skipped the LLM because the API key is missing or `model.provider` is unsupported can still return GO by default. To stop such a run, set `RIVER_GATE_REQUIRE_LLM: '1'` in the step's `env` (v1.125.0 or later; the decision becomes `ESCALATE` with exit 3). For details, see the [Loop Convergence Contract](../reference/loop-convergence-contract.en.md).
 
 ## Using Anthropic (Claude)
 
