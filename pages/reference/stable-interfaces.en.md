@@ -169,7 +169,12 @@ See `runners/github-action/action.yml` for definition.
 - No model call and no cost (plan-only)
 - Takes 1–7 seconds (5.0–5.4 s over 3 runs on the river-review repository itself, 6.7 s on another machine; a large repository may hit the `timeout: 60` cutoff)
 - Writes under `$TMPDIR/river-review-task-checkpoint/`, never into the working tree, keeping up to 20 previous artifacts (`RIVER_TASK_CHECKPOINT_KEEP`); pruning runs before the write, so at most 21 exist after a run
-- Skips with exit 0 when no CLI is available (no npm install and no `node_modules` in the plugin) or when the run fails, so the session is never blocked. The hook requires `CLAUDE_PLUGIN_ROOT/node_modules`: install the npm package, or run `npm ci` in the plugin directory
+- Looks for a CLI in this order and uses the first one it finds
+  1. The consumer project's own `river-review` (`npx --no-install river-review`)
+  2. The plugin's source (`src/cli.mjs`, only when the plugin directory has `node_modules`)
+  3. The CLI bundled in the plugin (`scripts/plugin-river.mjs` and `runners/github-action/dist/index.mjs`)
+- An installed plugin has neither `src/cli.mjs` nor `node_modules`, so the bundled CLI in step 3 runs unless you install something else
+- Skips with exit 0 when no CLI is found or when the run fails, so the session is never blocked. If your version predates the bundled CLI, update the plugin
 - Opt out with the environment variable `RIVER_TASK_CHECKPOINT_HOOK=0`, or `/plugin disable river-review@river-review-marketplace`
 
 ## Versioning (Handling Breaking Changes)
