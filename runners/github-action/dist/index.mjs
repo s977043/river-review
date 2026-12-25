@@ -118823,17 +118823,53 @@ function idPrefix(id) {
   return parseId(id)?.prefix ?? null;
 }
 
-// Ids in one run of id characters. A part after the number that starts with `.` and a letter
-// (`AC-7.md`, `ac-1.test.mjs`) is a file extension, not part of the id, unless the evidence has
-// the whole token.
+const isSeparator = (c) => c === '.' || c === '_' || c === '-';
+
+// Trims leading and trailing separators with index loops: a regex such as /[._-]+$/ takes
+// quadratic time on a long run of separators.
+function trimSeparators(piece) {
+  let start = 0;
+  let end = piece.length;
+  while (start < end && isSeparator(piece[start])) start++;
+  while (end > start && isSeparator(piece[end - 1])) end--;
+  return piece.slice(start, end);
+}
+
+const EXTENSION = /\.[A-Za-z][A-Za-z0-9]*$/;
+
+// The id a token names. A file name (`AC-7.md`, `ac-1-login.test.mjs`, `AC-1_screenshot.png`)
+// loses its extensions, and then the words after the number, so it is compared as `AC-7`,
+// `ac-1` and `AC-1`; a numeric part stays (`AC-7.2.md` is `AC-7.2`). A token the evidence has
+// as a whole is kept. Without an extension the words stay: `AC-1-login`, `AC-7-v2` and
+// `AC-1-7` cannot be told from a sub-id by their syntax alone.
+function idOf(token, known) {
+  if (known.has(token)) return token;
+  let stem = token;
+  while (EXTENSION.test(stem) && parseId(stem.replace(EXTENSION, ''))) {
+    stem = stem.replace(EXTENSION, '');
+  }
+  if (stem === token) return token;
+  const { base, rest } = parseId(stem);
+  // Cut `rest` before the separators that lead to the first word.
+  let cut = rest.length;
+  for (let i = 1; i < rest.length; i++) {
+    if (/[A-Za-z]/.test(rest[i]) && isSeparator(rest[i - 1])) {
+      cut = i;
+      while (cut > 0 && isSeparator(rest[cut - 1])) cut--;
+      break;
+    }
+  }
+  return base + rest.slice(0, cut);
+}
+
+// Ids in one run of id characters.
 function idsInRun(run, known) {
   const ids = [];
   for (const piece of run.split(/\.{2,}/)) {
-    const token = piece.replace(/^[._-]+|[._-]+$/g, '');
+    const token = trimSeparators(piece);
     const parsed = parseId(token);
     if (parsed === null) continue;
-    const extension = /^\.[A-Za-z]/.test(parsed.rest) && !known.has(token);
-    ids.push({ id: extension ? parsed.base : token, prefix: parsed.prefix });
+    ids.push({ id: idOf(token, known), prefix: parsed.prefix });
   }
   return ids;
 }
@@ -118848,8 +118884,10 @@ function idsInRun(run, known) {
  * Forms this does not handle: an id whose prefix has no letter (`1.2`), an id with letters right
  * after the number (`AC-50x`), a range written with one separator (`AC-1-AC-7` is one token with
  * the prefix `AC-1-AC-`, so nothing is listed), a sub-id after `.` and a letter (`AC-7.a` is read
- * as `AC-7` with an extension), and a sub-id such as `AC-1-a` when the evidence has only `AC-1`
- * (it is listed, as a different id).
+ * as `AC-7` with an extension), and words after the number without an extension: `AC-1-login`
+ * and `AC-1-7` are listed as ids of their own when the evidence has only `AC-1`, and `AC-7-v2`
+ * gets the prefix `AC-7-v`, so nothing is listed. A file name loses its extensions and the words
+ * after the number (`AC-1_screenshot.png` is `AC-1`).
  *
  * @param {string} content - the task record
  * @param {string[]} evidenceAcIds - the acIds the evidence reports

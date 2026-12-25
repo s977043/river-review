@@ -156,6 +156,24 @@ describe('taskAcIdsMissingFromEvidence (#3174)', () => {
     assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] AC-8.md', ['AC-7']), ['AC-8']);
   });
 
+  test('a file name loses its extensions and the words after the number', () => {
+    const tasks = '- [ ] AC-1_screenshot.png と AC-7.1.md と ac-1-login.test.mjs を見る';
+    assert.deepEqual(taskAcIdsMissingFromEvidence(tasks, ['AC-1', 'AC-7.1', 'ac-1']), []);
+    assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] AC-7.2.md', ['AC-7.1']), ['AC-7.2']);
+  });
+
+  test('words after the number without an extension stay, as the docs say', () => {
+    const tasks = '- [ ] AC-1-login と AC-7-v2 と AC-1-7';
+    assert.deepEqual(taskAcIdsMissingFromEvidence(tasks, ['AC-1']), ['AC-1-login', 'AC-1-7']);
+  });
+
+  test('a long run of separators is trimmed in linear time', () => {
+    const tasks = `- [ ] AC-7${'-'.repeat(200_000)}x ${'-'.repeat(200_000)}AC-8${'-'.repeat(200_000)}`;
+    const started = Date.now();
+    assert.equal(taskAcIdsMissingFromEvidence(tasks, ['AC-1']).at(-1), 'AC-8');
+    assert.ok(Date.now() - started < 1000, `${Date.now() - started} ms`);
+  });
+
   test('takes the prefix up to the id number, not up to the first digit', () => {
     assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] S3 に保存する', ['S3-AC-1']), []);
     assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] S3-AC-2', ['S3-AC-1']), ['S3-AC-2']);
