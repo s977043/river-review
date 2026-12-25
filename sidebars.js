@@ -229,6 +229,7 @@ module.exports = {
       label: 'Guides',
       items: [
         'guides/quickstart.en',
+        'guides/plan-conformance-demo.en',
         'guides/faq.en',
         'guides/adopter-playbook.en',
         'guides/cost-estimation.en',
