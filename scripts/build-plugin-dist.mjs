@@ -53,6 +53,18 @@ export const PLUGIN_INPUTS = [
   'LICENSE',
   'LICENSE-CODE',
   'LICENSE-CONTENT',
+  // scripts/plugin-river.mjs runs the bundled CLI (QA, ADR-017 Rollout step 5);
+  // the bundle reads schemas/ and skills/ under RIVER_REPO_ROOT.
+  'scripts/plugin-river.mjs',
+  'runners/github-action/dist',
+  'schemas',
+];
+
+// Scripts whose imports reach node_modules (ajv) are not copied but bundled with
+// ncc into <output>/index.mjs plus the assets it reads, so the plugin still
+// needs no node_modules. commands/qa.md runs the JUnit converter from here.
+export const PLUGIN_BUNDLES = [
+  { entry: 'scripts/qa-evidence-from-junit.mjs', output: 'bundles/qa-evidence-from-junit' },
 ];
 
 const SKIPPED_NAMES = new Set(['.DS_Store']);
@@ -68,6 +80,8 @@ async function collectFiles(rel, out) {
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
       if (SKIPPED_NAMES.has(entry.name) || entry.name.endsWith('.bak')) continue;
+      // Source maps are for debugging the Action bundle, not for running it.
+      if (rel === 'runners/github-action/dist' && entry.name.endsWith('.map')) continue;
       await collectFiles(path.posix.join(rel, entry.name), out);
     }
     return;
@@ -75,10 +89,35 @@ async function collectFiles(rel, out) {
   out.set(rel, { content: await fs.readFile(abs), executable: (stat.mode & 0o111) !== 0 });
 }
 
+// ncc derives module ids and comments from paths relative to the working
+// directory, so the build runs from ROOT; then the bytes do not depend on where
+// the checkout lives. Line endings are normalized as scripts/normalize-dist.mjs
+// does for the Action bundle.
+async function collectBundle({ entry, output }, out) {
+  const { default: ncc } = await import('@vercel/ncc');
+  const cwd = process.cwd();
+  process.chdir(ROOT);
+  let built;
+  try {
+    built = await ncc(path.join(ROOT, entry), { cache: false, quiet: true, filterAssetBase: ROOT });
+  } finally {
+    process.chdir(cwd);
+  }
+  const { code, assets } = built;
+  out.set(`${output}/index.mjs`, {
+    content: Buffer.from(code.replace(/\r\n/g, '\n')),
+    executable: false,
+  });
+  for (const [name, asset] of Object.entries(assets)) {
+    out.set(`${output}/${name}`, { content: Buffer.from(asset.source), executable: false });
+  }
+}
+
 /** Map of dist-relative path → { content, executable } that the build produces. */
 export async function buildExpected() {
   const files = new Map();
   for (const input of PLUGIN_INPUTS) await collectFiles(input, files);
+  for (const bundle of PLUGIN_BUNDLES) await collectBundle(bundle, files);
   if (files.has('package.json')) {
     throw new Error('package.json must not ship in the plugin dist (#2756)');
   }

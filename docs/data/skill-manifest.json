@@ -618,13 +618,13 @@
     {
       "id": "review-team",
       "path": "skills/agent-skills/review-team",
-      "checksum": "sha256:f49bbe227de53a8c791210242c2ba5da2da3d3eb74c4bcb30bce3db23b05b011",
+      "checksum": "sha256:cc6d55612710613fb4f1fe9af62de2c759bf279076ad42183a5b6c6da2eeb638",
       "files": 1
     },
     {
       "id": "river-review",
       "path": "skills/agent-skills/river-review",
-      "checksum": "sha256:defc7ab24e684a7c26d9346f3ca6c9db41627d4b5dd60794183a2357fa66510f",
+      "checksum": "sha256:823f70158c77b01c3fded0fd53e887f58b3b1a72fb077c07c0c6023b1dcbfa66",
       "files": 11
     },
     {

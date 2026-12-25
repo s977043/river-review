@@ -130,6 +130,8 @@ describe('river run --entry review-qa (Review + QA)', () => {
       `QA completion (review-qa): assessment written: ${completion}`,
     ]);
     assert.deepEqual(QA_LINES(plain.stderr), []);
+    assert.match(withEntry.stderr, /QA evidence alone cannot establish COMPLETE/);
+    assert.doesNotMatch(plain.stderr, /QA evidence alone cannot establish COMPLETE/);
 
     const assessment = readJson(completion);
     assert.equal(validateAssessment(assessment), true);
@@ -304,6 +306,46 @@ describe('river run --entry review-qa-only (QA Only)', () => {
   });
 });
 
+describe('AC IDs in the tasks file that the evidence lacks (#3174)', () => {
+  const TASKS_LINE = (stderr) => stderr.split('\n').filter((line) => line.startsWith('QA tasks:'));
+
+  async function runWithTasks(t, content) {
+    const { dir, cleanup } = await createRepoWithSilentCatchChange();
+    t.after(cleanup);
+    const work = scratch(t);
+    return runCliAsSubprocess(
+      [
+        'run',
+        '.',
+        '--qa-evidence',
+        writeEvidence(work, await head(dir)),
+        '--qa-audit-output',
+        join(work, 'a.json'),
+        '--entry',
+        'review-qa-only',
+        '--artifact',
+        `tasks=${writeTasks(work, content)}`,
+      ],
+      { cwd: dir, env: { OPENAI_API_KEY: '', RIVER_OPENAI_API_KEY: '' } }
+    );
+  }
+
+  test('an AC the evidence has no entry for is listed, and the assessment is unchanged', async (t) => {
+    const run = await runWithTasks(t, '- [x] TASK-1: AC-1\n- [ ] TASK-2: AC-7\n');
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(TASKS_LINE(run.stderr), [
+      'QA tasks: in the tasks file but not in the evidence (guidance only; not the AC population): AC-7',
+    ]);
+    assert.deepEqual(QA_LINES(run.stderr).slice(-1), [ASSESSED('review-qa-only')]);
+  });
+
+  test('nothing is printed when every AC in the tasks file has evidence', async (t) => {
+    const run = await runWithTasks(t, '- [x] TASK-1: AC-1\n- [ ] TASK-2: AC-1\n');
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(TASKS_LINE(run.stderr), []);
+  });
+});
+
 describe('the QA completion when no assessment can be made (contract §8.3.1)', () => {
   async function runEntry(t, artifactArgs, entry = 'review-qa-only') {
     const { dir, cleanup } = await createTempGitRepo({
@@ -330,6 +372,7 @@ describe('the QA completion when no assessment can be made (contract §8.3.1)', 
     );
     assert.equal(run.code, 0, run.stderr);
     assert.equal(existsSync(output), false);
+    assert.doesNotMatch(run.stderr, /QA evidence alone cannot establish COMPLETE/);
     return QA_LINES(run.stderr).filter((line) => line.startsWith('QA completion'));
   }
   const notWritten = (entry) =>

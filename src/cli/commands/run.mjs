@@ -31,6 +31,7 @@ import {
   auditQaEvidence,
   qaEvidenceSkillInput,
 } from '../../lib/qa-evidence.mjs';
+import { formatQaAuditSummary } from '../../lib/qa-audit-summary.mjs';
 import { serializeQaArtifact } from '../../lib/qa-completion.mjs';
 import { QA_ONLY_FLOW_ID } from '../../lib/qa-flows.mjs';
 import { resolveCreateOnlyOutput } from './qa-output-path.mjs';
@@ -374,10 +375,26 @@ async function writeQaEvidenceAudit(parsed, evidence, targetPath, outputPath) {
   console.error(
     `QA evidence audit (${result.accepted ? 'accepted' : 'rejected'}) written: ${parsed.qaAuditOutput}`
   );
+  printQaAuditSummary(result);
   return {
     audit: result,
     file: { fd, path: outputPath, redact, sha256: stored.sha256 },
   };
+}
+
+/**
+ * Print the audit summary to stderr. The summary is informational only, so a failure to build it
+ * prints one warning instead of the summary and never reaches the exit code or the audit file.
+ */
+export function printQaAuditSummary(audit, format = formatQaAuditSummary) {
+  let lines;
+  try {
+    lines = format(audit);
+  } catch (error) {
+    console.error(`Warning: cannot summarize the QA evidence audit: ${error?.message ?? error}`);
+    return;
+  }
+  for (const line of lines) console.error(line);
 }
 
 function unlinkQuietly(file) {
@@ -711,6 +728,7 @@ Dependencies: ${
     const logNoChanges = parsed.output !== 'text' ? console.error : console.log;
     logNoChanges(`No changes to review compared to ${context.defaultBranch}.`);
     logNoChanges(formatComparisonScopeMarkdown(context));
+    await observeHandoff(context);
     warnBaselineNotCompared(
       parsed,
       `there are no changes to review against ${context.defaultBranch}`
@@ -787,6 +805,8 @@ Dependencies: ${
     printExplain(result);
   }
 
+  // CI auto-save can create untracked .river/runs files after a clean review.
+  await observeHandoff(context, result);
   await persistRunArtifacts(result, parsed, targetPath);
 
   // Regression comparison when --baseline is provided
@@ -870,4 +890,17 @@ export function formatBaselineRegression(
     currentLlmNotExecuted: result?.llmNotExecuted,
   });
   return formatRegressionSummary(diff);
+}
+
+async function observeHandoff(context, result) {
+  const target = process.env.RIVER_FILE_HANDOFF;
+  if (!target) return;
+  try {
+    const { writeRunHandoff } = await import('../run-handoff.mjs');
+    await writeRunHandoff(target, context, result);
+  } catch {
+    console.error(
+      'File handoff unavailable. Check the clean revision and use a new absolute .json or .md path.'
+    );
+  }
 }

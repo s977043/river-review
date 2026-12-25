@@ -1,0 +1,799 @@
+{
+  "caseId": "C2",
+  "verdictsParsed": true,
+  "matchesParsed": true,
+  "items": [
+    {
+      "id": "F1",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 920,
+        "severity": "major",
+        "message": "The orchestrator passes the raw `apiKey`/`model` arguments and no endpoint to the Critic, and sets `llmAvailable` from `!dryRun` alone, so it skips the resolution that generateReview performs.",
+        "evidence": "generateReview resolves its credentials through `resolveOpenAIConfig({ model, apiKey }, effectiveConfig)` (env or config key, plus endpoint) and gates on `skipReason` (offline, provider, missing key). Here `llm: { apiKey, model }` is usually undefined when the key comes from the env, so the multi-reviewer path either calls the LLM without credentials or never runs the Critic properly."
+      },
+      "occurrences": ["C2-t2-p1#1"],
+      "verdict": {
+        "id": "F1",
+        "verdict": "valid",
+        "reason": "The orchestrator passes raw `{ apiKey, model }` without an endpoint and gates only on `!dryRun`, so it skips `resolveOpenAIConfig` and `skipReason`."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F2",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 800,
+        "severity": "major",
+        "message": "Findings the Critic drops are removed from `findings`/`classified`, but `comments` is not filtered, so dropped findings are still emitted as PR comments.",
+        "evidence": "generateReview reassigns `findings = criticStage.findings` but returns the earlier `comments` unchanged. The orchestrator likewise returns `allComments` beside `finalFindings`. The file's own note calls `comments` the single choke point for both PR comments and findings, and that invariant now breaks."
+      },
+      "occurrences": ["C2-t1-p2#0"],
+      "verdict": {
+        "id": "F2",
+        "verdict": "valid",
+        "reason": "Only `findings` is reassigned; `comments` and `allComments` are returned unfiltered, so dropped findings still reach PR comments."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F3",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 919,
+        "severity": "major",
+        "message": "The orchestrator gives the Critic the raw `{ apiKey, model }` arguments instead of the resolved OpenAI config, and it gates availability on `dryRun` only, so the two call sites use different LLM settings.",
+        "evidence": "review-engine passes `openAIConfig.apiKey/model/endpoint` from `resolveOpenAIConfig`, which fills in env and config defaults, and sets `llmAvailable: !skipReason`. The orchestrator passes `llm: { apiKey, model }` with no endpoint, and those values are often undefined when they come from env or config. It also sets `llmAvailable: !dryRun`, so in offline or no-key runs it still attempts calls with a missing key or model instead of taking the 'llm call unavailable' path."
+      },
+      "occurrences": ["C2-t3-p4#1"],
+      "verdict": {
+        "id": "F3",
+        "verdict": "valid",
+        "reason": "The two call sites differ: raw versus resolved config, no endpoint, and `!dryRun` versus `!skipReason`."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F4",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 917,
+        "severity": "minor",
+        "message": "orchestrator 側では Critic の llm 設定に未解決の生引数 `{ apiKey, model }` を渡しており、review-engine 側の `resolveOpenAIConfig` で解決した apiKey / model / endpoint と食い違います。",
+        "evidence": "review-engine は `llm: { apiKey: openAIConfig.apiKey, model: openAIConfig.model, endpoint: openAIConfig.endpoint }` を渡します。一方 orchestrator は `llm: { apiKey, model }` で、env 由来の API キーや既定モデル、endpoint が欠けます。このため `--reviewers` 経路で active にすると Critic が全件 critic-timeout に倒れるか、異なるモデルで判定されます。"
+      },
+      "occurrences": ["C2-t3-p2#2"],
+      "verdict": {
+        "id": "F4",
+        "verdict": "valid",
+        "reason": "The orchestrator passes the unresolved `{ apiKey, model }`, which diverges from review-engine's resolved config."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F5",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 922,
+        "severity": "major",
+        "message": "The orchestrator passes the raw `{ apiKey, model }` CLI arguments to the Critic and treats the LLM as available whenever `dryRun` is false, so it ignores the API key and model resolved from env or config, the endpoint, offline mode and unsupported providers.",
+        "evidence": "review-engine passes `openAIConfig.apiKey/model/endpoint` from `resolveOpenAIConfig` and sets `llmAvailable: !skipReason`. The orchestrator uses `llm: { apiKey, model }` and `llmAvailable: !dryRun`, where `apiKey` is usually undefined. With an env-only key or in offline mode, the runner is called anyway and does not take the 'llm call unavailable' path."
+      },
+      "occurrences": ["C2-t1-p1#1"],
+      "verdict": {
+        "id": "F5",
+        "verdict": "valid",
+        "reason": "Offline mode, provider and missing-key checks are absent on the orchestrator path, so the runner is called anyway."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F6",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 802,
+        "severity": "major",
+        "message": "The single-reviewer path passes `diff.diffText` and the raw `diff.files`, while the orchestrator passes `renderDiffText(diff)` and `buildLlmDiffView(diff).files`; on the parsed diff object `diffText` is likely undefined, which gives the Critic an empty diff.",
+        "evidence": "Elsewhere generateReview treats `diff` as a parsed object (`buildLlmDiffView(diff)`, heuristics read `diff.files`). The orchestrator renders the text explicitly with `renderDiffText(diff)`. If `diffText` is absent, the default `diff = ''` applies, and unfiltered dist files also reach the Critic on this path."
+      },
+      "occurrences": ["C2-t1-p2#1"],
+      "verdict": {
+        "id": "F6",
+        "verdict": "uncertain",
+        "reason": "The material does not show whether the parsed diff object carries `diffText`."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F7",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 802,
+        "severity": "major",
+        "message": "The Critic stage receives `diff.diffText`, but the parsed diff object passed to generateReview most likely has no `diffText` property, so the Critic runs against an empty diff.",
+        "evidence": "The orchestrator builds the same argument with `renderDiffText(diff)`, which implies the raw diff object has no rendered text field. Here `diff: diff.diffText` would be undefined, which falls to the stage default `diff = ''`. The `llmDiff.diffText` already computed in this function is not used."
+      },
+      "occurrences": ["C2-t2-p2#0"],
+      "verdict": {
+        "id": "F7",
+        "verdict": "uncertain",
+        "reason": "Whether `diff.diffText` exists cannot be confirmed from the material."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F8",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 820,
+        "severity": "major",
+        "message": "Findings that the Critic drops (`retainFinding === false`) are removed from `findings` but still remain in the returned `comments`, so they are still emitted as PR comments.",
+        "evidence": "`findings = criticStage.findings` only reassigns findings, and `return { comments, findings, ... }` returns `comments` unchanged. The code's own note says `comments` is the single choke point for 'both the emitted PR comments AND the source of findings'. The orchestrator's `allComments` has the same problem."
+      },
+      "occurrences": ["C2-t1-p1#2"],
+      "verdict": {
+        "id": "F8",
+        "verdict": "valid",
+        "reason": "`comments` is not filtered after the Critic drops findings."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F9",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 802,
+        "severity": "major",
+        "message": "The single-reviewer Critic call passes `diff.diffText`, which is likely undefined on the parsed diff object, so the Critic sees an empty diff when active.",
+        "evidence": "generateReview receives a parsed diff (`parseUnifiedDiff` output), and the code elsewhere derives text via `buildLlmDiffView(diff).diffText`. The orchestrator's equivalent call uses `renderDiffText(diff)`, which implies the parsed object carries no `diffText`. The stage defaults `diff = ''` only when the value is undefined, so every finding is judged against an empty diff. `diffFiles: diff.files` also uses the unfiltered files, while the orchestrator uses `buildLlmDiffView(diff).files`."
+      },
+      "occurrences": ["C2-t3-p4#0"],
+      "verdict": {
+        "id": "F9",
+        "verdict": "uncertain",
+        "reason": "Whether `diff.diffText` exists on the parsed diff is unknown."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F10",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 802,
+        "severity": "major",
+        "message": "The single-reviewer path probably sends the Critic an empty diff, because it reads `diff.diffText` from the parsed diff object.",
+        "evidence": "generateReview's `diff` is the parsed diff: `buildLlmDiffView(diff)` and `diff.files` are used on it. The orchestrator call site builds the same text with `renderDiffText(diff)`, which suggests the object has no `diffText` field. If so, `diff: diff.diffText` is undefined and the stage default `diff = ''` applies."
+      },
+      "occurrences": ["C2-t3-p5#0"],
+      "verdict": {
+        "id": "F10",
+        "verdict": "uncertain",
+        "reason": "Whether `diff.diffText` exists on the parsed diff is unknown."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F11",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 800,
+        "severity": "major",
+        "message": "Findings the Critic drops are removed from `findings` and `classified` but stay in the returned `comments`, so they are still emitted as PR comments.",
+        "evidence": "Only `findings = criticStage.findings` is reassigned, and the function returns `comments` unchanged. The orchestrator has the same gap: it returns `comments: allComments` alongside `findings: finalFindings`."
+      },
+      "occurrences": ["C2-t3-p5#1"],
+      "verdict": {
+        "id": "F11",
+        "verdict": "valid",
+        "reason": "Dropped findings remain in the returned `comments`."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F12",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 917,
+        "severity": "major",
+        "message": "The orchestrator sets `llmAvailable: !dryRun`, so it ignores offline mode, unsupported providers and a missing API key, and calls the LLM in cases where review-engine would skip it.",
+        "evidence": "review-engine's `skipReason` also checks `isOfflineMode()`, `openAIConfig.provider !== 'openai'` and `openAIConfig.apiKey`. In the orchestrator only `dryRun` is checked, so in offline (rules-only) mode `runFindingCritic` is still called once per finding and may send diff content to the network."
+      },
+      "occurrences": ["C2-t1-p4#1"],
+      "verdict": {
+        "id": "F12",
+        "verdict": "valid",
+        "reason": "`llmAvailable: !dryRun` ignores offline mode, provider and API key, so the Critic is called when it should not be."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F13",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 918,
+        "severity": "major",
+        "message": "The orchestrator passes the Critic raw `apiKey`/`model` instead of the resolved OpenAI config, sets `llmAvailable` from `dryRun` alone, and omits `endpoint`. In offline mode, without an API key, or with an unsupported provider, the Critic still calls the LLM, possibly with an undefined key, model or endpoint.",
+        "evidence": "`llm: { apiKey, model }, llmAvailable: !dryRun` here, while review-engine passes `resolveOpenAIConfig(...)` values including `endpoint` and `llmAvailable: !skipReason`, which also covers `isOfflineMode()`, provider and missing key. The two call sites therefore treat the same environment differently."
+      },
+      "occurrences": ["C2-t1-p3#1"],
+      "verdict": {
+        "id": "F13",
+        "verdict": "valid",
+        "reason": "Raw arguments, no endpoint and a dryRun-only gate are confirmed in the diff."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F14",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 802,
+        "severity": "major",
+        "message": "The single-reviewer Critic call reads `diff.diffText`, but the parsed diff object `generateReview` receives probably carries no `diffText`, so in active mode the Critic would judge every finding against an empty diff.",
+        "evidence": "Elsewhere in the same function the text is derived, not read: `buildLlmDiffView(diff)` produces `llmDiff.diffText`. The orchestrator's equivalent call also rebuilds it with `renderDiffText(diff)` rather than reading `diff.diffText`. When `diff.diffText` is undefined, `runFindingCriticStage` falls back to its default `diff = ''`."
+      },
+      "occurrences": ["C2-t2-p5#0"],
+      "verdict": {
+        "id": "F14",
+        "verdict": "uncertain",
+        "reason": "Whether `diff.diffText` exists cannot be determined."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F15",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 802,
+        "severity": "major",
+        "message": "The single-reviewer Critic receives `diff.diffText` and the unfiltered `diff.files`, but other code treats `diff` as a parsed diff object, so the Critic probably gets an empty diff and includes build artifacts.",
+        "evidence": "generateReview's `diff` goes through `buildLlmDiffView(diff)` to produce `llmDiff.diffText`, and the orchestrator has to call `renderDiffText(diff)` and `buildLlmDiffView(diff).files` to get text and filtered files. If `diff.diffText` is undefined, `runFindingCriticStage` falls back to its default `diff = ''`, and the two call sites feed the Critic different inputs."
+      },
+      "occurrences": ["C2-t1-p4#0"],
+      "verdict": {
+        "id": "F15",
+        "verdict": "uncertain",
+        "reason": "The empty-diff claim cannot be confirmed, even though the `diffFiles` divergence is real."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F16",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 914,
+        "severity": "minor",
+        "message": "The two call sites pass different `diffFiles` views: the orchestrator passes the LLM-filtered files, while review-engine passes the raw `diff.files`.",
+        "evidence": "The orchestrator uses `diffFiles: buildLlmDiffView(diff).files`; review-engine uses `diffFiles: diff.files`. The Critic therefore sees different file sets for the same change depending on whether `--reviewers` was given."
+      },
+      "occurrences": ["C2-t2-p1#2"],
+      "verdict": {
+        "id": "F16",
+        "verdict": "valid",
+        "reason": "`diffFiles` really differs between the two call sites."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F17",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 917,
+        "severity": "minor",
+        "message": "The orchestrator's Critic call does not resolve its LLM settings the way review-engine does, so the two call sites diverge when the Critic is active.",
+        "evidence": "The orchestrator passes the raw `llm: { apiKey, model }` with no `endpoint` and no `resolveOpenAIConfig` / config model, and uses `llmAvailable: !dryRun`. review-engine passes the resolved `openAIConfig` values and `!skipReason`. As a result, offline mode and a missing API key still attempt LLM calls on the orchestrator path."
+      },
+      "occurrences": ["C2-t3-p5#2"],
+      "verdict": {
+        "id": "F17",
+        "verdict": "valid",
+        "reason": "The LLM setting resolution diverges between the two paths."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F18",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 802,
+        "severity": "major",
+        "message": "The Critic stage receives `diff.diffText`, which the parsed diff object generateReview receives most likely does not carry, so in the single-reviewer path the Critic probably judges every finding against an empty diff.",
+        "evidence": "generateReview derives its text through `buildLlmDiffView(diff).diffText`, and the orchestrator calls the same stage with `renderDiffText(diff)`; both imply `diff` has no `diffText` field. An undefined value falls to the stage's `diff = ''` default."
+      },
+      "occurrences": ["C2-t2-p1#0"],
+      "verdict": {
+        "id": "F18",
+        "verdict": "uncertain",
+        "reason": "Whether `diff.diffText` exists is unknown."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F19",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 918,
+        "severity": "major",
+        "message": "The orchestrator gives the Critic unresolved LLM settings and decides availability from `dryRun` alone, so offline mode and an unsupported provider still trigger network LLM calls, and the configured endpoint/model is ignored.",
+        "evidence": "review-engine passes `llm: { apiKey: openAIConfig.apiKey, model: openAIConfig.model, endpoint: openAIConfig.endpoint }` and `llmAvailable: !skipReason`, where skipReason covers dry-run, isOfflineMode(), unsupported provider and missing key. The orchestrator passes the raw `llm: { apiKey, model }` (often undefined, with no endpoint) and `llmAvailable: !dryRun`, so an offline or provider-unsupported run with the Critic active calls `runFindingCritic`."
+      },
+      "occurrences": ["C2-t3-p1#1"],
+      "verdict": {
+        "id": "F19",
+        "verdict": "valid",
+        "reason": "With only a dryRun gate, the Critic makes LLM calls in offline mode and with an unsupported provider."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F20",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 915,
+        "severity": "minor",
+        "message": "The two call sites pass different diffFiles: review-engine passes the unfiltered `diff.files`, while the orchestrator passes the dist-filtered `buildLlmDiffView(diff).files`, so the Critic sees different inputs depending on the path.",
+        "evidence": "review-engine: `diffFiles: diff.files`. Orchestrator: `diffFiles: buildLlmDiffView(diff).files`."
+      },
+      "occurrences": ["C2-t1-p1#3"],
+      "verdict": {
+        "id": "F20",
+        "verdict": "valid",
+        "reason": "The `diffFiles` divergence is real."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F21",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 815,
+        "severity": "minor",
+        "message": "Findings the Critic drops are removed from `findings`/`classified` but stay in the returned `comments`, so they are still emitted as PR comments.",
+        "evidence": "Only `findings = criticStage.findings` is reassigned. `comments` is returned unchanged, and the orchestrator's `allComments` is likewise not filtered against `finalFindings`. This contradicts the earlier 'single choke point' invariant, under which comments and findings stay consistent."
+      },
+      "occurrences": ["C2-t2-p2#2"],
+      "verdict": {
+        "id": "F21",
+        "verdict": "valid",
+        "reason": "`comments` is not filtered."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F22",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 802,
+        "severity": "minor",
+        "message": "review-engine passes `diff.diffText` and the unfiltered `diff.files` to the Critic, while the orchestrator passes `renderDiffText(diff)` and the LLM-filtered `buildLlmDiffView(diff).files`. The Critic can receive an empty diff and build artifacts depending on the path.",
+        "evidence": "The orchestrator needs `renderDiffText(diff)`, which suggests the parsed diff object may not carry `diffText`. An undefined value silently falls to the stage default `diff = ''`. `llmDiff` is already computed in generateReview but is not used here."
+      },
+      "occurrences": ["C2-t1-p3#2"],
+      "verdict": {
+        "id": "F22",
+        "verdict": "uncertain",
+        "reason": "The empty-diff part rests on an unconfirmed premise."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F23",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 804,
+        "severity": "minor",
+        "message": "The Critic is given the raw `diff.files`, which still include dist and build artifacts, whereas the orchestrator passes the LLM-filtered `buildLlmDiffView(diff).files`, so the two call sites feed it different inputs.",
+        "evidence": "review-engine passes `diffFiles: diff.files`, although `llmDiff.files` is already computed in scope. reviewer-orchestrator passes `diffFiles: buildLlmDiffView(diff).files`."
+      },
+      "occurrences": ["C2-t1-p5#2"],
+      "verdict": {
+        "id": "F23",
+        "verdict": "valid",
+        "reason": "review-engine passes the raw `diff.files` while the orchestrator passes the filtered files."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F24",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 802,
+        "severity": "major",
+        "message": "The Critic receives `diff.diffText`, which the parsed diff object generateReview receives does not appear to carry, so it may judge findings against an empty diff.",
+        "evidence": "generateReview treats `diff` as a parsed diff: it calls `buildLlmDiffView(diff)` and `llmDiff.diffText`. The orchestrator builds the same text with `renderDiffText(diff)` instead of reading `diff.diffText`, which implies the field is absent. If so, `diffText` is undefined and the stage default `diff = ''` applies."
+      },
+      "occurrences": ["C2-t1-p5#1"],
+      "verdict": {
+        "id": "F24",
+        "verdict": "uncertain",
+        "reason": "Whether `diff.diffText` exists is unknown."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F25",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 921,
+        "severity": "major",
+        "message": "The orchestrator decides LLM availability from `!dryRun` only and passes the raw `apiKey`/`model` arguments, so in offline (rules-only) mode or with an unsupported provider an active Critic still attempts network LLM calls, without the resolved key, model or endpoint.",
+        "evidence": "review-engine checks `isOfflineMode()`, the provider and the API key through `skipReason`, and passes `openAIConfig.apiKey/model/endpoint`. The orchestrator passes `llm: { apiKey, model }` (unresolved, so env-sourced keys and defaults are missing and there is no endpoint) and `llmAvailable: !dryRun`, which bypasses the offline guard."
+      },
+      "occurrences": ["C2-t3-p3#2"],
+      "verdict": {
+        "id": "F25",
+        "verdict": "valid",
+        "reason": "The offline guard is bypassed and the raw arguments are passed."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F26",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 802,
+        "severity": "major",
+        "message": "The single-reviewer Critic call passes `diff.diffText`, a property the `diff` input object likely does not have, so the Critic probably receives an empty diff.",
+        "evidence": "In generateReview, `diff` is the parsed diff object (`buildLlmDiffView(diff)`, `buildHeuristicComments({ diff, plan })`, `diff.files`). The orchestrator renders the same kind of object with `renderDiffText(diff)`, which implies there is no `diffText` field. `undefined` then falls back to the stage default `diff = ''`."
+      },
+      "occurrences": ["C2-t1-p1#0"],
+      "verdict": {
+        "id": "F26",
+        "verdict": "uncertain",
+        "reason": "Whether `diff.diffText` exists is unknown."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F27",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 818,
+        "severity": "minor",
+        "message": "Findings the Critic drops are removed from `findings` but stay in the returned `comments`, so the emitted PR comments disagree with the findings and classification.",
+        "evidence": "Only `findings = criticStage.findings` is reassigned. `comments` keeps the pre-critic set, unlike the dist filter, which updates `comments` at the single choke point that feeds both output paths. The orchestrator likewise returns `allComments` unfiltered."
+      },
+      "occurrences": ["C2-t2-p3#2"],
+      "verdict": {
+        "id": "F27",
+        "verdict": "valid",
+        "reason": "`comments` is not filtered."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F28",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 920,
+        "severity": "major",
+        "message": "In the orchestrator path the Critic gets the raw CLI `apiKey`/`model` and no `endpoint`, instead of the resolved OpenAI config, so it may never reach the LLM even when a key is configured in the environment.",
+        "evidence": "generateReview resolves credentials through `resolveOpenAIConfig({ model, apiKey }, effectiveConfig)` and passes `openAIConfig.apiKey/model/endpoint`. The orchestrator passes `llm: { apiKey, model }` from its own arguments, which are normally undefined when the key comes from env, and sets `llmAvailable: !dryRun`. Unless `callChatCompletion` falls back to env on its own, every finding lands on critic-timeout with humanReview set."
+      },
+      "occurrences": ["C2-t2-p3#0"],
+      "verdict": {
+        "id": "F28",
+        "verdict": "valid",
+        "reason": "Raw arguments are passed with no endpoint, instead of the resolved config."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F29",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 820,
+        "severity": "major",
+        "message": "Findings the Critic drops (`retainFinding === false`) are removed from `findings`/`classified` but not from `comments`, so they are still emitted as PR comments.",
+        "evidence": "Only `findings = criticStage.findings` is reassigned, and the function returns `comments` unchanged. The existing code calls `comments` the single choke point for emitted PR comments (see the #1597 block). The orchestrator has the same gap: `allComments` is built from `succeeded` and never filtered against `finalFindings`."
+      },
+      "occurrences": ["C2-t3-p3#1"],
+      "verdict": {
+        "id": "F29",
+        "verdict": "valid",
+        "reason": "`comments` and `allComments` are not filtered."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F30",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 802,
+        "severity": "major",
+        "message": "The Critic stage receives `diff.diffText` and the raw `diff.files`, while the orchestrator builds the same inputs with `renderDiffText(diff)` and `buildLlmDiffView(diff).files`, so on the single-reviewer path the Critic probably gets an empty diff.",
+        "evidence": "generateReview itself never reads `diff.diffText`; it derives the text through `buildLlmDiffView(diff).diffText` (`llmDiff`). If the parsed diff object has no `diffText`, the stage's default `diff = ''` applies. `diffFiles: diff.files` is also not the dist-filtered view that the orchestrator call site passes."
+      },
+      "occurrences": ["C2-t3-p3#0"],
+      "verdict": {
+        "id": "F30",
+        "verdict": "uncertain",
+        "reason": "The empty-diff claim cannot be confirmed."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F31",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 918,
+        "severity": "major",
+        "message": "The orchestrator passes the raw `apiKey`/`model` arguments and gates only on `dryRun`, while review-engine passes the resolved OpenAI config and gates on `!skipReason`, so the two call sites diverge in active mode.",
+        "evidence": "The orchestrator uses `llm: { apiKey, model }` and `llmAvailable: !dryRun`. review-engine instead uses `resolveOpenAIConfig(...)`, passing `apiKey`, `model` and `endpoint`, together with `llmAvailable: !skipReason`. With an env-only key the orchestrator's `apiKey` is undefined. Offline or unsupported-provider runs still attempt a call, and the endpoint is dropped."
+      },
+      "occurrences": ["C2-t2-p5#1"],
+      "verdict": {
+        "id": "F31",
+        "verdict": "valid",
+        "reason": "The divergence in active mode is real."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F32",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 802,
+        "severity": "major",
+        "message": "The single-reviewer path passes `diff.diffText` and the unfiltered `diff.files` to the Critic, while the orchestrator renders the diff with `renderDiffText(diff)` and uses the LLM-filtered files, so the engine path likely gives the Critic an empty diff and inconsistent file context.",
+        "evidence": "generateReview treats `diff` as a parsed diff object (`buildLlmDiffView(diff)`, `buildHeuristicComments({ diff })`). The orchestrator needed `renderDiffText(diff)` for the same object type, which implies it has no `diffText` property. `diffFiles: diff.files` also skips the dist/sourcemap filtering that the orchestrator applies via `buildLlmDiffView(diff).files`."
+      },
+      "occurrences": ["C2-t2-p3#1"],
+      "verdict": {
+        "id": "F32",
+        "verdict": "uncertain",
+        "reason": "The `diffText` premise cannot be confirmed."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F33",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 925,
+        "severity": "minor",
+        "message": "The orchestrator takes language from `mergedConfig.review.language`, but review-engine uses `promptInfo.language ?? effectiveConfig.review.language`, so the two paths can still run the Critic in different languages.",
+        "evidence": "review-engine.mjs sets `const language = promptInfo.language ?? effectiveConfig.review.language`. The orchestrator never consults buildPrompt's resolution, which contradicts the stated goal of Minor 4."
+      },
+      "occurrences": ["C2-t1-p2#3"],
+      "verdict": {
+        "id": "F33",
+        "verdict": "uncertain",
+        "reason": "The material does not show whether `promptInfo.language` can differ from the config value."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F34",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 919,
+        "severity": "major",
+        "message": "In the orchestrator path the Critic is marked LLM-available whenever `dryRun` is false, so it calls the LLM even in offline (rules-only) mode, with an unsupported provider, or with no API key.",
+        "evidence": "The orchestrator passes `llmAvailable: !dryRun` and `llm: { apiKey, model }`, which are the raw CLI args. review-engine instead derives `skipReason` from `isOfflineMode()`, the provider check and `openAIConfig.apiKey`. With `RIVER_FINDING_CRITIC=1` in offline mode, the stage still invokes runFindingCritic for every finding, with no resolved key, model or endpoint."
+      },
+      "occurrences": ["C2-t1-p5#0"],
+      "verdict": {
+        "id": "F34",
+        "verdict": "valid",
+        "reason": "Offline mode and a missing key still lead to LLM calls."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F35",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 920,
+        "severity": "major",
+        "message": "The orchestrator gives the Critic the raw `{ apiKey, model }` arguments rather than the resolved OpenAI config, so a key or model taken from env/config and any configured endpoint are lost.",
+        "evidence": "review-engine passes `openAIConfig.apiKey/model/endpoint` from `resolveOpenAIConfig`. The orchestrator passes `llm: { apiKey, model }` from the caller, which is usually undefined when the key comes from `OPENAI_API_KEY`. With `llmAvailable: !dryRun`, every finding then fails and lands on critic-timeout/humanReview."
+      },
+      "occurrences": ["C2-t1-p2#2"],
+      "verdict": {
+        "id": "F35",
+        "verdict": "valid",
+        "reason": "The key, model and endpoint resolved from env/config are lost."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F36",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 917,
+        "severity": "major",
+        "message": "The orchestrator passes the raw `apiKey`/`model` arguments and no endpoint to the Critic, and treats the LLM as available whenever `!dryRun`.",
+        "evidence": "`llm: { apiKey, model }` and `llmAvailable: !dryRun` skip the `resolveOpenAIConfig` and `skipReason` resolution that review-engine uses. When the key comes from the environment or offline mode is set, the runner is called without a key, endpoint, or offline check. It fails, and every finding becomes critic-timeout, which differs from what review-engine produces for the same run."
+      },
+      "occurrences": ["C2-t2-p2#1"],
+      "verdict": {
+        "id": "F36",
+        "verdict": "valid",
+        "reason": "Resolution is skipped and availability is judged from dryRun alone."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F37",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 800,
+        "severity": "major",
+        "message": "Critic が落とした finding は `findings` からだけ除かれ、同じ return 値の `comments` には残るため、Critic が棄却した指摘も PR コメントとして出力されてしまいます。",
+        "evidence": "criticStage が存在するときは `findings = criticStage.findings` だけを差し替え、`return { comments, findings, classified, ... }` の `comments` は verifier 後の集合のままです。直前のコメントでも、comments を「emitted PR comments AND the source of findings」の choke point と説明しています。orchestrator 側も同様に `allComments` は未フィルタのまま `finalFindings` と並べて返しています。"
+      },
+      "occurrences": ["C2-t3-p2#0"],
+      "verdict": {
+        "id": "F37",
+        "verdict": "valid",
+        "reason": "`comments` is not filtered."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F38",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 802,
+        "severity": "major",
+        "message": "Critic に `diff.diffText` を渡していますが、generateReview の `diff` は parse 済みのオブジェクトなので、diff 本文が空文字のまま Critic へ渡る可能性が高いです。",
+        "evidence": "同じ関数ではテキストを `buildLlmDiffView(diff).diffText` で作っています。orchestrator も同じ diff オブジェクトから `renderDiffText(diff)` で本文を再構築しており、`diff` 自体には diffText がないことを示唆しています。undefined の場合は stage の既定値 `diff = ''` が使われ、Critic は diff なしで判定することになります。"
+      },
+      "occurrences": ["C2-t3-p2#1"],
+      "verdict": {
+        "id": "F38",
+        "verdict": "uncertain",
+        "reason": "Whether `diff.diffText` exists is unknown."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F39",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 925,
+        "severity": "minor",
+        "message": "The orchestrator resolves the Critic language as `mergedConfig.review.language`, while review-engine uses `promptInfo.language ?? effectiveConfig.review.language`, so the two call sites can still disagree on language.",
+        "evidence": "review-engine passes the `language` derived from buildPrompt (`promptInfo.language`), but the orchestrator reads only the config value. The commit claims Minor 4 removed this divergence."
+      },
+      "occurrences": ["C2-t1-p3#3"],
+      "verdict": {
+        "id": "F39",
+        "verdict": "uncertain",
+        "reason": "Whether the buildPrompt language resolution differs from the config value is unknown."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F40",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 802,
+        "severity": "major",
+        "message": "In the single-reviewer path the Critic likely receives an empty diff, because it reads `diff.diffText` from the parsed diff object rather than the rendered text.",
+        "evidence": "Elsewhere in generateReview, `diff` is the parsed structure: it goes to `buildLlmDiffView(diff)` and the heuristics use `diff.files`, and the rendered text lives on `llmDiff.diffText`. The orchestrator call site has to use `renderDiffText(diff)` for the same input, which indicates the raw object has no `diffText`, so `diff: diff.diffText` would be undefined and default to ''. It also passes raw `diff.files`, while the orchestrator passes `buildLlmDiffView(diff).files`, so the two paths diverge."
+      },
+      "occurrences": ["C2-t3-p1#0"],
+      "verdict": {
+        "id": "F40",
+        "verdict": "uncertain",
+        "reason": "The empty-diff premise cannot be confirmed."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F41",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 916,
+        "severity": "minor",
+        "message": "The orchestrator passes the raw `{ apiKey, model }` parameters as the Critic's `llm` options instead of options resolved by `resolveOpenAIConfig`, so a key or model from env/config and the configured `endpoint` are dropped.",
+        "evidence": "review-engine passes `openAIConfig.apiKey/model/endpoint` from `resolveOpenAIConfig({ model, apiKey }, effectiveConfig)`. The orchestrator passes the possibly undefined CLI arguments as-is and passes no `endpoint`, so in active mode the two paths call the Critic with different connection settings."
+      },
+      "occurrences": ["C2-t1-p4#2"],
+      "verdict": {
+        "id": "F41",
+        "verdict": "valid",
+        "reason": "The raw arguments are passed with no endpoint."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F42",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 802,
+        "severity": "major",
+        "message": "The single-reviewer path gives the Critic `diff.diffText`, but the parsed diff object does not appear to carry a `diffText` property, so the Critic likely receives an empty diff (and the raw, unfiltered `diff.files`).",
+        "evidence": "The orchestrator builds the same argument with `diff: renderDiffText(diff)` and `diffFiles: buildLlmDiffView(diff).files`, which implies the text must be rendered from the parsed object. review-engine passes `diff: diff.diffText`, and when that is undefined the stage default `diff = ''` takes over, so the two call sites feed the Critic different inputs."
+      },
+      "occurrences": ["C2-t2-p4#0"],
+      "verdict": {
+        "id": "F42",
+        "verdict": "uncertain",
+        "reason": "The `diffText` premise cannot be confirmed."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F43",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-engine.mjs",
+        "line": 826,
+        "severity": "major",
+        "message": "When the Critic drops a finding, it is removed from `findings` and `classified` but stays in the returned `comments`, so it is still emitted as a PR comment.",
+        "evidence": "Only `findings = criticStage.findings` is reassigned. The return value still carries `comments`, which the earlier comment calls 'the emitted PR comments AND the source of findings'. The orchestrator has the same gap: it returns `comments: allComments` but `findings: finalFindings`."
+      },
+      "occurrences": ["C2-t1-p3#0"],
+      "verdict": {
+        "id": "F43",
+        "verdict": "valid",
+        "reason": "`comments` is not filtered."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F44",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/reviewer-orchestrator.mjs",
+        "line": 921,
+        "severity": "major",
+        "message": "The orchestrator decides whether the LLM is reachable from `!dryRun` alone, so in offline (rules-only) mode, with an unsupported provider, or with no API key, an active Critic still tries a real LLM call for every finding.",
+        "evidence": "generateReview's `skipReason` also covers `isOfflineMode()`, the provider check and a missing apiKey. The orchestrator passes `llmAvailable: !dryRun` and `llm: { apiKey, model }` (raw arguments, no `resolveOpenAIConfig`, no endpoint). Offline mode therefore makes network attempts, and the endpoint/key resolution can differ from review-engine's."
+      },
+      "occurrences": ["C2-t2-p4#1"],
+      "verdict": {
+        "id": "F44",
+        "verdict": "valid",
+        "reason": "Offline mode, provider and missing-key conditions are not checked, so LLM calls are attempted."
+      },
+      "oracleId": null
+    }
+  ]
+}

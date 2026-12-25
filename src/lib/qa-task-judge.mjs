@@ -32,7 +32,7 @@ function taskLines(content) {
     if (fence !== null) continue;
     const task = TASK_LINE.exec(line);
     const text = task ? nonEmptyNfcString(task[2]) : null;
-    if (text !== null) tasks.push({ checked: task[1] !== ' ', ref: taskRef(text) });
+    if (text !== null) tasks.push({ checked: task[1] !== ' ', ref: taskRef(text), text });
   }
   return tasks;
 }
@@ -65,4 +65,27 @@ export function deriveTaskJudge(content) {
     },
     reason: null,
   };
+}
+
+const ID_TOKEN = /(?<![A-Za-z0-9-])([A-Z][A-Z0-9]*)-(\d+)(?![A-Za-z0-9])/g;
+
+/**
+ * IDs written in the task lines that the evidence has no criterion for. Only IDs with a prefix the
+ * evidence itself uses (`AC` for `AC-1`) are compared, so `TASK-2` is never reported. Guidance
+ * only: the result says nothing about the AC population and changes no judgement.
+ *
+ * @param {string} content - the task record
+ * @param {string[]} evidenceAcIds - the acIds the evidence reports
+ * @returns {string[]} in the order they first appear
+ */
+export function taskAcIdsMissingFromEvidence(content, evidenceAcIds) {
+  const known = new Set(evidenceAcIds);
+  const prefixes = new Set(evidenceAcIds.map((id) => /^(.*)-\d+$/.exec(id)?.[1]));
+  const missing = [];
+  for (const { text } of taskLines(content)) {
+    for (const [id, prefix] of text.matchAll(ID_TOKEN)) {
+      if (prefixes.has(prefix) && !known.has(id) && !missing.includes(id)) missing.push(id);
+    }
+  }
+  return missing;
 }

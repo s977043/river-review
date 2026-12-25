@@ -166,7 +166,13 @@ main() {
   done
 
   if [ -n "${worktree}" ]; then
-    if [ "${sha}" != "-" ] && git -C "${worktree}" log --format=%H -20 2>/dev/null | grep -q "^${sha}"; then
+    # Read the log into a variable first: under pipefail, `git log | grep -q` fails when grep exits
+    # on the first match and git log then dies of SIGPIPE (141), turning a real match into FAIL.
+    local recent=""
+    if [ "${sha}" != "-" ]; then
+      recent=$(git -C "${worktree}" log --format=%H -20 2>/dev/null) || recent=""
+    fi
+    if [ "${sha}" != "-" ] && grep -q "^${sha}" <<<"${recent}"; then
       row PASS worktree-log "${sha} in ${worktree}"
     elif [ "${sha}" != "-" ]; then
       row FAIL worktree-log "${sha} not in last 20 commits of ${worktree}"

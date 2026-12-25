@@ -1,0 +1,1632 @@
+## Diff (git show -W, src/ and scripts/)
+
+commit 2e6fbe3f
+
+feat(review): wire the Finding Critic into the main path behind an opt-in (#2334) (#2339)
+
+* feat(review): wire the Finding Critic into the main path behind an opt-in (#2334)
+
+#1978 landed the deterministic state machine (src/lib/finding-critic.mjs) and
+the LLM-boundary runner (finding-critic-runner.mjs), but nothing in the product
+called either: review-engine.mjs had no import of finding-critic, and
+schemas/review-artifact.schema.json had no `validation` property. ADR-011
+records both as the unmet precondition for #2322 Phase 4 (`:171`, `:202`).
+
+This adds the wiring only. No evaluation is claimed, and the default behaviour
+does not change by one bit.
+
+- New src/lib/finding-critic-stage.mjs: the single stage that calls
+  runFindingCritic. Off by default. It imports FINAL_STATUS / FAILSAFE_REASON /
+  ASK_RELEVANCE / buildValidatedFinding from finding-critic.mjs and re-derives
+  none of them; the runner is loaded through a dynamic import so the off path
+  never evaluates it.
+- Opt-in: env RIVER_FINDING_CRITIC set to exactly `1`, or config
+  `review.findingCritic.mode: active`. Any other value stays off, matching
+  AFTER_CHANGE_OPT_IN_ENV (src/lib/after-change-adapter.mjs) rather than a
+  truthiness test. Default-on would trip the #2267 No-Go condition.
+- review-engine.mjs runs the stage once, after the verifier pass and before
+  classifyFindings. reviewer-orchestrator.mjs runs it once after mergeFindings
+  and passes deferFindingCritic: true down to the per-reviewer generateReview,
+  so the Critic never judges a pre-merge finding and never runs twice.
+- schemas/review-artifact.schema.json gains an additive optional
+  `finding.validation`. Its finalStatus / askRelevance enums are pinned to
+  Object.values(FINAL_STATUS) / Object.values(ASK_RELEVANCE) by a test, so the
+  schema cannot drift from the module SSoT.
+- Fail-safe direction preserved: a Critic that never ran, timed out, returned
+  unparseable output, or was unreachable because no LLM is configured keeps the
+  finding (retainFinding) and raises humanReview. A finding is dropped only on
+  an explicit retainFinding === false.
+
+Verified without an API key: 27 new tests, plus 693 existing tests across the
+review-engine / orchestrator / config / artifact-schema / verifier suites. Seven
+mutations were injected and all seven failed the suite: truthiness opt-in gate,
+drop-on-failure, removing the result assignment, removing the whole stage call,
+emitting the pre-critic set from the orchestrator, dropping the defer flag, and
+flipping the default to on.
+
+Refs #2334, #1978, #2322
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017GjTVo2RJqrfKn1pSW5Dvb
+
+* fix(review): address the #2339 adversarial review (blocker + 2 majors + 3 minors)
+
+Blocker — CI red on Meta consistency / Unit tests (22.x) / Unit tests (macOS).
+`deferFindingCritic` is a new generateReview parameter, so
+docs/development/pipeline-params-checklist.md needed the matching call-site row
+(CLAUDE.md "Propagate signatures"). Added
+`tests/finding-critic-stage.test.mjs` to the generateReview / buildPrompt list.
+
+Major 1 — three mutations survived because the tests sat one layer inside the
+wiring. M3 (orchestrator returns `allFindings`), M5 (teamLeadReport built from
+`allFindings`) and M10 (`llmAvailable: !skipReason` forced to `true`) are now
+pinned by tests that read the orchestrator's own return value and
+`teamLeadReport.top3Findings`, and by the `llm call unavailable` reason string
+that only the never-called branch produces. M11 (classified from allFindings),
+M12, M13 and M14 are pinned by the same round.
+
+Major 2 — `validation` did not reach the artifact. Both finding-to-artifact
+bridges are allowlist copies, and `normalizeFindingForArtifact`
+(src/lib/review-plan.mjs) is the one whose target schema is the one this PR
+changed. Added `validation` to it under the same "key present only when the
+finding carries a value" guard `scope` uses, so the schema field stops being
+an unreachable spec (#1666 rule, quoted at src/cli/render.mjs:996-997). The
+render.mjs bridge is deliberately untouched: it serves output.schema.json, a
+different contract this PR does not change.
+
+Minor 1 — `RIVER_FINDING_CRITIC=0` now forces off and overrides a config that
+says `active`, so the env var is a kill switch in both directions. Any other
+value still defers to the config rather than deciding anything.
+
+Minor 2 — a runner returning no `result` no longer throws a TypeError through
+generateReview. It lands on the same critic-timeout fail-safe as any other
+never-answered Critic. Unreachable with the shipped runner; the header's "even
+if the stage falls over the finding is kept" claim now actually covers it.
+
+Minor 4 — the orchestrator was not passing `language` / `redactOptions` to the
+stage while review-engine was, so the two call sites would have diverged once
+active. Both now resolve them from the merged config through a new shared
+`resolveRedactOptions` (exported from review-engine, imported by the
+orchestrator — not a second derivation), and the stage records `language` in
+its observation so the resolution is visible in the artifact rather than only
+in the source.
+
+Verified: 37/37 in tests/finding-critic-stage.test.mjs; 833/833 across the
+finding-critic / review-engine / reviewer-orchestrator / review-plan /
+cli-review-plan / config / gate-conformance / execution-manifest /
+cli-review-exec-entry / review-artifact-schema / reviewer-coverage-runtime /
+review-coverage-chunked-subjects / prompt-compiler / local-runner / verifier /
+render-output-schema-validator suites. `npm run lint` and `npm run meta:validate`
+both exit 0. dist regenerated.
+
+Refs #2334, #2339
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017GjTVo2RJqrfKn1pSW5Dvb
+
+---------
+
+Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/src/config/default.mjs b/src/config/default.mjs
+index 83ad79d1..2413c280 100644
+--- a/src/config/default.mjs
++++ b/src/config/default.mjs
+@@ -1,28 +1,32 @@
+ // Unified default config supporting both legacy and skill-based flows
+ export const defaultConfig = Object.freeze({
+   version: '1.0',
+   model: {
+     provider: 'openai',
+     modelName: 'gpt-4o-mini',
+     temperature: 0,
+     maxTokens: 600,
+   },
+   review: {
+     language: 'ja',
+     severity: 'normal',
+     additionalInstructions: [],
+     // ADR-006 / #1859: Prompt Compiler の既定は off。off のとき
+     // review-engine は compiled プロンプトを組まず、挙動は導入前と同一になる。
+     promptCompiler: { mode: 'off' },
+     // #2252: Review Viewpoint Catalog is opt-in. observe records activation
+     // without changing prompts; active injects matched Review Obligations.
+     viewpoints: { mode: 'off' },
++    // #2334 / #1978 Phase 3: Finding Critic の既定は off。off のとき
++    // reviewer-orchestrator / review-engine は runFindingCritic を呼ばず、
++    // findings は導入前と同一のまま下流へ渡る。
++    findingCritic: { mode: 'off' },
+   },
+   exclude: {
+     files: [],
+     prLabelsToIgnore: [],
+   },
+   skills: [],
+ });
+ 
+ // Alias kept for compatibility with newer skill-only imports
+diff --git a/src/config/schema.mjs b/src/config/schema.mjs
+index b8589dc1..00cbadbc 100644
+--- a/src/config/schema.mjs
++++ b/src/config/schema.mjs
+@@ -57,18 +57,28 @@ export const reviewViewpointsConfigSchema = z.object({
+   mode: z.enum(['off', 'observe', 'active']).optional(),
+ });
+ 
++// #2334 / #1978 Phase 3: Finding Critic の runtime mode。`off` が既定で、
++// そのとき配線段は runner を import すらしない。`observe` を持たないのは、
++// Critic の生成物が findings 集合そのもの（retain / drop / validation）であり、
++// 「作るが使わない」という中間状態が定義できないためである。
++// env `RIVER_FINDING_CRITIC=1` はこの設定より優先される。
++export const findingCriticConfigSchema = z.object({
++  mode: z.enum(['off', 'active']).optional(),
++});
++
+ export const reviewConfigSchema = z.object({
+   promptCompiler: promptCompilerConfigSchema.optional(),
++  findingCritic: findingCriticConfigSchema.optional(),
+   viewpoints: reviewViewpointsConfigSchema.optional(),
+   language: z.enum(['ja', 'en']).optional(),
+   severity: z.enum(['strict', 'normal', 'relaxed']).optional(),
+   additionalInstructions: z.array(z.string().min(1)).optional(),
+   orchestrator: reviewerOrchestratorConfigSchema.optional(),
+   // Extra spec/ADR directories (relative to repo root) scanned when linking
+   // changed files to related design docs. Merged with the built-in defaults.
+   specDirs: z.array(z.string().min(1)).optional(),
+   // Opt-in output enhancements. When true, the prompt asks the model to also
+   // emit a per-file walkthrough / a provider-agnostic agent-handoff section.
+   walkthrough: z.boolean().optional(),
+   agentHandoff: z.boolean().optional(),
+ });
+diff --git a/src/lib/finding-critic-stage.mjs b/src/lib/finding-critic-stage.mjs
+new file mode 100644
+index 00000000..4d9177f0
+--- /dev/null
++++ b/src/lib/finding-critic-stage.mjs
+@@ -0,0 +1,231 @@
++// Finding Critic の配線段（#2334 / #1978 Phase 3）。
++//
++// 位置づけ:
++//   #1978 は状態機械（src/lib/finding-critic.mjs）と LLM 境界つき runner
++//   （src/lib/finding-critic-runner.mjs）まで着地していたが、製品のどの経路も
++//   runFindingCritic を呼んでいなかった。この段がその 1 箇所である。
++//
++// 既定は off。off のとき runFindingCriticStage は即 null を返し、runner も
++// 状態機械もプロンプト生成も一切呼ばれない。findings 配列は同一参照のまま
++// 呼び出し側へ戻るので、導入前と挙動は 1 ビットも変わらない。
++//
++// この段が持たないもの（すべて import する。再実装しない）:
++//   - 終端状態・fail-safe・振り分けの判定 → finding-critic.mjs
++//   - プロンプト生成 → LLM 呼び出し → パース → 状態機械の往復 →
++//     finding-critic-runner.mjs（runFindingCritic）
++//   - 決定論の検証（verifyFinding）→ preVerifyFinding 経由で finding-critic.mjs
++//   FINAL_STATUS / FAILSAFE_REASON / ASK_RELEVANCE の語彙もここでは作らない。
++//
++// fail-safe の向き:
++//   Critic が走らなかった / タイムアウトした / 応答を読めなかった、のいずれも
++//   「clean」にしない。段の内部で例外が出た場合も同じで、finding は retain し
++//   humanReview を立てる。finding を落とすのは result.retainFinding === false
++//   が明示的に返ったときだけである。
++
++import {
++  ASK_RELEVANCE,
++  FAILSAFE_REASON,
++  FINAL_STATUS,
++  PROTOCOL_ID,
++  buildValidatedFinding,
++} from './finding-critic.mjs';
++
++/**
++ * Opt-in 用の環境変数。値がちょうど `'1'` のときだけ有効になる。
++ *
++ * `true` / `yes` / 空文字は無効のままにする。truthiness 判定にしないのは、
++ * シェルに紛れ込んだ任意の値で評価前の Critic が production へ昇格することを
++ * 防ぐためである（#2267 の No-Go 条件）。src/lib/after-change-adapter.mjs の
++ * AFTER_CHANGE_OPT_IN_ENV と同じ作法に揃えてある。
++ */
++export const FINDING_CRITIC_OPT_IN_ENV = 'RIVER_FINDING_CRITIC';
++
++/** 段のモード語彙。`observe` は持たない（Critic は生成物を必ず消費するため）。 */
++export const FINDING_CRITIC_MODE = Object.freeze({
++  OFF: 'off',
++  ACTIVE: 'active',
++});
++
++/**
++ * 段を走らせるかどうかを決める。
++ *
++ * 優先順位は env > config。config 側は Prompt Compiler と同じく
++ * `review.findingCritic.mode` に置く。`'active'` 以外の値（未設定・不明な値を
++ * 含む）はすべて off へ倒す。
++ *
++ * @param {{ reviewConfig?: object, env?: Record<string, string|undefined> }} [params]
++ * @returns {'off'|'active'}
++ */
++export function resolveFindingCriticMode({ reviewConfig, env = process.env } = {}) {
++  const raw = env?.[FINDING_CRITIC_OPT_IN_ENV];
++  // `1` enables and `0` disables, both as exact literals; `0` also overrides a
++  // config that says `active`, so the env var works as a kill switch in both
++  // directions. Without that branch an operator who exports `…=0` to turn the
++  // Critic off would silently keep the config's `active` (#2339 review, Minor 1).
++  // Every other value — `true`, `yes`, an empty string — is not an answer, so
++  // it defers to the config rather than deciding anything.
++  if (raw === '1') return FINDING_CRITIC_MODE.ACTIVE;
++  if (raw === '0') return FINDING_CRITIC_MODE.OFF;
++  return reviewConfig?.findingCritic?.mode === FINDING_CRITIC_MODE.ACTIVE
++    ? FINDING_CRITIC_MODE.ACTIVE
++    : FINDING_CRITIC_MODE.OFF;
++}
++
++/**
++ * Critic が一度も答えなかったときの結果。
++ *
++ * 語彙は finding-critic.mjs のものをそのまま使う。evaluateExchange の
++ * 「Fail-safe 1: the Critic never answered」と同じ終端状態・同じ reason code に
++ * 揃えてあり、ここで新しい状態を作らない。
++ *
++ * @param {string} detail
++ */
++function criticUnreachedResult(detail) {
++  return {
++    status: FINAL_STATUS.CRITIC_TIMEOUT,
++    terminal: true,
++    humanReview: true,
++    retainFinding: true,
++    reasons: [FAILSAFE_REASON.CRITIC_TIMEOUT, detail],
++    rounds: 0,
++    askRelevance: ASK_RELEVANCE.UNCERTAIN,
++  };
++}
++
++/**
++ * 段の観測値。debug へ載せるのは件数と内訳だけで、プロンプト原文も Critic の
++ * 応答本文もここからは出さない。
++ *
++ * @param {Array<{ result: object }>} entries
++ * @param {number} dropped
++ */
++function buildObservation(entries, dropped, language) {
++  /** @type {Record<string, number>} */
++  const byFinalStatus = {};
++  let humanReview = 0;
++  for (const { result } of entries) {
++    byFinalStatus[result.status] = (byFinalStatus[result.status] ?? 0) + 1;
++    if (result.humanReview === true) humanReview += 1;
++  }
++  return {
++    mode: FINDING_CRITIC_MODE.ACTIVE,
++    protocol: PROTOCOL_ID,
++    // #2339 review (Minor 4): recorded so the two call sites' language
++    // resolution is observable in the artifact instead of only in the source.
++    // Without this the orchestrator could silently fall back to the default
++    // while review-engine used the configured one, and nothing would show it.
++    language,
++    evaluated: entries.length,
++    dropped,
++    humanReview,
++    byFinalStatus,
++  };
++}
++
++/**
++ * Critic を 1 回走らせ、`validation` を付けた findings を返す。
++ *
++ * 既定（off）では null を返す。null のとき呼び出し側は findings をそのまま
++ * 使うので、既存挙動と完全に同一になる。
++ *
++ * `llmAvailable: false`（dry-run / offline / API キー未設定）では LLM を
++ * 呼ばずに全件を critic-timeout へ倒す。ここで「呼べないから clean」と
++ * 読むことはしない。
++ *
++ * @param {object} params
++ * @param {Array<object>} params.findings  マージ済みの findings（この段は順序を変えない）
++ * @param {string} [params.diff]
++ * @param {object} [params.plan]
++ * @param {object} [params.fileTypes]
++ * @param {Array<object>} [params.diffFiles]
++ * @param {string} [params.originalAsk]
++ * @param {string[]} [params.acceptanceCriteria]
++ * @param {object} [params.reviewConfig]
++ * @param {Record<string, string|undefined>} [params.env]
++ * @param {object} [params.llm]           callChatCompletion のオプション一式
++ * @param {boolean} [params.llmAvailable] LLM 呼び出しが可能か
++ * @param {string} [params.language]
++ * @param {object} [params.redactOptions]
++ * @param {Function} [params.runImpl]     テスト用の注入点（既定は runFindingCritic）
++ * @returns {Promise<{ findings: Array<object>, observation: object }|null>}
++ */
++export async function runFindingCriticStage({
++  findings,
++  diff = '',
++  plan,
++  fileTypes,
++  diffFiles,
++  originalAsk = '',
++  acceptanceCriteria = [],
++  reviewConfig,
++  env = process.env,
++  llm = {},
++  llmAvailable = true,
++  language = 'ja',
++  redactOptions = {},
++  runImpl,
++} = {}) {
++  if (resolveFindingCriticMode({ reviewConfig, env }) === FINDING_CRITIC_MODE.OFF) return null;
++
++  const list = Array.isArray(findings) ? findings : [];
++  // 既定 off で runner を読み込まないよう動的 import にしてある。off の経路が
++  // finding-critic-runner.mjs（→ review-engine.mjs）を評価しないことは、
++  // 循環 import の可能性をそもそも作らないことでもある。
++  const impl = runImpl ?? (await import('./finding-critic-runner.mjs')).runFindingCritic;
++  const skill = plan?.selected?.[0] ?? {};
++
++  /** @type {Array<{ finding: object, result: object }>} */
++  const entries = [];
++  for (const finding of list) {
++    if (!llmAvailable) {
++      entries.push({ finding, result: criticUnreachedResult('llm call unavailable') });
++      continue;
++    }
++    try {
++      const run = await impl({
++        finding,
++        diff,
++        originalAsk,
++        acceptanceCriteria,
++        skill,
++        fileTypes,
++        diffFiles,
++        llm,
++        language,
++        redactOptions,
++      });
++      // A runner that returns no `result` is not a clean pass either. The
++      // shipped runner always fills it (`result ??=`,
++      // finding-critic-runner.mjs), so this is unreachable today — but the
++      // destructuring used to sit outside the try, so an injected or future
++      // runner breaking that invariant threw a TypeError straight through
++      // generateReview and took the whole review down (#2339 review, Minor 2).
++      if (!run?.result) {
++        entries.push({
++          finding,
++          result: criticUnreachedResult('critic runner returned no result'),
++        });
++      } else {
++        entries.push({ finding, result: run.result });
++      }
++    } catch (err) {
++      // 段そのものが落ちても finding は消さない。retain したまま人へ回す。
++      entries.push({
++        finding,
++        result: criticUnreachedResult(`critic stage error: ${err?.message}`),
++      });
++    }
++  }
++
++  const kept = [];
++  let dropped = 0;
++  for (const { finding, result } of entries) {
++    if (result.retainFinding === false) {
++      dropped += 1;
++      continue;
++    }
++    kept.push({ ...finding, validation: buildValidatedFinding(finding, result).validation });
++  }
++
++  return { findings: kept, observation: buildObservation(entries, dropped, language) };
++}
+diff --git a/src/lib/review-engine.mjs b/src/lib/review-engine.mjs
+index cde77404..dcad7d20 100644
+--- a/src/lib/review-engine.mjs
++++ b/src/lib/review-engine.mjs
+@@ -41,6 +41,9 @@ import {
+ // runPromptCompilerStage が即 null を返し、compiler 側は一切呼ばれない。
+ import { runPromptCompilerStage } from '../prompt/compiler-stage.mjs';
+ import { runReviewViewpointStage } from './review-viewpoint-stage.mjs';
++// #2334 / #1978 Phase 3: Finding Critic の配線段。既定 off では
++// runFindingCriticStage が即 null を返し、runner も状態機械も呼ばれない。
++import { runFindingCriticStage } from './finding-critic-stage.mjs';
+ 
+ const ENV_DEFAULT_MODEL = process.env.RIVER_OPENAI_MODEL || process.env.OPENAI_MODEL || null;
+ const MAX_PROMPT_CHARS = 12000;
+@@ -53,6 +56,27 @@ const LINE_COMMENT_REGEX = /^(.+?):(\d+):\s*(.+)$/;
+ /**
+  * スキル名のサニタイズ: Markdown インジェクション対策
+  */
++/**
++ * Redaction options for anything that leaves process memory (prompt previews,
++ * artifact writes, Critic traces). The SSoT for the shape: every caller that
++ * needs these options imports this rather than rebuilding the object, so a
++ * second call site cannot quietly redact under different settings
++ * (#2339 review, Minor 4).
++ *
++ * @param {object} effectiveConfig merged config
++ */
++export function resolveRedactOptions(effectiveConfig) {
++  return {
++    allowlist: effectiveConfig?.security?.redact?.allowlist ?? [],
++    ...(effectiveConfig?.security?.redact?.entropyThreshold != null
++      ? { entropyThreshold: effectiveConfig.security.redact.entropyThreshold }
++      : {}),
++    ...(effectiveConfig?.security?.redact?.categories?.highEntropy === false
++      ? { highEntropy: false }
++      : {}),
++  };
++}
++
+ function sanitizeSkillName(name) {
+   if (!name) return '';
+   return String(name).replace(/[\[\]`*_{}()#+\-.!|<>\n]/g, '');
+@@ -411,376 +435,415 @@ async function runVerifierStage({
+ /**
+  * Generate review comments using LLM when configured, otherwise fall back to deterministic hints.
+  */
+ export async function generateReview({
+   diff,
+   plan,
+   phase,
+   dryRun = false,
+   includeFallback = true,
+   model,
+   apiKey,
+   projectRules,
+   fileTypes,
+   relatedADRs,
+   riskAssessment,
+   reviewMode,
+   repoContext,
+   prBody,
+   maxPromptChars = MAX_PROMPT_CHARS,
+   config,
++  // #2334: reviewer-orchestrator は findings をマージしたあとに Critic を
++  // 1 回だけ走らせる。その経路では per-reviewer の generateReview が同じ段を
++  // 二重に走らせないよう true を渡す。既定 false なので、単一レビューアの
++  // 既定経路（--reviewers 未指定）はここが Critic の唯一の呼び出し点になる。
++  deferFindingCritic = false,
+ }) {
+   const effectiveConfig = mergeConfig(defaultConfig, config ?? {});
+   // LLM-facing view: strip non-reviewable build artifacts (dist bundles, source
+   // maps) from BOTH the diff body and the "Changed files" summary. `diff` itself
+   // stays raw so heuristics/fallback below keep seeing every changed file
+   // (#1543/#1547).
+   const llmDiff = buildLlmDiffView(diff);
+   const viewpointStage = await runReviewViewpointStage({
+     reviewConfig: effectiveConfig.review,
+     diff,
+     plan,
+   });
+   const reviewObligations = viewpointStage?.activeObligations ?? [];
+   const promptInfo = buildPrompt({
+     diffText: llmDiff.diffText,
+     diffFiles: llmDiff.files,
+     plan,
+     phase,
+     projectRules,
+     relatedADRs,
+     riskAssessment,
+     reviewMode,
+     repoContext,
+     prBody,
+     reviewObligations,
+     maxChars: maxPromptChars,
+     config: effectiveConfig,
+   });
+   const openAIConfig = resolveOpenAIConfig({ model, apiKey }, effectiveConfig);
+   const language = promptInfo.language ?? effectiveConfig.review.language;
+ 
+   // #692 PR-D: defense-in-depth redaction at the artifact boundary.
+   // PR-C already redacts repo context before it reaches the prompt, but
+   // any other path (project rules with a pasted token, additional
+   // instructions, etc.) could still slip a secret in. Build a single
+   // redacted view of the prompt and use it everywhere the prompt would
+   // otherwise leave process memory (debug.promptPreview, returned
+   // `prompt`, downstream artifact writes). The LLM call still uses the
+   // original `promptInfo.prompt` because it must.
+-  const safePrompt = redactText(promptInfo.prompt, {
+-    allowlist: effectiveConfig.security?.redact?.allowlist ?? [],
+-    ...(effectiveConfig.security?.redact?.entropyThreshold != null
+-      ? { entropyThreshold: effectiveConfig.security.redact.entropyThreshold }
+-      : {}),
+-    ...(effectiveConfig.security?.redact?.categories?.highEntropy === false
+-      ? { highEntropy: false }
+-      : {}),
+-  }).text;
++  // #2334: 同じ options を Finding Critic の段の trace 控えにも渡すため、
++  // インラインだった object を resolveRedactOptions へ括り出している。値は
++  // 変えていない。reviewer-orchestrator も同じ関数を import して使うので、
++  // 2 経路で redaction 設定が食い違うことがない。
++  const redactOptions = resolveRedactOptions(effectiveConfig);
++  const safePrompt = redactText(promptInfo.prompt, redactOptions).text;
+ 
+   let comments = [];
+   const debug = {
+     promptTruncated: promptInfo.truncated,
+     promptPreview: safePrompt.slice(0, MAX_PROMPT_PREVIEW_CHARS),
+     llmModel: openAIConfig.model,
+     llmProvider: openAIConfig.provider,
+     reviewLanguage: language,
+     reviewSeverity: promptInfo.severity,
+     repoContext: repoContext
+       ? {
+           sections: repoContext.sections.map((s) => ({
+             label: s.label,
+             chars: s.content.length,
+             file: s.file,
+           })),
+           totalChars: repoContext.totalChars,
+           truncated: repoContext.truncated,
+         }
+       : null,
+   };
+ 
+   if (viewpointStage) {
+     debug.execution = {
+       ...(debug.execution ?? {}),
+       reviewViewpoints: viewpointStage.observation,
+     };
+   }
+ 
+   // --- ADR-006 / #1859 + #1861: Prompt Compiler（配線はこの 1 箇所だけ）---
+   //
+   // 段の本体は src/prompt/compiler-stage.mjs にある。既定は off で、そのとき
+   // runPromptCompilerStage は null を返し、buildPrompt から下流の挙動は導入前と
+   // 1 バイトも変わらない。
+   //
+   // observe は compiled を生成するだけで送らない。active（opt-in、既定では
+   // 選ばれない）だけが activeCompiledPrompt を返し、それを provider へ送る。
+   const promptCompilerStage = runPromptCompilerStage({
+     reviewConfig: effectiveConfig.review,
+     phase,
+     plan,
+     llmDiff,
+     promptInfo,
+     maxPromptChars,
+     reviewMode,
+     projectRules,
+     relatedADRs,
+     riskAssessment,
+     repoContext,
+     prBody,
+     reviewObligations,
+     language,
+     openAIConfig,
+   });
+   // active のときだけ埋まる。null のままなら送信は legacy 側が担う。
+   const activeCompiledPrompt = promptCompilerStage?.activeCompiledPrompt ?? null;
+   if (promptCompilerStage) {
+     debug.execution = {
+       ...(debug.execution ?? {}),
+       promptCompiler: promptCompilerStage.observation,
+     };
+   }
+ 
+   const skipReason = dryRun
+     ? 'dry-run enabled'
+     : isOfflineMode()
+       ? 'offline (rules-only) mode enabled'
+       : openAIConfig.provider !== 'openai'
+         ? `provider ${openAIConfig.provider} is not supported yet`
+         : openAIConfig.apiKey
+           ? null
+           : 'LLM API key (ANTHROPIC_API_KEY / OPENAI_API_KEY / GOOGLE_API_KEY) not set';
+ 
+   if (!skipReason) {
+     try {
+       // #1861: active のときだけ compiled 側を送る。off / observe では
+       // activeCompiledPrompt が null のままなので、送信物は導入前と同一である。
+       const output = await callChatCompletion({
+         prompt: activeCompiledPrompt ? activeCompiledPrompt.prompt : promptInfo.prompt,
+         apiKey: openAIConfig.apiKey,
+         model: openAIConfig.model,
+         endpoint: openAIConfig.endpoint,
+         temperature: openAIConfig.temperature,
+         maxTokens: openAIConfig.maxTokens,
+         systemMessage: activeCompiledPrompt
+           ? activeCompiledPrompt.systemMessage
+           : buildSystemMessage(language),
+       });
+       // T64 follow-up (gemini security-high): redact at storage time so the
+       // raw LLM output never leaves process memory unmasked. Keeps the same
+       // redaction invariant already applied to parsed comment messages below.
+       debug.rawLlmOutput = redactSecrets(output);
+       const parsed = parseLineComments(output);
+       if (parsed !== null) {
+         const redacted = parsed.map((c) => ({ ...c, message: redactSecrets(c.message) }));
+         if (redacted.length === 0) {
+           // NO_ISSUES: a legitimate "the LLM found nothing to flag" response.
+           // Not a validation failure — must not be routed through the
+           // invalid/fallback branch below (there are no findings to validate).
+           comments = redacted;
+           debug.llmUsed = true;
+         } else {
+           const checks = redacted.map((c) => validateFindingMessage(c.message));
+           // T64 follow-up (#1529 E2E): a single truncated/malformed finding
+           // (e.g. maxTokens cutoff dropping the trailing Severity:/Confidence:
+           // labels) used to invalidate the whole batch and discard
+           // otherwise-valid findings. Drop only the invalid findings and keep
+           // the valid ones; fail-safe fallback still applies when *none* of
+           // the findings are valid (validEntries.length === 0).
+           const validEntries = redacted.filter((_, i) => checks[i].ok);
+           const invalidEntries = redacted
+             .map((c, i) => ({ comment: c, check: checks[i] }))
+             .filter(({ check }) => !check.ok);
+           const invalidCount = invalidEntries.length;
+           if (validEntries.length > 0) {
+             comments = validEntries;
+             debug.llmUsed = true;
+             if (invalidCount > 0) {
+               debug.droppedInvalidFindings = invalidCount;
+               const firstInvalid = invalidEntries[0];
+               debug.droppedInvalidFindingsSample = {
+                 file: firstInvalid.comment.file,
+                 line: firstInvalid.comment.line,
+                 missing: firstInvalid.check.missing,
+                 invalid: firstInvalid.check.invalid,
+               };
+               debug.llmError = `LLM findings partially violated required format (dropped ${invalidCount} of ${redacted.length}); continuing with LLM using the remaining ${validEntries.length} valid finding(s).`;
+             }
+           } else {
+             debug.llmUsed = false;
+             debug.llmError = `LLM findings violate required format (invalidCount=${invalidCount}). Falling back.`;
+           }
+         }
+       } else {
+         debug.llmUsed = false;
+         debug.llmError = 'LLM output could not be parsed';
+       }
+     } catch (err) {
+       debug.llmUsed = false;
+       debug.llmError = err.message;
+     }
+   } else {
+     debug.llmUsed = false;
+     debug.llmSkipped = skipReason;
+   }
+ 
+   if (!comments.length) {
+     const heuristic = buildHeuristicComments({ diff, plan });
+     debug.heuristicsUsed = true;
+     if (heuristic.length) {
+       comments = normalizeHeuristicComments(heuristic);
+       debug.heuristicsCount = heuristic.length;
+     } else {
+       const llmSkipReason = debug.llmSkipped || debug.llmError || null;
+       // If skipped due to missing API key, do not generate fallback warnings (user request)
+       const isMissingKey = llmSkipReason && llmSkipReason.includes('not set');
+ 
+       if (isMissingKey) {
+         comments = [];
+       } else {
+         comments = includeFallback ? buildFallbackComments(diff, plan, { llmSkipReason }) : [];
+       }
+       debug.heuristicsCount = 0;
+       debug.fallbackIncluded = includeFallback;
+     }
+   }
+ 
+   const formatChecks = comments.map((c) => ({
+     file: c.file,
+     line: c.line,
+     ...validateFindingMessage(c.message),
+   }));
+   const invalidCount = formatChecks.filter((c) => !c.ok).length;
+   debug.findingFormat = invalidCount
+     ? { ok: false, invalidCount, samples: formatChecks.filter((c) => !c.ok).slice(0, 3) }
+     : { ok: true };
+   // Surface findings that validated but omitted recommended content labels
+   // (Finding:/Evidence:/Impact:/Fix:). These pass format validation on the
+   // strength of Severity:/Confidence: alone, but the omission is worth
+   // observing during calibration because such findings tend to be rejected by
+   // the verifier downstream (Evidence:/Fix: are required there).
+   const recommendedGaps = formatChecks.filter((c) => c.ok && c.missingRecommended.length > 0);
+   if (recommendedGaps.length > 0) {
+     debug.findingFormat.recommendedGaps = recommendedGaps.length;
+     debug.findingFormat.recommendedGapsSample = recommendedGaps.slice(0, 3).map((c) => ({
+       file: c.file,
+       line: c.line,
+       missingRecommended: c.missingRecommended,
+     }));
+   }
+ 
+   debug.fileClassification = fileTypes ?? null;
+ 
+   // Verifier pass: filter findings that fail quality checks.
+   // 段の本体は runVerifierStage（同ファイル、上）にある。#1644 の scope 判定と
+   // 全件棄却時の fail-safe もその内側にある。debug への反映は patch の
+   // Object.assign 1 回だけで、key の挿入順は抽出前と同一である。
+   const verifierStage = await runVerifierStage({
+     comments,
+     diff,
+     plan,
+     fileTypes,
+     includeFallback,
+     heuristicsUsed: debug.heuristicsUsed,
+     llmSkipped: debug.llmSkipped,
+     llmError: debug.llmError,
+   });
+   Object.assign(debug, verifierStage.debugPatch);
+   // Replace comments with verified-only set
+   comments = verifierStage.comments;
+ 
+   // #1597: Output-stage filter for findings that point at a machine-generated
+   // build-artifact directory (a `dist/` path segment). #1570 excluded these
+   // paths from the LLM-facing diff only; the heuristic detectors still scan the
+   // raw diff.files by design (the #1070 canary boundary), so a heuristic finding
+   // can still land on `runners/github-action/dist/index.mjs` and reach output.
+   // Drop those findings here — the SINGLE choke point where `comments` becomes
+   // both the emitted PR comments AND the source of `findings`/`classified` — so
+   // display, PR comments, and score (rubric penalty is computed from `findings`)
+   // all exclude them consistently. The generated artifact's quality derives from
+   // its source, so scoring it would double-count. Detection stays intact;
+   // suppressed findings are surfaced in debug for observability. Uses
+   // `isGeneratedArtifactPath`, which is intentionally narrower than the LLM
+   // diff's `isExcludedFile`: it matches only the generated directory, so real
+   // findings on `.md` / lock files are NOT suppressed from output.
+   const keptComments = [];
+   const suppressedGeneratedPathComments = [];
+   for (const c of comments) {
+     if (isGeneratedArtifactPath(c.file)) {
+       suppressedGeneratedPathComments.push(c);
+     } else {
+       keptComments.push(c);
+     }
+   }
+   if (suppressedGeneratedPathComments.length > 0) {
+     comments = keptComments;
+     debug.suppressedGeneratedPathFindings = suppressedGeneratedPathComments.length;
+     debug.suppressedGeneratedPathFindingsSample = suppressedGeneratedPathComments
+       .slice(0, 3)
+       .map((c) => ({ file: c.file, line: c.line }));
+   }
+ 
+   // Build structured findings from verified comments
+-  const findings = comments.map((c, i) => {
++  let findings = comments.map((c, i) => {
+     const parsed = parseFindingMessage(c.message);
+     const severity = normalizeSeverity(parsed.severity);
+     // Confidence is guaranteed present+valid here (validateFindingMessage gates
+     // it upstream), so the 'medium' branch is currently unreachable; it is kept
+     // as a conservative default in case an unverified path ever reaches this.
+     const confidence =
+       parsed.confidence && ['high', 'medium', 'low'].includes(parsed.confidence)
+         ? parsed.confidence
+         : 'medium';
+     return {
+       id: `rr-${i + 1}`,
+       ruleId: c.skillId || 'unknown',
+       file: c.file,
+       lineStart: c.line ?? null,
+       lineEnd: c.line ?? null,
+       title: parsed.title || c.message.slice(0, 80),
+       message: c.message,
+       severity,
+       confidence,
+       status: /** @type {'open'} */ ('open'),
+       evidence: parsed.evidence,
+       suggestion: parsed.suggestion || null,
+       // #1644 Phase 1: verifier verdict (machine determination, falling back to
+       // the LLM self-report and then to the fail-safe default `in-diff`).
+       scope: normalizeScope(c.scope ?? parsed.scope),
+       // #1666 (#1545 Phase 2): traceability refs, self-reported by the filling
+       // skills. Null when the reviewer supplied no label — the artifact IDs are
+       // never invented here, so a missing artifact stays missing.
+       criterionRefs: parsed.criterionRefs,
+       artifactRefs: parsed.artifactRefs,
+     };
+   });
+ 
+   findings.sort((a, b) => {
+     const bA = computeFindingBreakdown(a);
+     const bB = computeFindingBreakdown(b);
+     return bB.composite - bA.composite;
+   });
+ 
++  // --- #2334 / #1978: Finding Critic（配線はこの 1 箇所だけ）---
++  //
++  // 段の本体は src/lib/finding-critic-stage.mjs にある。既定は off で、その
++  // とき runFindingCriticStage は null を返し、findings は同一配列のまま
++  // classifyFindings へ渡る（導入前と同一）。
++  //
++  // LLM を呼べない条件（dry-run / offline / provider 非対応 / API キー未設定）は
++  // 上の skipReason がすでに判定済みなので、その真偽をそのまま渡す。呼べない
++  // ことを「指摘なし」とは読まない — 段の側で全件 critic-timeout（retain +
++  // humanReview）へ倒れる。
++  const criticStage = deferFindingCritic
++    ? null
++    : await runFindingCriticStage({
++        findings,
++        diff: diff.diffText,
++        plan,
++        fileTypes,
++        diffFiles: diff.files,
++        originalAsk: prBody ?? '',
++        reviewConfig: effectiveConfig.review,
++        llm: {
++          apiKey: openAIConfig.apiKey,
++          model: openAIConfig.model,
++          endpoint: openAIConfig.endpoint,
++        },
++        llmAvailable: !skipReason,
++        language,
++        redactOptions,
++      });
++  if (criticStage) {
++    findings = criticStage.findings;
++    debug.execution = {
++      ...(debug.execution ?? {}),
++      findingCritic: criticStage.observation,
++    };
++  }
++
+   const classified = classifyFindings(findings, { reviewMode: reviewMode ?? 'medium' });
+   // #1857 / ADR-007 `observe` 条件 3: the overview-cap overflow is a ranking
+   // outcome, so it carries no reason code and is NOT displayed (the report
+   // prints every comment — see formatPrioritySummaryMarkdown). Recording the
+   // count here is what makes the cap observable without claiming that anything
+   // was hidden. Conditional like the other counters above, so a run with no
+   // overflow keeps the debug key set it had before.
+   if (classified.overflow.length > 0) {
+     debug.overviewCapOverflow = classified.overflow.length;
+   }
+ 
+   return {
+     comments,
+     findings,
+     classified,
+     // The returned prompt flows into local-runner result, artifacts, and
+     // dashboards. Use the redacted view so a leaked secret never leaves
+     // process memory through these paths. The LLM call above used the
+     // original promptInfo.prompt and is unaffected.
+     prompt: safePrompt,
+     promptTruncated: promptInfo.truncated,
+     llmModel: openAIConfig.model,
+     debug,
+   };
+ }
+diff --git a/src/lib/review-plan.mjs b/src/lib/review-plan.mjs
+index caf363dc..8ca7609f 100644
+--- a/src/lib/review-plan.mjs
++++ b/src/lib/review-plan.mjs
+@@ -1062,56 +1062,67 @@ export async function runReviewPlan({
+ /**
+  * Convert a generateReview finding to the Review Artifact schema shape
+  * (#802 Phase 3 A2-1). The internal pipeline uses `lineStart`/`lineEnd`;
+  * the schema requires `line`/`lineEnd`. This is the local adapter — the
+  * same bridge exists in `formatJsonOutput` (src/cli.mjs) for the
+  * `river run .` legacy path.
+  */
+ function normalizeFindingForArtifact(finding, index, phase) {
+   const id =
+     typeof finding.id === 'string' && finding.id.length > 0 ? finding.id : `rr-${index + 1}`;
+   const ruleId =
+     typeof finding.ruleId === 'string' && finding.ruleId.length > 0 ? finding.ruleId : 'unknown';
+   const title =
+     typeof finding.title === 'string' && finding.title.length > 0
+       ? finding.title
+       : (finding.message ?? '').slice(0, 80) || ruleId;
+   const message = typeof finding.message === 'string' ? finding.message : '';
+   const severity = ['info', 'minor', 'major', 'critical'].includes(finding.severity)
+     ? finding.severity
+     : 'major';
+   const out = {
+     id,
+     ruleId,
+     title,
+     message,
+     severity,
+     phase: VALID_PHASES.has(finding.phase) ? finding.phase : phase,
+     file: typeof finding.file === 'string' ? finding.file : '<unknown>',
+   };
+   if (finding.lineStart && Number.isInteger(finding.lineStart) && finding.lineStart >= 1) {
+     out.line = finding.lineStart;
+   } else if (finding.line && Number.isInteger(finding.line) && finding.line >= 1) {
+     out.line = finding.line;
+   }
+   if (
+     finding.lineEnd &&
+     Number.isInteger(finding.lineEnd) &&
+     finding.lineEnd >= 1 &&
+     finding.lineEnd !== (finding.lineStart ?? finding.line)
+   ) {
+     out.lineEnd = finding.lineEnd;
+   }
+   if (finding.confidence && ['high', 'medium', 'low'].includes(finding.confidence)) {
+     out.confidence = finding.confidence;
+   }
+   if (finding.status && ['open', 'suppressed', 'verified'].includes(finding.status)) {
+     out.status = finding.status;
+   }
+   if (Array.isArray(finding.evidence) && finding.evidence.length > 0) {
+     out.evidence = finding.evidence;
+   }
+   if (typeof finding.suggestion === 'string' && finding.suggestion.length > 0) {
+     out.suggestion = finding.suggestion;
+   }
++  // #2334: same reachability rule as `scope` and `criterionRefs`
++  // (src/cli/render.mjs) — a schema field that stops at the finding object is
++  // an unreachable spec. `validation` is what the Finding Critic writes, so
++  // this allowlist is the only thing standing between the opt-in stage and
++  // `schemas/review-artifact.schema.json`'s `finding.validation`. Guarded on a
++  // present object rather than truthiness, so the key appears only on runs
++  // where the Critic actually ran (the default emits nothing here, exactly as
++  // before).
++  if (finding.validation && typeof finding.validation === 'object') {
++    out.validation = finding.validation;
++  }
+   return out;
+ }
+diff --git a/src/lib/reviewer-orchestrator.mjs b/src/lib/reviewer-orchestrator.mjs
+index 978bf731..2a083352 100644
+--- a/src/lib/reviewer-orchestrator.mjs
++++ b/src/lib/reviewer-orchestrator.mjs
+@@ -1,4 +1,6 @@
+-import { generateReview } from './review-engine.mjs';
++import { generateReview, resolveRedactOptions } from './review-engine.mjs';
++import { mergeConfig } from '../config/loader.mjs';
++import { defaultConfig } from '../config/default.mjs';
+ import {
+   classifyFindings,
+   normalizeScope,
+@@ -8,6 +10,10 @@ import {
+ import { buildLlmDiffView, renderDiffText } from './diff-processor.mjs';
+ import { synthesizeTeamLeadReport } from './team-lead-synthesizer.mjs';
+ import { deriveReviewCoverage } from './review-coverage.mjs';
++// #2334 / #1978 Phase 3: Finding Critic の配線段。ADR-011 が前提として挙げた
++// 「findings のマージ後」がここであり、per-reviewer の generateReview 側は
++// deferFindingCritic で抑止して二重実行を避ける。既定 off。
++import { resolveFindingCriticMode, runFindingCriticStage } from './finding-critic-stage.mjs';
+ 
+ export const REVIEWER_ROLES = {
+   'bug-hunter': {
+@@ -711,258 +717,297 @@ function reviewUnitSubjects(chunkDiff) {
+ export async function runReviewerOrchestration({
+   diff,
+   plan,
+   phase,
+   dryRun = false,
+   model,
+   apiKey,
+   projectRules,
+   riskAssessment,
+   memoryContext,
+   repoContext,
+   fileTypes,
+   relatedADRs,
+   reviewMode,
+   config,
+   reviewers,
+   prBody,
+   signals,
+   // #1689: observability knobs. `quiet` comes from the CLI `--quiet` flag;
+   // `timeoutMs` / `progress` are explicit overrides above env and config.
+   // `env` is injectable so a stray RIVER_REVIEWER_TIMEOUT in the developer's
+   // shell cannot change test outcomes. `progressSink` and `generateReviewImpl`
+   // are injection points for tests (same `*Impl` convention as
+   // llm-pipeline.mjs / deterministic-command-orchestrator.mjs).
+   quiet = false,
+   timeoutMs,
+   progress,
+   progressSink,
+   env = process.env,
+   generateReviewImpl = generateReview,
+ } = {}) {
+   const {
+     valid: roles,
+     invalid,
+     autoSelection = null,
+   } = resolveReviewerRoles(reviewers, { fileTypes, riskAssessment, signals });
+ 
+   if (!roles.length) {
+     throw new Error(
+       `No valid reviewer roles. Got: [${(reviewers ?? []).join(', ')}]. Valid: [${Object.keys(REVIEWER_ROLES).join(', ')}]`
+     );
+   }
+ 
+   // Attempt diff splitting for large PRs
+   const diffChunks = splitDiffIntoChunks(diff);
+   const chunked = diffChunks !== null;
+   const diffsToProcess = chunked ? diffChunks : [diff];
+ 
+   const generateArgs = {
+     plan,
+     phase,
+     dryRun,
+     model,
+     apiKey,
+     riskAssessment,
+     memoryContext,
+     repoContext,
+     fileTypes,
+     relatedADRs,
+     reviewMode,
+     config,
+     prBody,
++    // #2334: Critic はマージ後に 1 回だけ走らせる。per-reviewer × chunk で
++    // 走らせるとマージ前の finding を判定してしまい、ADR-011 が指定した
++    // 挿入点（merge 後 → verifier → runFindingCritic）とずれる。
++    deferFindingCritic: true,
+   };
+ 
+   // #1689: resolve observability settings once per run.
+   // stderr ONLY — never process.stdout, which carries the review artifact.
+   const emit =
+     typeof progressSink === 'function'
+       ? (line) => progressSink(line)
+       : (line) => console.error(line);
+   // An invalid-timeout warning must surface even under --quiet: silently
+   // ignoring a misconfigured limit is exactly the failure #1689's review found.
+   const effectiveTimeoutMs = resolveReviewerTimeoutMs({ timeoutMs, config, env, warn: emit });
+   const progressEnabled = resolveReviewerProgressEnabled({ quiet, progress, config });
+   const logProgress = progressEnabled ? emit : () => {};
+ 
+   // One descriptor per unit of work (role × chunk). Keeping the descriptors
+   // alongside the promises lets the per-role summary index into `settled`
+   // directly instead of recomputing the role-per-task mapping.
+   const taskDescriptors = roles.flatMap((roleName) =>
+     diffsToProcess.map((chunkDiff, chunkIdx) => ({ roleName, chunkDiff, chunkIdx }))
+   );
+   /** Per-task outcome, filled in by the progress handlers before allSettled resolves. */
+   const taskOutcomes = taskDescriptors.map(() => ({ durationMs: null, timedOut: false }));
+ 
+   const chunkSuffix = (chunkIdx) =>
+     chunked ? ` [chunk ${chunkIdx + 1}/${diffsToProcess.length}]` : '';
+ 
+   const orchestrationStartedAt = nowMs();
+ 
+   // Fan out: each role × each diff chunk runs in parallel
+   const tasks = taskDescriptors.map(({ roleName, chunkDiff, chunkIdx }, taskIdx) => {
+     const role = REVIEWER_ROLES[roleName];
+     const roleRules = [role.focusInstructions, projectRules].filter(Boolean).join('\n\n');
+     const taskStartedAt = nowMs();
+     logProgress(`Reviewer ${roleName}: start${chunkSuffix(chunkIdx)}`);
+     const run = generateReviewImpl({
+       ...generateArgs,
+       diff: chunkDiff,
+       projectRules: roleRules,
+     }).then((result) => ({
+       ...result,
+       reviewerRole: roleName,
+       chunkIdx: chunked ? chunkIdx : null,
+       chunkLabel: chunked ? (chunkDiff._chunkLabel ?? `chunk-${chunkIdx}`) : null,
+     }));
+     return withReviewerTimeout(
+       run,
+       effectiveTimeoutMs,
+       () => new ReviewerTimeoutError(roleName, effectiveTimeoutMs)
+     ).then(
+       (value) => {
+         const durationMs = Math.round(nowMs() - taskStartedAt);
+         taskOutcomes[taskIdx].durationMs = durationMs;
+         logProgress(
+           `Reviewer ${roleName}: done in ${formatElapsed(durationMs)} (${value.findings?.length ?? 0} findings)${chunkSuffix(chunkIdx)}`
+         );
+         return value;
+       },
+       (err) => {
+         const durationMs = Math.round(nowMs() - taskStartedAt);
+         taskOutcomes[taskIdx].durationMs = durationMs;
+         taskOutcomes[taskIdx].timedOut = err?.timedOut === true;
+         logProgress(
+           err?.timedOut === true
+             ? `Reviewer ${roleName}: timeout after ${formatElapsed(durationMs)} (other chunks/roles continue)${chunkSuffix(chunkIdx)}`
+             : `Reviewer ${roleName}: failed after ${formatElapsed(durationMs)} (${err?.message ?? 'unknown error'})${chunkSuffix(chunkIdx)}`
+         );
+         throw err;
+       }
+     );
+   });
+ 
+   // Run each role in parallel; partial failure is tolerated
+   const settled = await Promise.allSettled(tasks);
+   const orchestrationDurationMs = Math.round(nowMs() - orchestrationStartedAt);
+ 
+   const succeeded = settled.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+   const failed = settled.filter((r) => r.status === 'rejected');
+ 
+   const requiredRoles = new Set(autoSelection ? (autoSelection.required ?? []) : roles);
+   const reviewUnits = taskDescriptors.map(({ roleName, chunkDiff, chunkIdx }, taskIdx) => {
+     const task = settled[taskIdx];
+     const timedOut = taskOutcomes[taskIdx]?.timedOut === true;
+     const status = task?.status === 'fulfilled' ? 'completed' : timedOut ? 'timed_out' : 'failed';
+     return {
+       id: `reviewer:${roleName}/chunk:${chunkIdx + 1}`,
+       kind: 'diff-chunk',
+       subjects: reviewUnitSubjects(chunkDiff),
+       reviewerRole: roleName,
+       required: requiredRoles.has(roleName),
+       status,
+       reasonCode:
+         status === 'completed'
+           ? null
+           : status === 'timed_out'
+             ? 'reviewer_timeout'
+             : 'reviewer_error',
+       findingsCount: task?.status === 'fulfilled' ? (task.value?.findings?.length ?? 0) : 0,
+     };
+   });
+   const reviewCoverage = deriveReviewCoverage(reviewUnits);
+ 
+   // Merge findings, deduplicate across chunks/roles, then assign stable IDs
+   let nextId = 1;
+   const rawFindings = succeeded.flatMap((r) =>
+     (r.findings ?? []).map((f) => ({
+       ...f,
+       reviewerRole: r.reviewerRole,
+       chunkLabel: r.chunkLabel ?? null,
+     }))
+   );
+   const deduped = mergeFindings(rawFindings);
+   const allFindings = deduped.map((f) => ({ ...f, id: `rr-${nextId++}` }));
+ 
+   const allComments = succeeded.flatMap((r) => r.comments ?? []);
+-  const classified = classifyFindings(allFindings, { reviewMode: reviewMode ?? 'medium' });
++
++  // --- #2334 / #1978: Finding Critic（マージ後の 1 箇所だけ）---
++  //
++  // 既定 off。off のとき runFindingCriticStage は null を返し、finalFindings は
++  // allFindings と同一参照のまま classifyFindings へ渡る（導入前と同一）。
++  // LLM 可否は generateReview 側の skipReason と同じ条件で判定できないため、
++  // dryRun のみをここで見て、残りは段の内側の fail-safe に委ねる。
++  // off のときは diff の再構築も config のマージも起こさないよう、先にモードを
++  // 見る。mergedConfig は review-engine が generateReview の冒頭でやっているのと
++  // 同じ解決で、language / security.redact の既定を埋めるために active 時だけ要る。
++  const criticEnabled = resolveFindingCriticMode({ reviewConfig: config?.review, env }) !== 'off';
++  const mergedConfig = criticEnabled ? mergeConfig(defaultConfig, config ?? {}) : null;
++  const criticStage = !criticEnabled
++    ? null
++    : await runFindingCriticStage({
++        findings: allFindings,
++        diff: renderDiffText(diff),
++        plan,
++        fileTypes,
++        diffFiles: buildLlmDiffView(diff).files,
++        originalAsk: prBody ?? '',
++        reviewConfig: mergedConfig.review,
++        llm: { apiKey, model },
++        llmAvailable: !dryRun,
++        env,
++        // #2339 review (Minor 4): review-engine 側の呼び出しと同じ language /
++        // redactOptions を渡す。片方だけ既定に落ちると、active 時に 2 経路で
++        // Critic の出力言語と trace の redaction 設定が食い違う。
++        language: mergedConfig.review.language,
++        redactOptions: resolveRedactOptions(mergedConfig),
++      });
++  const finalFindings = criticStage ? criticStage.findings : allFindings;
++  const classified = classifyFindings(finalFindings, { reviewMode: reviewMode ?? 'medium' });
+ 
+   // Summarise per-role results (aggregate across chunks)
+   const reviewerResults = roles.map((name) => {
+     const roleIndices = taskDescriptors
+       .map((d, i) => (d.roleName === name ? i : -1))
+       .filter((i) => i >= 0);
+     const roleSettled = roleIndices.map((i) => settled[i]);
+     const roleSucceeded = roleSettled.filter((r) => r.status === 'fulfilled');
+     const roleOutcomes = roleIndices.map((i) => taskOutcomes[i]);
+     const roleDurations = roleOutcomes
+       .map((o) => o.durationMs)
+       .filter((d) => typeof d === 'number');
+     return {
+       role: name,
+       label: REVIEWER_ROLES[name].label,
+       status: roleSucceeded.length > 0 ? 'fulfilled' : 'rejected',
+       findingsCount: roleSucceeded.reduce((sum, r) => sum + (r.value?.findings?.length ?? 0), 0),
+       chunksRun: chunked ? diffsToProcess.length : null,
+       // #1545 P1: why this role was auto-selected (only present in auto mode).
+       selectionReasons: autoSelection ? (autoSelection.reasons[name] ?? []) : null,
+       // #1689: true when at least one unit of work for this role hit the
+       // per-role timeout. With chunking the role can still be 'fulfilled' —
+       // the surviving chunks' findings are kept (fail-soft).
+       timedOut: roleOutcomes.some((o) => o.timedOut),
+       durationMs: roleDurations.length ? Math.max(...roleDurations) : null,
+       error:
+         roleSucceeded.length === 0 ? String(roleSettled[0]?.reason?.message ?? 'unknown') : null,
+     };
+   });
+ 
+   // #1689 W4: counted in ROLES (not role×chunk tasks) so this agrees with the
+   // "N/M roles succeeded" figure. A role whose surviving chunks produced
+   // findings stays `fulfilled` yet still appears here, so the timed-out roles
+   // are listed by name rather than folded into the failure count — "0 failed
+   // (1 timed out)" read as a contradiction.
+   const timedOutRoles = reviewerResults.filter((r) => r.timedOut).map((r) => r.role);
+   const failedRoleCount = reviewerResults.filter((r) => r.status === 'rejected').length;
+   const succeededRoleCount = reviewerResults.length - failedRoleCount;
+   logProgress(
+     `Reviewers: ${succeededRoleCount}/${reviewerResults.length} roles succeeded, ${failedRoleCount} failed, ` +
+       `${formatElapsed(orchestrationDurationMs)} total` +
+       (timedOutRoles.length > 0 ? ` (timed out: ${timedOutRoles.join(', ')})` : '')
+   );
+ 
+   const teamLeadReport = synthesizeTeamLeadReport({
+-    findings: allFindings,
++    findings: finalFindings,
+     reviewerResults,
+   });
+ 
+   return {
+     comments: allComments,
+-    findings: allFindings,
++    findings: finalFindings,
+     classified,
+     reviewerResults,
+     reviewCoverage,
+     invalidRoles: invalid,
+     autoSelectedRoles: reviewers?.length === 1 && reviewers[0] === 'auto' ? roles : null,
+     // #1545 P1: explainable auto-selection — reasons per role, the always-on
+     // required set, and the roles skipped this run. null when not in auto mode.
+     autoSelection,
+     teamLeadReport,
+     chunked,
+     chunkCount: chunked ? diffsToProcess.length : null,
+     prompt: succeeded[0]?.prompt ?? null,
+     promptTruncated: succeeded.some((r) => r.promptTruncated),
+     llmModel: succeeded[0]?.llmModel ?? null,
+     debug: {
+       succeededReviewers: succeeded.length,
+       failedReviewers: failed.length,
+       deduplicatedCount: rawFindings.length - allFindings.length,
++      // #2334: 既定 off では criticStage が null なので、この key 自体が
++      // debug に現れない（既存の key 集合と同一）。
++      ...(criticStage ? { findingCritic: criticStage.observation } : {}),
+       // #1689: the timeout is also recorded in the machine-readable result, not
+       // only on stderr, so a CI consumer can tell "no findings" apart from
+       // "the role never returned". `timeoutMs` is null when disabled (default).
+       // Reachable from the CLI as `reviewDebug` in the run record and as the
+       // top-level `timedOutRoles` field of the JSON output (src/cli/render.mjs).
+       timeoutMs: effectiveTimeoutMs,
+       timedOutRoles,
+       durationMs: orchestrationDurationMs,
+     },
+   };
+ }
+
+## Call sites of exported functions in the diff
+
+### call sites of resolveFindingCriticMode (declared in src/lib/finding-critic-stage.mjs)
+src/lib/reviewer-orchestrator.mjs-14-// 「findings のマージ後」がここであり、per-reviewer の generateReview 側は
+src/lib/reviewer-orchestrator.mjs-15-// deferFindingCritic で抑止して二重実行を避ける。既定 off。
+src/lib/reviewer-orchestrator.mjs:16:import { resolveFindingCriticMode, runFindingCriticStage } from './finding-critic-stage.mjs';
+src/lib/reviewer-orchestrator.mjs-17-
+src/lib/reviewer-orchestrator.mjs-18-export const REVIEWER_ROLES = {
+--
+src/lib/reviewer-orchestrator.mjs-905-  // 見る。mergedConfig は review-engine が generateReview の冒頭でやっているのと
+src/lib/reviewer-orchestrator.mjs-906-  // 同じ解決で、language / security.redact の既定を埋めるために active 時だけ要る。
+src/lib/reviewer-orchestrator.mjs:907:  const criticEnabled = resolveFindingCriticMode({ reviewConfig: config?.review, env }) !== 'off';
+src/lib/reviewer-orchestrator.mjs-908-  const mergedConfig = criticEnabled ? mergeConfig(defaultConfig, config ?? {}) : null;
+src/lib/reviewer-orchestrator.mjs-909-  const criticStage = !criticEnabled
+
+### call sites of runFindingCriticStage (declared in src/lib/finding-critic-stage.mjs)
+src/lib/review-engine.mjs-43-import { runReviewViewpointStage } from './review-viewpoint-stage.mjs';
+src/lib/review-engine.mjs-44-// #2334 / #1978 Phase 3: Finding Critic の配線段。既定 off では
+src/lib/review-engine.mjs:45:// runFindingCriticStage が即 null を返し、runner も状態機械も呼ばれない。
+src/lib/review-engine.mjs:46:import { runFindingCriticStage } from './finding-critic-stage.mjs';
+src/lib/review-engine.mjs-47-
+src/lib/review-engine.mjs-48-const ENV_DEFAULT_MODEL = process.env.RIVER_OPENAI_MODEL || process.env.OPENAI_MODEL || null;
+--
+src/lib/review-engine.mjs-789-  //
+src/lib/review-engine.mjs-790-  // 段の本体は src/lib/finding-critic-stage.mjs にある。既定は off で、その
+src/lib/review-engine.mjs:791:  // とき runFindingCriticStage は null を返し、findings は同一配列のまま
+src/lib/review-engine.mjs-792-  // classifyFindings へ渡る（導入前と同一）。
+src/lib/review-engine.mjs-793-  //
+--
+src/lib/review-engine.mjs-798-  const criticStage = deferFindingCritic
+src/lib/review-engine.mjs-799-    ? null
+src/lib/review-engine.mjs:800:    : await runFindingCriticStage({
+src/lib/review-engine.mjs-801-        findings,
+src/lib/review-engine.mjs-802-        diff: diff.diffText,
+--
+src/lib/reviewer-orchestrator.mjs-14-// 「findings のマージ後」がここであり、per-reviewer の generateReview 側は
+src/lib/reviewer-orchestrator.mjs-15-// deferFindingCritic で抑止して二重実行を避ける。既定 off。
+src/lib/reviewer-orchestrator.mjs:16:import { resolveFindingCriticMode, runFindingCriticStage } from './finding-critic-stage.mjs';
+src/lib/reviewer-orchestrator.mjs-17-
+src/lib/reviewer-orchestrator.mjs-18-export const REVIEWER_ROLES = {
+--
+src/lib/reviewer-orchestrator.mjs-898-  // --- #2334 / #1978: Finding Critic（マージ後の 1 箇所だけ）---
+src/lib/reviewer-orchestrator.mjs-899-  //
+src/lib/reviewer-orchestrator.mjs:900:  // 既定 off。off のとき runFindingCriticStage は null を返し、finalFindings は
+src/lib/reviewer-orchestrator.mjs-901-  // allFindings と同一参照のまま classifyFindings へ渡る（導入前と同一）。
+src/lib/reviewer-orchestrator.mjs-902-  // LLM 可否は generateReview 側の skipReason と同じ条件で判定できないため、
+--
+src/lib/reviewer-orchestrator.mjs-909-  const criticStage = !criticEnabled
+src/lib/reviewer-orchestrator.mjs-910-    ? null
+src/lib/reviewer-orchestrator.mjs:911:    : await runFindingCriticStage({
+src/lib/reviewer-orchestrator.mjs-912-        findings: allFindings,
+src/lib/reviewer-orchestrator.mjs-913-        diff: renderDiffText(diff),
+
+### call sites of resolveRedactOptions (declared in src/lib/review-engine.mjs)
+src/lib/reviewer-orchestrator.mjs:1:import { generateReview, resolveRedactOptions } from './review-engine.mjs';
+src/lib/reviewer-orchestrator.mjs-2-import { mergeConfig } from '../config/loader.mjs';
+src/lib/reviewer-orchestrator.mjs-3-import { defaultConfig } from '../config/default.mjs';
+--
+src/lib/reviewer-orchestrator.mjs-924-        // Critic の出力言語と trace の redaction 設定が食い違う。
+src/lib/reviewer-orchestrator.mjs-925-        language: mergedConfig.review.language,
+src/lib/reviewer-orchestrator.mjs:926:        redactOptions: resolveRedactOptions(mergedConfig),
+src/lib/reviewer-orchestrator.mjs-927-      });
+src/lib/reviewer-orchestrator.mjs-928-  const finalFindings = criticStage ? criticStage.findings : allFindings;
+
+### call sites of generateReview (declared in src/lib/review-engine.mjs)
+scripts/check-doc-enumerations.mjs-518-  'generate-review': {
+scripts/check-doc-enumerations.mjs-519-    'src/ai/factory.mjs':
+scripts/check-doc-enumerations.mjs:520:      'AI クライアントの generateReview メソッドで、パイプライン関数とは別物（チェックリスト冒頭に明記）',
+scripts/check-doc-enumerations.mjs-521-    'tests/integration/local-review.test.mjs':
+scripts/check-doc-enumerations.mjs:522:      '統合テストは generateReview を直接呼ばず CLI 経由で叩くため走査に現れない。チェックリストでも「関連する場合」の注意書き',
+scripts/check-doc-enumerations.mjs-523-  },
+scripts/check-doc-enumerations.mjs-524-  'verify-finding': {},
+--
+scripts/lib/pipeline-call-sites.mjs-3-//
+scripts/lib/pipeline-call-sites.mjs-4-// 背景（CLAUDE.md「Propagate signatures」/ #1827）:
+scripts/lib/pipeline-call-sites.mjs:5://   パイプライン関数（generateReview / buildPrompt / verifyFinding / buildExecutionPlan）は
+scripts/lib/pipeline-call-sites.mjs-6-//   複数の独立した call site から呼ばれ、単一の伝播点が無い。チェックリストは散文なので、
+scripts/lib/pipeline-call-sites.mjs-7-//   call site が新設されてもチェックリストに載らず、次にパラメータを足した人が
+--
+scripts/lib/pipeline-call-sites.mjs-34- * コメントと文字列リテラルの中身を空白に潰す。
+scripts/lib/pipeline-call-sites.mjs-35- *
+scripts/lib/pipeline-call-sites.mjs:36: * 散文中の `generateReview()` やテスト名の中の `buildExecutionPlan (...)` を
+scripts/lib/pipeline-call-sites.mjs-37- * call site と誤認しないための前処理。
+scripts/lib/pipeline-call-sites.mjs-38- *
+--
+scripts/lib/pipeline-call-sites.mjs-200- * ある識別子が「素の関数呼び出し / 関数宣言」として現れるか。
+scripts/lib/pipeline-call-sites.mjs-201- *
+scripts/lib/pipeline-call-sites.mjs:202: * `client.generateReview(` のようなメソッド呼び出しは除外する。AI クライアントの
+scripts/lib/pipeline-call-sites.mjs:203: * `generateReview` はパイプライン関数と同名の別物であることが
+scripts/lib/pipeline-call-sites.mjs-204- * pipeline-params-checklist.md にも明記されている。
+scripts/lib/pipeline-call-sites.mjs-205- *
+--
+scripts/lib/pipeline-call-sites.mjs-298- */
+scripts/lib/pipeline-call-sites.mjs-299-export const PIPELINE_FUNCTION_GROUPS = [
+scripts/lib/pipeline-call-sites.mjs:300:  { id: 'generate-review', heading: 'generateReview', names: ['generateReview', 'buildPrompt'] },
+scripts/lib/pipeline-call-sites.mjs-301-  { id: 'verify-finding', heading: 'verifyFinding', names: ['verifyFinding'] },
+scripts/lib/pipeline-call-sites.mjs-302-  {
+--
+scripts/measure-review-viewpoints.mjs-30-
+scripts/measure-review-viewpoints.mjs-31-import { parseUnifiedDiff } from '../src/lib/diff-processor.mjs';
+scripts/measure-review-viewpoints.mjs:32:import { generateReview } from '../src/lib/review-engine.mjs';
+scripts/measure-review-viewpoints.mjs-33-import { runReviewViewpointStage } from '../src/lib/review-viewpoint-stage.mjs';
+scripts/measure-review-viewpoints.mjs-34-import { corpus, BANDS, VIEWPOINT_IDS } from '../tests/fixtures/review-viewpoints/corpus.mjs';
+--
+scripts/measure-review-viewpoints.mjs-181-async function runMode(fixture, mode) {
+scripts/measure-review-viewpoints.mjs-182-  const started = process.hrtime.bigint();
+scripts/measure-review-viewpoints.mjs:183:  const result = await generateReview({
+scripts/measure-review-viewpoints.mjs-184-    diff: parse(fixture.diff),
+scripts/measure-review-viewpoints.mjs-185-    plan: reviewPlan(),
+--
+src/ai/factory.mjs-168-  }
+src/ai/factory.mjs-169-
+src/ai/factory.mjs:170:  async generateReview(systemPrompt, diff) {
+src/ai/factory.mjs-171-    const model = this.genAI.getGenerativeModel({ model: this.modelName });
+src/ai/factory.mjs-172-
+--
+src/ai/factory.mjs-216-  }
+src/ai/factory.mjs-217-
+src/ai/factory.mjs:218:  async generateReview(systemPrompt, diff) {
+src/ai/factory.mjs-219-    const isReasoning = this.modelName.startsWith('o1');
+src/ai/factory.mjs-220-
+--
+src/ai/factory.mjs-310-    this.maxTokens = resolveAnthropicMaxTokens(modelName, maxTokens);
+src/ai/factory.mjs-311-    this.disableCache = Boolean(options.disableCache);
+src/ai/factory.mjs:312:    // Normalized usage from the most recent generateReview call. Callers
+src/ai/factory.mjs:313:    // (e.g. skill-dispatcher) read this after `await client.generateReview`
+src/ai/factory.mjs-314-    // to attribute token counts and cache effectiveness to a specific
+src/ai/factory.mjs-315-    // (skill, file) pair. Stays null until the first successful call.
+--
+src/ai/factory.mjs-321-  }
+src/ai/factory.mjs-322-
+src/ai/factory.mjs:323:  async generateReview(systemPrompt, diff) {
+src/ai/factory.mjs-324-    const cacheEnabled = isAnthropicPromptCacheEnabled() && !this.disableCache;
+src/ai/factory.mjs-325-    const response = await withRetry(() =>
+--
+src/cli/commands/review.mjs-116-  // `review exec` (no flags): #802 Phase 3 A2-1. Resolve artifacts,
+src/cli/commands/review.mjs-117-  // build the execution plan with `llmEnabled: true` so non-heuristic
+src/cli/commands/review.mjs:118:  // skills can be selected, and call generateReview to populate the
+src/cli/commands/review.mjs-119-  // artifact findings via the LLM-or-heuristic pipeline. When no API
+src/cli/commands/review.mjs:120:  // key is configured, generateReview gracefully falls back to
+src/cli/commands/review.mjs-121-  // heuristic findings (or an empty set) instead of failing.
+src/cli/commands/review.mjs-122-  const isExecExecute =
+--
+src/cli/commands/review.mjs-226-          // exec --dry-run and exec (real run) both reuse the plan path
+src/cli/commands/review.mjs-227-          // entrypoint; the differentiator is `executeReview`, which
+src/cli/commands/review.mjs:228:          // enables LLM-backed skill selection and the generateReview
+src/cli/commands/review.mjs-229-          // adapter so findings are populated.
+src/cli/commands/review.mjs-230-          planOnly: isExecDryRun || isExecExecute ? true : parsed.planOnly,
+--
+src/core/skill-dispatcher.mjs-144-          });
+src/core/skill-dispatcher.mjs-145-          this.log(`  -> Invoking ${modelName} for skill "${skill.name}"...`);
+src/core/skill-dispatcher.mjs:146:          const review = await client.generateReview(systemPrompt, diff);
+src/core/skill-dispatcher.mjs-147-
+src/core/skill-dispatcher.mjs-148-          const result = {
+--
+src/lib/finding-critic-runner.mjs-17-//   Critic ターンは「diff をレビューして findings を出す」呼び出しではなく、
+src/lib/finding-critic-runner.mjs-18-//   構造化 JSON を 1 個返させる汎用の chat 呼び出しである。AIClientFactory
+src/lib/finding-critic-runner.mjs:19://   （src/ai/factory.mjs）の client が公開するのは generateReview(systemPrompt,
+src/lib/finding-critic-runner.mjs-20-//   diff) というレビュー生成専用の形で、第 2 引数が diff に固定されている。
+src/lib/finding-critic-runner.mjs-21-//   callChatCompletion は systemMessage / prompt を素直に受け、timeout・
+--
+src/lib/finding-critic-runner.mjs-23-//
+src/lib/finding-critic-runner.mjs-24-// 意図的にこの PR へ含めていないもの:
+src/lib/finding-critic-runner.mjs:25://   generateReview / reviewer-orchestrator への段の挿入、CLI フラグ・env、
+src/lib/finding-critic-runner.mjs-26-//   schemas/*.json と artifact への validation 出力。いずれも公開契約に
+src/lib/finding-critic-runner.mjs-27-//   触れるため別 PR とする。
+--
+src/lib/finding-critic-stage.mjs-200-      // destructuring used to sit outside the try, so an injected or future
+src/lib/finding-critic-stage.mjs-201-      // runner breaking that invariant threw a TypeError straight through
+src/lib/finding-critic-stage.mjs:202:      // generateReview and took the whole review down (#2339 review, Minor 2).
+src/lib/finding-critic-stage.mjs-203-      if (!run?.result) {
+src/lib/finding-critic-stage.mjs-204-        entries.push({
+--
+src/lib/llm-pipeline.mjs-9-//
+src/lib/llm-pipeline.mjs-10-// Scope note: reviewer-orchestrator.mjs and local-runner.mjs (named in the
+src/lib/llm-pipeline.mjs:11:// original issue) already route all LLM access through generateReview(), so
+src/lib/llm-pipeline.mjs-12-// they needed no changes. The multi-provider AIClientFactory (src/ai/
+src/lib/llm-pipeline.mjs-13-// factory.mjs, used by skill-dispatcher) keeps its own provider-specific
+--
+src/lib/local-runner.mjs-4-import { hasSelection, resolveSelectionSkillIds } from './selection.mjs';
+src/lib/local-runner.mjs-5-import { collectRepoDiff, renderDiffText } from './diff-processor.mjs';
+src/lib/local-runner.mjs:6:import { generateReview } from './review-engine.mjs';
+src/lib/local-runner.mjs-7-import { runReviewerOrchestration } from './reviewer-orchestrator.mjs';
+src/lib/local-runner.mjs-8-import { attachReviewFileScope, deriveReviewFileScope } from './review-coverage.mjs';
+--
+src/lib/local-runner.mjs-628-  const review = reviewers?.length
+src/lib/local-runner.mjs-629-    ? await runReviewerOrchestration({ ...reviewArgs, reviewers, quiet })
+src/lib/local-runner.mjs:630:    : await generateReview(reviewArgs);
+src/lib/local-runner.mjs-631-
+src/lib/local-runner.mjs-632-  // Slice C enriches an existing orchestration observation with the selection
+--
+src/lib/prompt-compiler-paired.mjs-16-// （legacyPromptHash / compiledPromptHash と両者の推定長）を同時に記録する。
+src/lib/prompt-compiler-paired.mjs-17-// したがってプロンプト水準の比較に 2 回の run は要らない。実測（node で
+src/lib/prompt-compiler-paired.mjs:18:// generateReview → buildRunRecord を通した結果）でも、保存済み run レコード
+src/lib/prompt-compiler-paired.mjs-19-// 1 件が両側の hash と推定長を持つことを確認している。
+src/lib/prompt-compiler-paired.mjs-20-//
+--
+src/lib/repo-wide-fixtures-eval.mjs-17-import { collectRepoContext } from './repo-context.mjs';
+src/lib/repo-wide-fixtures-eval.mjs-18-import { parseUnifiedDiff } from './diff-processor.mjs';
+src/lib/repo-wide-fixtures-eval.mjs:19:import { generateReview } from './review-engine.mjs';
+src/lib/repo-wide-fixtures-eval.mjs-20-
+src/lib/repo-wide-fixtures-eval.mjs-21-/**
+--
+src/lib/repo-wide-fixtures-eval.mjs-67-    includeFallback: false,
+src/lib/repo-wide-fixtures-eval.mjs-68-  };
+src/lib/repo-wide-fixtures-eval.mjs:69:  const withCtx = await generateReview({ ...reviewArgs, repoContext });
+src/lib/repo-wide-fixtures-eval.mjs:70:  const withoutCtx = await generateReview({ ...reviewArgs, repoContext: null });
+src/lib/repo-wide-fixtures-eval.mjs-71-
+src/lib/repo-wide-fixtures-eval.mjs-72-  return {
+--
+src/lib/review-fixtures-eval.mjs-3-
+src/lib/review-fixtures-eval.mjs-4-import { parseUnifiedDiff } from './diff-processor.mjs';
+src/lib/review-fixtures-eval.mjs:5:import { generateReview } from './review-engine.mjs';
+src/lib/review-fixtures-eval.mjs-6-
+src/lib/review-fixtures-eval.mjs-7-function formatFailure(name, message) {
+--
+src/lib/review-fixtures-eval.mjs-114-    };
+src/lib/review-fixtures-eval.mjs-115-
+src/lib/review-fixtures-eval.mjs:116:    const result = await generateReview({
+src/lib/review-fixtures-eval.mjs-117-      diff,
+src/lib/review-fixtures-eval.mjs-118-      plan,
+--
+src/lib/review-plan.mjs-33-import { parseUnifiedDiff } from './diff-processor.mjs';
+src/lib/review-plan.mjs-34-import { buildExecutionPlan as defaultBuildExecutionPlan } from '../../runners/core/review-runner.mjs';
+src/lib/review-plan.mjs:35:import { generateReview as defaultGenerateReview } from './review-engine.mjs';
+src/lib/review-plan.mjs-36-import { loadRiskMap as defaultLoadRiskMap } from './risk-map.mjs';
+src/lib/review-plan.mjs-37-import { PHASES, PLANNER_MODES } from './planner-utils.mjs';
+--
+src/lib/review-plan.mjs-298-  readFileImpl = (p) => readFile(p, 'utf8'),
+src/lib/review-plan.mjs-299-  // #878 A2-3-impl: execution params. When executeReview is true and a diff
+src/lib/review-plan.mjs:300:  // artifact resolves, the replay path invokes generateReview with the source
+src/lib/review-plan.mjs-301-  // plan's selectedSkills and the carried-over snapshot context (no re-plan).
+src/lib/review-plan.mjs-302-  executeReview = false,
+--
+src/lib/review-plan.mjs-505-          config,
+src/lib/review-plan.mjs-506-          // Carry-over from the source plan's snapshot (#933). When the source
+src/lib/review-plan.mjs:507:          // predates A2-3-runners, these are undefined and generateReview uses
+src/lib/review-plan.mjs-508-          // its engine defaults — a graceful, not silent, degradation.
+src/lib/review-plan.mjs-509-          fileTypes: sourceSnapshot?.fileTypes ?? undefined,
+--
+src/lib/review-plan.mjs-518-      artifact.findings = rawFindings.map((f, i) => normalizeFindingForArtifact(f, i, phase));
+src/lib/review-plan.mjs-519-      executionTrace = {
+src/lib/review-plan.mjs:520:        // #1868: generateReview が debug.execution へ積んだ観測（ADR-006 の
+src/lib/review-plan.mjs-521-        // promptCompiler など）を先に展開してから、経路側の trace キーを重ねる。
+src/lib/review-plan.mjs-522-        // 展開しないと replay 経路だけ観測が欠測し、欠測は「差が無かった」と
+--
+src/lib/review-plan.mjs-691- * @param {boolean} [opts.executeReview] When true (#802 Phase 3 A2-1), the
+src/lib/review-plan.mjs-692- *   execution plan is built with `llmEnabled: true` so LLM-backed skills
+src/lib/review-plan.mjs:693: *   are selectable, and `generateReview` is invoked to populate the
+src/lib/review-plan.mjs-694- *   artifact `findings` array. Mutually exclusive with `executionDeferred`.
+src/lib/review-plan.mjs-695- * @param {string[]} [opts.availableContexts] Contexts (artifact IDs) that
+--
+src/lib/review-plan.mjs-851-    // Parse the diff once and reuse the result. The same parser used to
+src/lib/review-plan.mjs-852-    // power deriveChangedFiles (planning input) also exposes the per-file
+src/lib/review-plan.mjs:853:    // structure generateReview needs (execution input).
+src/lib/review-plan.mjs-854-    const parsedDiff = parseUnifiedDiff(diffText);
+src/lib/review-plan.mjs-855-    const changedFiles = resolveChangedFiles(diffOverride, useOverride, parsedDiff);
+--
+src/lib/review-plan.mjs-874-    // plan-only/dry-run/deferred we restrict to heuristic skills, while
+src/lib/review-plan.mjs-875-    // executeReview must allow LLM-backed skills so the planner can
+src/lib/review-plan.mjs:876:    // produce a meaningful selectedSkills set for generateReview.
+src/lib/review-plan.mjs-877-    let plan;
+src/lib/review-plan.mjs-878-    try {
+--
+src/lib/review-plan.mjs-913-        // Pass the loaded config plus the analysis context that
+src/lib/review-plan.mjs-914-        // buildExecutionPlan already derived (fileTypes / relatedADRs /
+src/lib/review-plan.mjs:915:        // reviewMode). generateReview uses fileTypes for the verifier's
+src/lib/review-plan.mjs-916-        // file-phase coherence check and the others for prompt enrichment
+src/lib/review-plan.mjs-917-        // — when omitted, the prompt loses ADR cross-references and the
+--
+src/lib/review-plan.mjs-1061-
+src/lib/review-plan.mjs-1062-/**
+src/lib/review-plan.mjs:1063: * Convert a generateReview finding to the Review Artifact schema shape
+src/lib/review-plan.mjs-1064- * (#802 Phase 3 A2-1). The internal pipeline uses `lineStart`/`lineEnd`;
+src/lib/review-plan.mjs-1065- * the schema requires `line`/`lineEnd`. This is the local adapter — the
+--
+src/lib/reviewer-orchestrator.mjs:1:import { generateReview, resolveRedactOptions } from './review-engine.mjs';
+src/lib/reviewer-orchestrator.mjs-2-import { mergeConfig } from '../config/loader.mjs';
+src/lib/reviewer-orchestrator.mjs-3-import { defaultConfig } from '../config/default.mjs';
+--
+src/lib/reviewer-orchestrator.mjs-12-import { deriveReviewCoverage } from './review-coverage.mjs';
+src/lib/reviewer-orchestrator.mjs-13-// #2334 / #1978 Phase 3: Finding Critic の配線段。ADR-011 が前提として挙げた
+src/lib/reviewer-orchestrator.mjs:14:// 「findings のマージ後」がここであり、per-reviewer の generateReview 側は
+src/lib/reviewer-orchestrator.mjs-15-// deferFindingCritic で抑止して二重実行を避ける。既定 off。
+src/lib/reviewer-orchestrator.mjs-16-import { resolveFindingCriticMode, runFindingCriticStage } from './finding-critic-stage.mjs';
+--
+src/lib/reviewer-orchestrator.mjs-95-//
+src/lib/reviewer-orchestrator.mjs-96-// Scope note: the timeout ABANDONS a slow role rather than cancelling its LLM
+src/lib/reviewer-orchestrator.mjs:97:// call — generateReview() takes no AbortSignal. The HTTP layer already has its
+src/lib/reviewer-orchestrator.mjs-98-// own budget (LLM_TIMEOUT_MS + bounded retries in llm-pipeline.mjs), so the
+src/lib/reviewer-orchestrator.mjs-99-// abandoned request keeps the process alive for up to that budget after the
+src/lib/reviewer-orchestrator.mjs-100-// timeout line is printed. This limit bounds the ORCHESTRATION wait, which is
+src/lib/reviewer-orchestrator.mjs-101-// what #1689 asks for; true cancellation needs an AbortSignal through
+src/lib/reviewer-orchestrator.mjs:102:// generateReview() and is deliberately out of scope.
+src/lib/reviewer-orchestrator.mjs-103-
+src/lib/reviewer-orchestrator.mjs-104-/** Env var carrying the per-role timeout in milliseconds (mirrors RIVER_PLANNER_TIMEOUT). */
+--
+src/lib/reviewer-orchestrator.mjs-744-  progressSink,
+src/lib/reviewer-orchestrator.mjs-745-  env = process.env,
+src/lib/reviewer-orchestrator.mjs:746:  generateReviewImpl = generateReview,
+src/lib/reviewer-orchestrator.mjs-747-} = {}) {
+src/lib/reviewer-orchestrator.mjs-748-  const {
+--
+src/lib/reviewer-orchestrator.mjs-900-  // 既定 off。off のとき runFindingCriticStage は null を返し、finalFindings は
+src/lib/reviewer-orchestrator.mjs-901-  // allFindings と同一参照のまま classifyFindings へ渡る（導入前と同一）。
+src/lib/reviewer-orchestrator.mjs:902:  // LLM 可否は generateReview 側の skipReason と同じ条件で判定できないため、
+src/lib/reviewer-orchestrator.mjs-903-  // dryRun のみをここで見て、残りは段の内側の fail-safe に委ねる。
+src/lib/reviewer-orchestrator.mjs-904-  // off のときは diff の再構築も config のマージも起こさないよう、先にモードを
+src/lib/reviewer-orchestrator.mjs:905:  // 見る。mergedConfig は review-engine が generateReview の冒頭でやっているのと
+src/lib/reviewer-orchestrator.mjs-906-  // 同じ解決で、language / security.redact の既定を埋めるために active 時だけ要る。
+src/lib/reviewer-orchestrator.mjs-907-  const criticEnabled = resolveFindingCriticMode({ reviewConfig: config?.review, env }) !== 'off';
+--
+src/prompt/compiler-stage.mjs-1-// Prompt Compiler の配線段（ADR-006 / #1859 + #1861）。
+src/prompt/compiler-stage.mjs-2-//
+src/prompt/compiler-stage.mjs:3:// generateReview（src/lib/review-engine.mjs）から抽出した。抽出前は
+src/prompt/compiler-stage.mjs:4:// generateReview の本体に直接書かれていたが、Prompt Compiler の関心事
+src/prompt/compiler-stage.mjs-5-// （IR 組み立て → profile 解決 → compile → 来歴の記録）は compiler.mjs /
+src/prompt/compiler-stage.mjs-6-// profile-resolver.mjs / review-request.mjs と同じ層に属するため、
+--
+src/prompt/compiler-stage.mjs-9-// 責務の境界:
+src/prompt/compiler-stage.mjs-10-//   - 純関数である。debug へは書かない。呼び出し側へ観測値を返し、
+src/prompt/compiler-stage.mjs:11://     debug への配置は generateReview（debug を組み立てている側）が行う。
+src/prompt/compiler-stage.mjs-12-//   - 既定 off。off のときは何もせず null を返す。IR も profile も作らない。
+src/prompt/compiler-stage.mjs-13-
+--
+src/prompt/compiler-stage.mjs-82- * 本段はそれを変更しない。
+src/prompt/compiler-stage.mjs-83- *
+src/prompt/compiler-stage.mjs:84: * 引数は 1 個のオブジェクトにまとめてある。generateReview のローカル値を
+src/prompt/compiler-stage.mjs-85- * 14 個受け取るため位置引数では順序事故が避けられない。専用の型を新設せず
+src/prompt/compiler-stage.mjs-86- * 分解代入で受けるのは、buildPrompt / buildReviewRequest と同じ書き方に
+--
+src/prompt/review-request.mjs-25-
+src/prompt/review-request.mjs-26-/**
+src/prompt/review-request.mjs:27: * buildPrompt / generateReview が持っている情報から IR を組む純関数。
+src/prompt/review-request.mjs-28- *
+src/prompt/review-request.mjs-29- * 呼び出し側から渡された値をそのまま格納する。ここで既定値を発明しない
+
+### call sites of runReviewerOrchestration (declared in src/lib/reviewer-orchestrator.mjs)
+src/lib/local-runner.mjs-5-import { collectRepoDiff, renderDiffText } from './diff-processor.mjs';
+src/lib/local-runner.mjs-6-import { generateReview } from './review-engine.mjs';
+src/lib/local-runner.mjs:7:import { runReviewerOrchestration } from './reviewer-orchestrator.mjs';
+src/lib/local-runner.mjs-8-import { attachReviewFileScope, deriveReviewFileScope } from './review-coverage.mjs';
+src/lib/local-runner.mjs-9-import {
+--
+src/lib/local-runner.mjs-627-
+src/lib/local-runner.mjs-628-  const review = reviewers?.length
+src/lib/local-runner.mjs:629:    ? await runReviewerOrchestration({ ...reviewArgs, reviewers, quiet })
+src/lib/local-runner.mjs-630-    : await generateReview(reviewArgs);
+src/lib/local-runner.mjs-631-
+

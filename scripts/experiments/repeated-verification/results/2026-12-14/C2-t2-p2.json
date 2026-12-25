@@ -1,0 +1,75 @@
+{
+  "executionId": "C2-t2-p2",
+  "caseId": "C2",
+  "trial": 2,
+  "pass": 2,
+  "commit": "2e6fbe3f9",
+  "instructionDigest": "126c1428e5953e309a2594840990873ce1eecb175196612504d072b065aed69f",
+  "status": "completed",
+  "findings": [
+    {
+      "ruleId": "review",
+      "file": "src/lib/review-engine.mjs",
+      "line": 802,
+      "severity": "major",
+      "message": "The Critic stage receives `diff.diffText`, but the parsed diff object passed to generateReview most likely has no `diffText` property, so the Critic runs against an empty diff.",
+      "evidence": "The orchestrator builds the same argument with `renderDiffText(diff)`, which implies the raw diff object has no rendered text field. Here `diff: diff.diffText` would be undefined, which falls to the stage default `diff = ''`. The `llmDiff.diffText` already computed in this function is not used."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/reviewer-orchestrator.mjs",
+      "line": 917,
+      "severity": "major",
+      "message": "The orchestrator passes the raw `apiKey`/`model` arguments and no endpoint to the Critic, and treats the LLM as available whenever `!dryRun`.",
+      "evidence": "`llm: { apiKey, model }` and `llmAvailable: !dryRun` skip the `resolveOpenAIConfig` and `skipReason` resolution that review-engine uses. When the key comes from the environment or offline mode is set, the runner is called without a key, endpoint, or offline check. It fails, and every finding becomes critic-timeout, which differs from what review-engine produces for the same run."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/review-engine.mjs",
+      "line": 815,
+      "severity": "minor",
+      "message": "Findings the Critic drops are removed from `findings`/`classified` but stay in the returned `comments`, so they are still emitted as PR comments.",
+      "evidence": "Only `findings = criticStage.findings` is reassigned. `comments` is returned unchanged, and the orchestrator's `allComments` is likewise not filtered against `finalFindings`. This contradicts the earlier 'single choke point' invariant, under which comments and findings stay consistent."
+    }
+  ],
+  "exitCode": 0,
+  "tokens": 38486,
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 1493,
+    "cache_read_input_tokens": 35692,
+    "output_tokens": 1299,
+    "output_tokens_details": {
+      "thinking_tokens": 650
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 1493,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 1299,
+        "cache_read_input_tokens": 35692,
+        "cache_creation_input_tokens": 1493,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 1493
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "ms": 12340,
+  "numTurns": 1,
+  "costUsd": 0.0450704,
+  "model": ["claude-opus-5-5"]
+}

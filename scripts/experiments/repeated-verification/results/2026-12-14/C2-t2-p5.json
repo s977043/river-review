@@ -1,0 +1,67 @@
+{
+  "executionId": "C2-t2-p5",
+  "caseId": "C2",
+  "trial": 2,
+  "pass": 5,
+  "commit": "2e6fbe3f9",
+  "instructionDigest": "126c1428e5953e309a2594840990873ce1eecb175196612504d072b065aed69f",
+  "status": "completed",
+  "findings": [
+    {
+      "ruleId": "review",
+      "file": "src/lib/review-engine.mjs",
+      "line": 802,
+      "severity": "major",
+      "message": "The single-reviewer Critic call reads `diff.diffText`, but the parsed diff object `generateReview` receives probably carries no `diffText`, so in active mode the Critic would judge every finding against an empty diff.",
+      "evidence": "Elsewhere in the same function the text is derived, not read: `buildLlmDiffView(diff)` produces `llmDiff.diffText`. The orchestrator's equivalent call also rebuilds it with `renderDiffText(diff)` rather than reading `diff.diffText`. When `diff.diffText` is undefined, `runFindingCriticStage` falls back to its default `diff = ''`."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/reviewer-orchestrator.mjs",
+      "line": 918,
+      "severity": "major",
+      "message": "The orchestrator passes the raw `apiKey`/`model` arguments and gates only on `dryRun`, while review-engine passes the resolved OpenAI config and gates on `!skipReason`, so the two call sites diverge in active mode.",
+      "evidence": "The orchestrator uses `llm: { apiKey, model }` and `llmAvailable: !dryRun`. review-engine instead uses `resolveOpenAIConfig(...)`, passing `apiKey`, `model` and `endpoint`, together with `llmAvailable: !skipReason`. With an env-only key the orchestrator's `apiKey` is undefined. Offline or unsupported-provider runs still attempt a call, and the endpoint is dropped."
+    }
+  ],
+  "exitCode": 0,
+  "tokens": 38382,
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 1493,
+    "cache_read_input_tokens": 35692,
+    "output_tokens": 1195,
+    "output_tokens_details": {
+      "thinking_tokens": 646
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 1493,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 1195,
+        "cache_read_input_tokens": 35692,
+        "cache_creation_input_tokens": 1493,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 1493
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "ms": 12235,
+  "numTurns": 1,
+  "costUsd": 0.0429904,
+  "model": ["claude-opus-5-5"]
+}
