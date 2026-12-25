@@ -113490,15 +113490,10 @@ function buildConsensusSummary(findings) {
  */
 function synthesizeTeamLeadReport({ findings = [], reviewerResults = [], fileTypes }) {
   const executedRoles = reviewerResults.filter(isRoleCovered).map((r) => r.role);
-  const sorted = sortFindingsByPriority(findings);
-  const top3Findings = sorted.slice(0, 3);
   const report = {
-    top3Findings,
+    ...rankFindings(findings),
     blindSpots: detectBlindSpots(executedRoles),
-    consensusSummary: buildConsensusSummary(findings),
   };
-  const buried = sorted.slice(3).filter(isHighSeveritySingle);
-  if (buried.length > 0) report.highSeveritySingles = buried;
   const uncovered = detectUncoveredAreas(fileTypes);
   if (uncovered.length > 0) report.uncoveredAreas = uncovered;
   return report;
@@ -113513,6 +113508,32 @@ function synthesizeTeamLeadReport({ findings = [], reviewerResults = [], fileTyp
 const RE_DB_MIGRATION =
   /(?:^|\/)(?:migrations\/|(?:db|database)\/(?:migrate|migration|[^/]+_migrate)\/)/i;
 const RE_DOCUMENT = /(?:(?:^|\/)(?:docs|pages)\/|\.mdx?$)/i;
+
+/**
+ * 抑制（`river suppression add`）を通した後の指摘で、指摘から決まる欄だけを作り直す。
+ * blindSpots と uncoveredAreas は実行したロールと変更ファイルから決まるので、元のまま残す。
+ *
+ * @param {object|null|undefined} report - synthesizeTeamLeadReport の結果
+ * @param {object[]} findings - 抑制後に残った指摘
+ * @returns {object|null}
+ */
+function resynthesizeTeamLeadReport(report, findings = []) {
+  if (!report) return null;
+  const rebuilt = { ...rankFindings(findings), blindSpots: report.blindSpots };
+  if (report.uncoveredAreas) rebuilt.uncoveredAreas = report.uncoveredAreas;
+  return rebuilt;
+}
+
+function rankFindings(findings) {
+  const sorted = sortFindingsByPriority(findings);
+  const ranked = {
+    top3Findings: sorted.slice(0, 3),
+    consensusSummary: buildConsensusSummary(findings),
+  };
+  const buried = sorted.slice(3).filter(isHighSeveritySingle);
+  if (buried.length > 0) ranked.highSeveritySingles = buried;
+  return ranked;
+}
 
 /**
  * 変更に含まれるのに、専門に見るロールが REVIEWER_ROLES に無い領域を返す（#3173）。
@@ -116859,6 +116880,7 @@ var pr_context = __nccwpck_require__(1891);
 
 
 
+
 function normalizePhase(phase) {
   const normalized = (phase || '').toLowerCase();
   if (planner_utils/* PHASES */.ZG.includes(normalized)) return normalized;
@@ -117712,6 +117734,7 @@ async function runLocalReview({
     rulesText: context.projectRules,
     skillVersions,
   });
+  const keptIds = new Set(keptFindings.map((f) => f.id));
 
   // Epic #1347 S4 (#1351): deterministic strict_block gate. Computed over the
   // PRE-suppression finding set joined with the selected skills so a suppressed
@@ -117791,7 +117814,13 @@ async function runLocalReview({
     // #2212 Phase 1: observe-only execution coverage. Slice C adds the
     // deterministic file-selection ledger but still has no Gate authority.
     reviewCoverage,
-    teamLeadReport: review.teamLeadReport ?? null,
+    // Rebuilt from the kept findings so a suppressed finding does not stay in top3Findings
+    // or highSeveritySingles after it left `issues`. The original objects are kept (not the
+    // fingerprint-annotated copies), so an unsuppressed run reports the same entries as before.
+    teamLeadReport: resynthesizeTeamLeadReport(
+      review.teamLeadReport,
+      (review.findings ?? []).filter((f) => keptIds.has(f.id))
+    ),
     tokenEstimate: context.diff.tokenEstimate,
     rawTokenEstimate: context.diff.rawTokenEstimate,
     reduction: context.diff.reduction,
