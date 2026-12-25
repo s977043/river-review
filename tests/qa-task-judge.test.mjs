@@ -162,6 +162,41 @@ describe('taskAcIdsMissingFromEvidence (#3174)', () => {
     assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] AC-7.2.md', ['AC-7.1']), ['AC-7.2']);
   });
 
+  test('a digit in the extension or in a word of a file name does not hide the id', () => {
+    for (const name of ['AC-7.mp4', 'AC-7_step2.png', 'AC-7-v2.md', 'AC-7-.md']) {
+      assert.deepEqual(taskAcIdsMissingFromEvidence(`- [ ] ${name}`, ['AC-1']), ['AC-7'], name);
+      assert.deepEqual(taskAcIdsMissingFromEvidence(`- [ ] ${name}`, ['AC-7']), [], name);
+    }
+  });
+
+  test('a file name without its extensions matches the evidence id as a whole', () => {
+    const cases = [
+      ['AC-7_a.md', 'AC-7_a'],
+      ['ac-1-login.test.mjs', 'ac-1-login'],
+      ['AC-7.a', 'AC-7.a'],
+      ['AC-7.a.md', 'AC-7.a'],
+    ];
+    for (const [name, id] of cases) {
+      assert.deepEqual(taskAcIdsMissingFromEvidence(`- [ ] ${name}`, [id]), [], name);
+    }
+  });
+
+  test('a word with an extension-like part and no evidence prefix is ignored', () => {
+    assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] node.v2 と AC-50x.png', ['AC-1']), []);
+  });
+
+  test('`_` before the number is part of the prefix', () => {
+    assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] AC_7 と AC-8', ['AC_1']), ['AC_7']);
+  });
+
+  test('a long run of extensions is removed in linear time', () => {
+    const started = Date.now();
+    assert.deepEqual(taskAcIdsMissingFromEvidence(`- [ ] AC-7${'.a'.repeat(100_000)}`, ['AC-1']), [
+      'AC-7',
+    ]);
+    assert.ok(Date.now() - started < 1000, `${Date.now() - started} ms`);
+  });
+
   test('words after the number without an extension stay, as the docs say', () => {
     const tasks = '- [ ] AC-1-login と AC-7-v2 と AC-1-7';
     assert.deepEqual(taskAcIdsMissingFromEvidence(tasks, ['AC-1']), ['AC-1-login', 'AC-1-7']);
