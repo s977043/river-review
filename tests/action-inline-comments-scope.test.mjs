@@ -374,7 +374,23 @@ describe('#3173: the Action summary lists areas no role covers', () => {
     );
     assert.ok(
       posted.summaryBody.includes(
-        '### 担当ロールの無い領域\n- DB マイグレーションを専門に見るロールがありません: db/migrate/001_add.rb'
+        '### 担当ロールの無い領域\n- DB マイグレーションを専門に見るロールがありません: db/migrate/001\\_add\\.rb'
+      ),
+      posted.summaryBody
+    );
+  });
+
+  it('escapes paths the same way the CLI markdown does', async () => {
+    const posted = await run(
+      artifact([], {
+        teamLeadReport: {
+          uncoveredAreas: [{ ...area, files: ['app/migrations/__init__.py', 'db/migrate/a*b.rb'] }],
+        },
+      })
+    );
+    assert.ok(
+      posted.summaryBody.endsWith(
+        '- DB マイグレーションを専門に見るロールがありません: app/migrations/\\_\\_init\\_\\_\\.py, db/migrate/a\\*b\\.rb'
       ),
       posted.summaryBody
     );
@@ -393,7 +409,7 @@ describe('#3173: the Action summary lists areas no role covers', () => {
     const posted = await run(artifact([], { teamLeadReport: { uncoveredAreas: [area] } }));
     assert.equal(
       posted.summaryBody,
-      '<!-- river-review -->\n## River Reviewer\n\n✅ No issues found.\n\n### 担当ロールの無い領域\n- DB マイグレーションを専門に見るロールがありません: db/migrate/001_add.rb'
+      '<!-- river-review -->\n## River Reviewer\n\n✅ No issues found.\n\n### 担当ロールの無い領域\n- DB マイグレーションを専門に見るロールがありません: db/migrate/001\\_add\\.rb'
     );
   });
 

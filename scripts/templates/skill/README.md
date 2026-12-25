@@ -6,7 +6,7 @@ This directory contains the template structure for creating new skills in the Sk
 
 ```text
 <skill-name>/
-├── skill.yaml              # Skill metadata and configuration
+├── SKILL.md                # Skill metadata (frontmatter) and instructions
 ├── prompt/                 # Prompt files (optional)
 │   ├── system.md          # System prompt
 │   └── user.md            # User prompt
@@ -19,13 +19,13 @@ This directory contains the template structure for creating new skills in the Sk
 
 ## Usage
 
-1. **Copy this template** to create a new skill:
+1. **Generate a new skill** from this template (creates `skills/<phase>/<skill-name>/`):
 
    ```bash
-   cp -r scripts/templates/skill skills/<phase>/<skill-name>
+   npm run create:skill
    ```
 
-2. **Edit `skill.yaml`**:
+2. **Edit the `SKILL.md` frontmatter**:
    - Update required fields: `id`, `version`, `name`, `description`
    - Set trigger conditions: `phase`, `applyTo`
    - Configure optional fields as needed
@@ -52,16 +52,13 @@ This directory contains the template structure for creating new skills in the Sk
    npx promptfoo eval
    ```
 
-## Migration from YAML Frontmatter Format
+## Migration from Legacy Formats
 
-If you have an existing skill in YAML frontmatter format (`.md` file):
+If you have a skill that keeps its metadata in `skill.yaml`, or a single `.md` file directly under `skills/<category>/`:
 
-1. Extract the YAML frontmatter to `skill.yaml`
-2. Add `version: "0.1.0"` field
-3. Move the Markdown content to the `prompt/` directory (e.g., `prompt/system.md`), splitting it if necessary
-4. Update file references in the skill registry
-
-See [specs/skill-yaml-spec.md](../../../docs/specs/skill-yaml-spec.md) for the full specification.
+1. Create `skills/<category>/<skill-name>/SKILL.md`
+2. Move the metadata into the `SKILL.md` frontmatter and the instructions below it
+3. Do not leave a `skill.yaml` behind: the loader reads only `skill.yaml` when both exist
 
 ## References
 

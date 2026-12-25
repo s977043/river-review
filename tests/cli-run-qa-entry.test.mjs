@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   openSync,
@@ -24,7 +25,11 @@ import { qaFlowInputs } from '../src/cli/commands/run-qa-completion.mjs';
 import { qaFinalAuditWriter, replaceQaAuditFile } from '../src/cli/commands/run.mjs';
 import { listFlowEntryNames } from '../src/lib/flow-loader.mjs';
 import { executeFlow } from '../src/lib/flow-runner.mjs';
-import { completionScopeForPurpose, serializeQaArtifact } from '../src/lib/qa-completion.mjs';
+import {
+  COMPLETION_PURPOSES,
+  completionScopeForPurpose,
+  serializeQaArtifact,
+} from '../src/lib/qa-completion.mjs';
 import { auditQaEvidence } from '../src/lib/qa-evidence.mjs';
 import { prepareQaCompletionCapability, runQaCompletionFlow } from '../src/lib/qa-flow-wiring.mjs';
 import { QA_FLOW_IDS } from '../src/lib/qa-flows.mjs';
@@ -451,6 +456,69 @@ describe('the QA completion when no assessment can be made (contract §8.3.1)', 
       [ASSESSED('review-qa-only')]
     );
   });
+});
+
+// `purpose` is only pattern-checked by schemas/flow.schema.json, so the loader accepts this one and
+// the throw comes from the wiring, after the review and the audit are done (#2972).
+describe('a QA Flow whose purpose is schema-valid but unknown', () => {
+  const UNKNOWN_PURPOSE = 'qa-onl';
+
+  // `--fail-on` makes the Review + QA run fail, so an exit code reset to 0 shows. QA Only refuses it.
+  for (const [entry, flowFile, reviewArgs, code] of [
+    ['review-qa', 'qa-review.flow.json', ['--fail-on', 'minor'], 1],
+    ['review-qa-only', 'qa-only-review.flow.json', [], 0],
+  ]) {
+    test(`${entry}: only the assessment is lost`, async (t) => {
+      const { dir, cleanup } = await createRepoWithSilentCatchChange();
+      t.after(cleanup);
+      const work = scratch(t);
+      const flows = join(work, 'flows');
+      cpSync(FLOWS, flows, { recursive: true });
+      const flow = readFlow(flowFile);
+      flow.intent.purpose = UNKNOWN_PURPOSE;
+      writeFileSync(join(flows, flowFile), JSON.stringify(flow));
+      const evidence = writeEvidence(work, await head(dir));
+      const tasks = `tasks=${writeTasks(work)}`;
+      const run = (audit, entryArgs, env) =>
+        runCliAsSubprocess(
+          [
+            'run',
+            '.',
+            '--dry-run',
+            ...reviewArgs,
+            '--qa-evidence',
+            evidence,
+            '--qa-audit-output',
+            join(work, audit),
+            ...entryArgs,
+          ],
+          { cwd: dir, env }
+        );
+      const entryArgs = ['--entry', entry, '--artifact', tasks];
+      // QA Only reviews nothing, so its reference is the same entry with the shipped Flow.
+      const reference = await run('reference.json', entry === 'review-qa' ? [] : entryArgs, {});
+      const completion = join(work, 'completion.json');
+      const broken = await run('a.json', [...entryArgs, '--qa-completion-output', completion], {
+        RIVER_FLOWS_DIR: flows,
+      });
+
+      assert.equal(reference.code, code, reference.stderr);
+      assert.equal(broken.code, code, broken.stderr);
+      assert.equal(broken.stdout, reference.stdout);
+      assert.equal(
+        readFileSync(join(work, 'a.json'), 'utf8'),
+        readFileSync(join(work, 'reference.json'), 'utf8')
+      );
+      assert.deepEqual(
+        QA_LINES(broken.stderr).filter((line) => line.startsWith('QA completion')),
+        [
+          `QA completion (${entry}): assessment not generated: purpose must be one of ` +
+            `${COMPLETION_PURPOSES.join(', ')}: ${UNKNOWN_PURPOSE}`,
+        ]
+      );
+      assert.equal(existsSync(completion), false);
+    });
+  }
 });
 
 describe('--qa-completion-output is created only, and never names what the QA audits', () => {

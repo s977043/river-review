@@ -8,6 +8,8 @@ Sign in to Claude Code or Codex. In a Git repository, edit a tracked file and ch
 
 Full install details (terminal install, Codex, version pinning) are in [Install the plugin](./plugin/install.en.md).
 
+Once the Claude Code plugin is installed, the adopting project's prettier formats changed files after each file edit and rewrites your working tree. For what the hooks do and how to stop them, read [Before you install](./plugin/install.en.md#before-install) first. Disable and uninstall steps are in [Update, disable, and uninstall](./plugin/update-and-uninstall.en.md).
+
 ### 1. Add the marketplace
 
 ```text
@@ -28,6 +30,8 @@ Pin the release tag available at the time when you need a reproducible installat
 ```text
 /river-review:review-local
 ```
+
+The target is uncommitted changes to tracked files; untracked files are excluded until you `git add` them. For what happens, and what is contacted, when nothing is uncommitted, see "Check that it works" in [Install the plugin](./plugin/install.en.md).
 
 For focused review, bundled Skills include `river-review-security`, `river-review-performance`, `river-review-architecture`, and `river-review-testing`.
 
@@ -69,9 +73,12 @@ jobs:
       - uses: s977043/river-review/runners/github-action@v1
         with:
           phase: midstream
+          dry_run: false
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 ```
+
+`dry_run` defaults to `true`, which makes no external API calls. To run the LLM review, set `dry_run: false` as in the example above.
 
 For production use, pin the Action to a **concrete release tag available at adoption time** instead of the floating `@v1` major tag. See the [GitHub Actions guide](./github-actions.en.md) for details.
 

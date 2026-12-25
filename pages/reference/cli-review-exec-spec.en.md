@@ -37,7 +37,7 @@ river review exec \
   --output json --output-file ./artifacts/review-artifact.json
 
 # 3) Replay a plan computed in a separate step
-river review plan --output json --output-file ./artifacts/plan.json
+river review plan --plan-only --output json --output-file ./artifacts/plan.json
 river review exec --plan ./artifacts/plan.json --output json --output-file ./artifacts/review-artifact.json
 
 # 4) Abort when the cost estimate exceeds the budget
@@ -48,11 +48,12 @@ river review exec --max-cost 0.50
 
 ### Input selection
 
-| Option                 | Type       | Default | Description                                                                                                         |
-| ---------------------- | ---------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
-| `--artifact <id=path>` | repeatable | (unset) | Specify an input file by [Artifact Input Contract](./artifact-input-contract.en.md) ID. `id` follows that contract. |
-| `--plan <path>`        | string     | (unset) | Replay an existing plan JSON. When set, `exec` skips internal plan computation.                                     |
-| `--target <path>`      | string     | `.`     | Repository root. Set when different from `pwd`.                                                                     |
+| Option                 | Type       | Default | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------- | ---------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--artifact <id=path>` | repeatable | (unset) | Specify an input file by [Artifact Input Contract](./artifact-input-contract.en.md) ID. `id` follows that contract.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `--ensemble <dir>`     | string     | (unset) | Sugar that merges the `*.md` files directly under `<dir>` in ascending name order and passes them as the `review-external` artifact. Intended for feeding multiple reviewer results into the Independent Review Synthesis skill ([#911](https://github.com/s977043/river-review/issues/911)). When combined with `--artifact review-external=...`, `--artifact` wins (if `--artifact` comes first, `--ensemble` is a no-op with a warning; if it comes later, it overrides silently). Reviewer names are carried by file names, not by CLI arguments. |
+| `--plan <path>`        | string     | (unset) | Replay an existing plan JSON. When set, `exec` skips internal plan computation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `--target <path>`      | string     | `.`     | Repository root. Set when different from `pwd`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 Resolution priority (CLI > config file > directory detection) follows the contract. There is no `--config` flag; the config file is auto-detected from the repo root.
 

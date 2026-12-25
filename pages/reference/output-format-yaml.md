@@ -30,7 +30,7 @@ review:
   timestamp: '2026-04-18T00:00:00Z'
   verdict: human-review-recommended
   scores:
-    overall: 86
+    overall: 94
     readability: 100
     extensibility: 100
     performance: 80
@@ -39,7 +39,7 @@ review:
   derived: true # scores are heuristic, not AI-generated
   high_risk_reasons:
     - security
-  summary: '2 findings: 1 major / 1 minor. Overall score 86/100 (human-review-recommended).'
+  summary: '2 findings: 1 major / 1 minor. Overall score 94/100 (human-review-recommended).'
   findings:
     - severity: major
       category: performance
@@ -48,20 +48,41 @@ review:
       title: 'N+1 query in loop'
       detail: 'Eager load relations'
       suggestion: 'Use with()'
+    - severity: minor
+      category: maintainability
+      file: 'src/Repository/OrderRepository.php'
+      line: 40
+      title: 'Missing test for empty result'
+      detail: 'No test covers an empty order list'
+      suggestion: 'Add a test for the empty case'
 ```
 
-YAML ブロックの後に、人間向けの日本語サマリー（結果/判定/内訳/指摘件数）が付く。出力例（上記 YAML に対応）:
+YAML ブロックの後に、人間向けの日本語サマリー（スコア / 判定 / 軸ごとの内訳 / severity 別の指摘件数）が付く。出力例（上記 YAML に対応）:
 
-```text
-結果: human-review-recommended
-判定: overall 86/100 — security ≥95 だが major 指摘が 1 件あるため自動承認不可。
-内訳: readability=100 / extensibility=100 / performance=80 / security=100 / maintainability=90
-指摘件数: 2 件（major: 1 / minor: 1）
+```markdown
+## レビュー結果
+
+結果(スコア): **94/100**
+判定: **human-review-recommended**
+
+内訳:
+
+- 可読性: 100/100
+- 拡張性: 100/100
+- パフォーマンス: 80/100
+- セキュリティ: 100/100
+- 保守性: 90/100
+
+指摘: critical 0 / major 1 / minor 1 / info 0
+
+> スコアは severity と axis から決定論的に算出された **参考値** です (`derived: true`)。自動承認判定の根拠としては使用せず、HITL レビューと併用してください。
 ```
+
+`high_risk_reasons` は `plan.impactTags` のうち `security` / `migration` / `auth` / `payment` と、critical 指摘があるときの `critical-finding` から作られる。該当が無ければキーごと省略される。
 
 ### auto-approve の例
 
-overall ≥90 / security ≥95 / critical=0 / major=0 の場合:
+overall ≥90 / security ≥95 / critical=0 / major=0 の場合（`high_risk_reasons` に該当が無いため、キーが出力されない）:
 
 ```yaml
 review:
@@ -69,15 +90,14 @@ review:
   timestamp: '2026-04-20T09:00:00Z'
   verdict: auto-approve
   scores:
-    overall: 97
-    readability: 100
+    overall: 98
+    readability: 90
     extensibility: 100
     performance: 100
     security: 100
-    maintainability: 90
-  derived: true
-  high_risk_reasons: []
-  summary: '1 finding: 1 minor. Overall score 97/100 (auto-approve).'
+    maintainability: 100
+  derived: true # scores are heuristic, not AI-generated
+  summary: '1 findings: 1 minor. Overall score 98/100 (auto-approve).'
   findings:
     - severity: minor
       category: readability
@@ -88,16 +108,9 @@ review:
       suggestion: 'Rename to `offsetX`'
 ```
 
-```text
-結果: auto-approve
-判定: overall 97/100 — 全条件を満たすため自動承認推奨。ただし実マージは人間判断。
-内訳: readability=100 / extensibility=100 / performance=100 / security=100 / maintainability=90
-指摘件数: 1 件（minor: 1）
-```
-
 ### human-review-required の例
 
-critical ≥1 または overall &lt;70 の場合:
+critical ≥1 または overall &lt;70 の場合。overall が 88 でも critical 指摘が 1 件あるため `human-review-required` になる:
 
 ```yaml
 review:
@@ -105,16 +118,17 @@ review:
   timestamp: '2026-04-20T10:00:00Z'
   verdict: human-review-required
   scores:
-    overall: 65
+    overall: 88
     readability: 90
-    extensibility: 80
-    performance: 80
+    extensibility: 100
+    performance: 100
     security: 50
-    maintainability: 80
-  derived: true
+    maintainability: 100
+  derived: true # scores are heuristic, not AI-generated
   high_risk_reasons:
     - security
-  summary: '2 findings: 1 critical / 1 minor. Overall score 65/100 (human-review-required).'
+    - critical-finding
+  summary: '2 findings: 1 critical / 1 minor. Overall score 88/100 (human-review-required).'
   findings:
     - severity: critical
       category: security
@@ -132,13 +146,6 @@ review:
       suggestion: 'Extract to `SESSION_TTL_SECONDS`'
 ```
 
-```text
-結果: human-review-required
-判定: overall 65/100 — critical 指摘が 1 件あり人間レビュー必須。
-内訳: readability=90 / extensibility=80 / performance=80 / security=50 / maintainability=80
-指摘件数: 2 件（critical: 1 / minor: 1）
-```
-
 ## Scoring モデル
 
 ### 5 軸
@@ -153,7 +160,7 @@ review:
 
 ### axis 分類ルール
 
-finding の `ruleId` prefix で axis を決定。patterns は `src/lib/scoring/rubric.mjs` の `AXIS_PATTERNS` を参照。
+finding の `category` が 5 軸のいずれかならそれを axis とし、それ以外は `ruleId` に含まれるキーワードで axis を決定。patterns は `src/lib/scoring/rubric.mjs` の `AXIS_PATTERNS` を参照。
 
 | パターン                                      | axis                       |
 | --------------------------------------------- | -------------------------- |

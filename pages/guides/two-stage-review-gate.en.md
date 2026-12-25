@@ -4,16 +4,14 @@ River Review works best when you combine a pre-PR local self-review with a post-
 
 ## Overview
 
-```text
-implement
-  ↓  pre-PR (local, noise removal)
-river run .              ← self-review the diff for quality & risk
-  ↓  open PR
-GitHub Actions           ← post-PR automated review (posts comments)
-  ↓  spec conformance
-river review plan / exec ← check the diff against plan & requirements
-  ↓
-human review
+Between implementation and human review, a change passes a pre-PR local review, a post-PR automated review, and a spec-conformance check, in that order.
+
+```mermaid
+flowchart TD
+  A["implement"] -->|pre-PR| B["river run .<br/>self-review the diff"]
+  B -->|open PR| C["GitHub Actions<br/>post-PR automated review"]
+  C -->|spec conformance| D["river review plan / exec<br/>diff vs plan & requirements"]
+  D --> E["human review"]
 ```
 
 ## Pre-PR: local self-review
@@ -41,7 +39,7 @@ Review automatically on PR open/update and post results as PR comments. See [Set
 Use the SDLC gates to confirm the diff matches requirements and the plan.
 
 ```bash
-river review plan   # build a review plan from upstream artifacts (plan / pbi-input / ...)
+river review plan --plan-only   # build a review plan from upstream artifacts (plan / pbi-input / ...)
 river review exec   # run the review against the plan
 ```
 

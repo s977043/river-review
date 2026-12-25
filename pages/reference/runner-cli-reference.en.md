@@ -19,13 +19,13 @@ If an explicit list contains any unknown role name, River Review fails before st
 
 When `--reviewers auto` is specified, River Review analyzes the diff content and selects reviewer roles automatically. `bug-hunter` is always included; additional roles are added based on the following signals:
 
-| Signal                                                                                                               | Role added            |
-| -------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| config / schema / migration / infra files changed, or risk-escalated files exist                                     | `security-scanner`    |
-| test files changed, or 3 or more app files changed                                                                   | `test-gap`            |
-| package manifest / lockfile changed (`package.json` / `package-lock.json` / `pnpm-lock.yaml` / `yarn.lock`)          | `dependency-reviewer` |
-| UI / component / styling files changed (`.tsx` / `.jsx` / `.css` / `.scss` / `.sass` / `.less` / `.vue` / `.svelte`) | `frontend-reviewer`   |
-| Workflows under `.github/workflows/` changed                                                                         | `ci-cd-reviewer`      |
+| Signal                                                                                                                                                                                                                                                                                                                                                                          | Role added            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| config / schema / migration / infra files changed, or risk-escalated files exist                                                                                                                                                                                                                                                                                                | `security-scanner`    |
+| test files changed, or 3 or more app files changed                                                                                                                                                                                                                                                                                                                              | `test-gap`            |
+| package manifest / lockfile changed (`package.json` / `package-lock.json` / `pnpm-lock.yaml` / `yarn.lock`)                                                                                                                                                                                                                                                                     | `dependency-reviewer` |
+| UI / component / styling / template files changed (`.tsx` / `.jsx` / `.css` / `.scss` / `.sass` / `.less` / `.vue` / `.svelte` / `.blade.php` / `.html` / `.twig` / `.erb` / `.hbs` / `.mjml`, extension case-insensitive). Test files do not count. Files classified as docs (under `docs/` / `pages/`, or `.md` / `.mdx`) count only for `.tsx` / `.jsx` / `.vue` / `.svelte` | `frontend-reviewer`   |
+| Workflows under `.github/workflows/` changed                                                                                                                                                                                                                                                                                                                                    | `ci-cd-reviewer`      |
 
 If no signals are detected, only `bug-hunter` is used.
 

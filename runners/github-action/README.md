@@ -182,15 +182,15 @@ jobs:
 
 ## Environment Variables
 
-The action requires API credentials to function. Pass at least one of the following, matching the `modelName` configured in `.river-review.json`:
+The LLM review requires an OpenAI API key:
 
-- `OPENAI_API_KEY` (or `RIVER_OPENAI_API_KEY`): for `gpt-*` / `o1-*` models
-- `GOOGLE_API_KEY`: for `gemini-*` models
-- `ANTHROPIC_API_KEY` (or `RIVER_ANTHROPIC_API_KEY`): for `claude-*` models
+- `OPENAI_API_KEY` (or `RIVER_OPENAI_API_KEY`)
 
-Set these as GitHub secrets in your repository settings.
+Anthropic and Google keys are not used by this action. If `model.provider` in `.river-review.json` is anything other than `openai`, the LLM review is skipped.
 
-For provider-specific `.river-review.json` snippets (Anthropic / OpenAI / Gemini), see the [main README](../../README.md) and the [GitHub Actions guide](../../pages/guides/github-actions.md).
+Set the key as a GitHub secret in your repository settings.
+
+For the `.river-review.json` fields, see the [config schema reference](../../pages/reference/config-schema.en.md).
 
 ## Permissions
 
