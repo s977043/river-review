@@ -167,18 +167,21 @@ river runs diff <id1> <id2> <id3>
 
 以下は `river run` の exit code 契約です。`river review` 系コマンドは別契約（exit 3 あり）であり、このページのスコープ外です。
 
-findings に基づく exit code は `--fail-on` / `--warn-on` を指定した場合のみ 0 以外になります。**`--fail-on` を指定しない場合、findings があっても正常終了は exit 0 です。** なお usage error（未知オプション・値欠落など）と実行エラーは、`--fail-on` の指定と無関係に exit 1 へ統一済みです（#1709）。
+レビュー結果に基づく exit code は `--fail-on` / `--warn-on` / `--gate` のいずれかを指定した場合のみ 0 以外になります。`--fail-on` と `--warn-on` は片方だけ指定しても、もう片方に既定値（`critical` / `major`）が使われます。`--gate` は `gate.decision` が `NO_GO` なら 1、`ESCALATE` なら 3 を返します。**3 つとも指定しない場合、findings があっても正常終了は exit 0 です。** なお usage error（未知オプション・値欠落など）と実行エラーは、これらの指定と無関係に exit 1 へ統一済みです（#1709）。
 
-| exit code | 条件                                                                     | 説明                                     |
-| --------- | ------------------------------------------------------------------------ | ---------------------------------------- |
-| `0`       | `--fail-on` 未指定 / `--advisory-only` / max severity < warn rank        | pass。findings の有無にかかわらず常に 0  |
-| `1`       | `--fail-on <sev>` を指定し、max severity ≥ fail rank                     | fail。ブロック条件を満たした             |
-| `2`       | `--warn-on <sev>` を指定し、max severity ≥ warn rank かつ fail rank 未満 | warn。閾値には達したが fail には至らない |
-| `1`       | 入力不正 / git diff 取得失敗 / `--max-cost` 超過など                     | エラー終了                               |
+次の表の fail rank と warn rank は、`--fail-on` と `--warn-on` の値（未指定の側は既定値）の rank です。`--gate` を併用しない場合を示します。
+
+| exit code | 条件                                                                    | 説明                                     |
+| --------- | ----------------------------------------------------------------------- | ---------------------------------------- |
+| `0`       | `--fail-on` と `--warn-on` がどちらも未指定 / `--advisory-only`         | pass。findings の有無にかかわらず常に 0  |
+| `0`       | どちらかを指定し、max severity が fail rank にも warn rank にも届かない | pass。閾値に達した finding がない        |
+| `1`       | どちらかを指定し、max severity ≥ fail rank                              | fail。ブロック条件を満たした             |
+| `2`       | どちらかを指定し、max severity ≥ warn rank かつ fail rank 未満          | warn。閾値には達したが fail には至らない |
+| `1`       | 入力不正 / git diff 取得失敗 / `--max-cost` 超過など                    | エラー終了                               |
 
 severity の rank（低→高）: `info`=0 / `minor`=1 / `major`=2 / `critical`=3
 
-> **CI / エージェントでの推奨設定**: `--fail-on critical --warn-on major` を明示的に付けることで、exit code ベースの分岐が有効になります。`--fail-on` を省略すると findings があっても exit 0 になるため、機械判断には `summary.issueCountBySeverity` を直接読む方式（後述の最小例を参照）が確実です。
+> **CI / エージェントでの推奨設定**: `--fail-on critical --warn-on major` を明示的に付けることで、exit code ベースの分岐が有効になります。`--fail-on` / `--warn-on` / `--gate` をすべて省略すると findings があっても exit 0 になるため、機械判断には `summary.issueCountBySeverity` を直接読む方式（後述の最小例を参照）が確実です。
 
 ## 機械消費の最小例
 

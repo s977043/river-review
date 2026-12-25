@@ -155,18 +155,21 @@ When `oscillated` is non-empty, the caller escalates immediately. Detection is b
 
 The table below covers `river run`. The `river review` family uses a separate contract (includes exit 3) and is out of scope for this page.
 
-Findings-based exit codes are non-zero only when `--fail-on` / `--warn-on` is specified. **Without `--fail-on`, a successful run always exits 0 regardless of findings.** Usage errors (unknown options, missing values, etc.) and runtime errors exit 1 regardless of `--fail-on` (#1709).
+Review-result exit codes are non-zero only when `--fail-on`, `--warn-on`, or `--gate` is specified. If only one of `--fail-on` / `--warn-on` is given, the other uses its default (`critical` / `major`). `--gate` returns 1 when `gate.decision` is `NO_GO` and 3 when it is `ESCALATE`. **Without any of the three, a successful run always exits 0 regardless of findings.** Usage errors (unknown options, missing values, etc.) and runtime errors exit 1 regardless of these flags (#1709).
 
-| Exit code | Condition                                                                | Description                            |
-| --------- | ------------------------------------------------------------------------ | -------------------------------------- |
-| `0`       | `--fail-on` not specified / `--advisory-only` / max severity < warn rank | Pass. Always 0 regardless of findings  |
-| `1`       | `--fail-on <sev>` specified and max severity ≥ fail rank                 | Fail. Blocking threshold met           |
-| `2`       | `--warn-on <sev>` specified and max severity ≥ warn rank but < fail rank | Warn. Threshold reached but not a fail |
-| `1`       | Invalid input / git diff failure / `--max-cost` exceeded, etc.           | Error exit                             |
+In the table below, fail rank and warn rank are the ranks of the `--fail-on` and `--warn-on` values (the default for whichever is omitted). It covers runs without `--gate`.
+
+| Exit code | Condition                                                                 | Description                            |
+| --------- | ------------------------------------------------------------------------- | -------------------------------------- |
+| `0`       | Neither `--fail-on` nor `--warn-on` specified / `--advisory-only`         | Pass. Always 0 regardless of findings  |
+| `0`       | Either specified and max severity reaches neither fail rank nor warn rank | Pass. No finding reached a threshold   |
+| `1`       | Either specified and max severity ≥ fail rank                             | Fail. Blocking threshold met           |
+| `2`       | Either specified and max severity ≥ warn rank but < fail rank             | Warn. Threshold reached but not a fail |
+| `1`       | Invalid input / git diff failure / `--max-cost` exceeded, etc.            | Error exit                             |
 
 Severity rank (low → high): `info`=0 / `minor`=1 / `major`=2 / `critical`=3
 
-> **Recommended CI / agent setup**: explicitly add `--fail-on critical --warn-on major` to enable exit-code-based branching. Without `--fail-on`, findings produce exit 0, so for machine decisions, reading `summary.issueCountBySeverity` directly (see examples below) is more reliable.
+> **Recommended CI / agent setup**: explicitly add `--fail-on critical --warn-on major` to enable exit-code-based branching. Without `--fail-on`, `--warn-on`, and `--gate`, findings produce exit 0, so for machine decisions, reading `summary.issueCountBySeverity` directly (see examples below) is more reliable.
 
 ## Minimal machine-consumption examples
 
