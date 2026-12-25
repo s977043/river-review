@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted—対象はローカル CLI（`river run`）の経路に限る。GitHub Action は QA 証拠の入力を持たないので対象外とし、配線するときは §Rollout の検証の対を Action の成果物でも満たすことを条件とする。
+Accepted—対象はローカル CLI（`river run`）の経路に限る。ADR-004 の条件 2 は GitHub Action 経路も挙げているが、Action 経路の検証は済んでいないので対象外とする。Action に QA 証拠を配線するときは、§Rollout の検証の対を Action の成果物でも満たすことを条件とする。
 
 Accepted の条件とした次の 3 つは、この範囲でそろっています。
 
@@ -83,11 +83,11 @@ QA 証拠は、ADR-004 の再参入条件（`:31-36`）を満たす形で受け�
 - QA 証拠が提供されたときに、その context を available として渡す入力の配線
 
 ADR-004 の条件 1 は「registry 追加とスキーマ拡張だけで成立する」ことを求めています。
-入力の配線がこの範囲に含まれるかは、本 ADR の承認者が判断します。
+本 ADR は、入力の配線もこの範囲に含まれると解釈します（承認済み。§Status）。
 
 条件 2 の「`NO_REVIEW` へ退避」は、既存の入力不足の skip（`runners/core/review-runner.mjs:86-91`、`:130-132`）で、当該 skill が選ばれず、理由が出力に残ることと読みます。
 現状、`NO_REVIEW` という値はコードに存在しません（`src/`・`runners/core/`・`schemas/` で 0 件）。
-この読み替えは River Review 側の解釈なので、ADR-004 に注記を加えるかを、本 ADR の承認者が判断します。
+この読み替えは River Review 側の解釈です（承認済み。§Status）。本 ADR に記録し、ADR-004 には注記を加えません。
 
 既存の skill に QA 証拠の context を足すと、`inputContext` の各要素は必要条件なので、QA 入力の無い従来経路でもその skill が外れます。
 そのため、QA 証拠を読むのは新しく追加する skill に限り、既存 skill の `inputContext` は変えません。
@@ -270,7 +270,8 @@ Claude Code と Codex の両方で使えるようにするため、手順 5 で�
 - completion-judge の入力を足すときは、`schemas/agent-contract.schema.json` の `inputKind`（閉じた enum、`:120-135`）も更新する
 - 両プラグインをインストールした状態で、QA 証拠の有無、差分 0 件、読み取りだけの環境の各場合に、同じ判定と理由が出ることを確かめる
 
-2 つの検証は、ローカル CLI の経路では済んでいます。GitHub Action の経路は QA 証拠の入力が無く、未検証です（§Status）。
+条件 1・2 の CI 検証は、ローカル CLI の経路では済んでいます。GitHub Action の経路は未検証です（§Status）。
+手順 5 のうち GitHub Action への配布は Accepted の対象外です。手順 6 の公開リポジトリでの試行は、結果の記録がまだありません。
 
 ## Consequences
 

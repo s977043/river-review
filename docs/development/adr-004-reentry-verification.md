@@ -16,7 +16,7 @@ ADR-017 を Accepted にする条件の 1 つ目「ADR-004 の再参入条件 1�
 
 ADR-017 D2（`docs/adr/017-qa-evidence-intake.md:73-98`）の次の 2 つの解釈で表を作っています。
 どちらも ADR-017 の承認者が判断する事項で（`:85-90`）、2026-11-20 にリポジトリの持ち主（承認者）が承認しました（承認は PR #2934 の本文に記録）。
-この 2 つの承認は、ADR-017 の Status（`:7-11`）に反映済みです。ADR-004 には注記を加えていません。
+この 2 つの承認は、ADR-017 の Status（`:7-11`）に反映済みです。ADR-004 には注記を加えません（ADR-017 の `:90`）。
 
 - 条件 1 は「registry 追加とスキーマ拡張」に加えて、QA 証拠を available にする入力の配線を含む
 - 条件 2 の「`NO_REVIEW` へ退避」は、既存の入力不足の skip で skill が選ばれず、その理由が利用者の見る出力に残ることを指す。理由の文字列は `runners/core/review-runner.mjs` の `missingInputContexts`（`:86-91`）をもとに `:130-132` で作られる `missing inputContext: qaEvidence`
@@ -43,7 +43,7 @@ API キーは使いません。LLM を呼ぶ経路は、プレースホルダの
 ## GitHub Action 経路
 
 ADR-017 は条件 2 に GitHub Action 経路を含め（`docs/adr/017-qa-evidence-intake.md:78`）、Rollout で「理由は GitHub Action 経路の出力（review の成果物）に残る」ことを検証の対に挙げています（`:262`）。
-現状の Action 経路には QA 証拠を渡す入力が無いので、ADR-017 は Accepted の対象をローカル CLI の経路に限っています（Status）。
+現状の Action 経路には QA 証拠を渡す入力が無く、対になる検証ができません。そのため ADR-017 は Accepted の対象をローカル CLI の経路に限っています（Status）。
 Action 経路を配線するときは、次の 2 つを Action の成果物について足します。
 
 - QA 証拠の無いとき: skill は選ばれず、その理由は review の成果物に残る
