@@ -95,7 +95,7 @@ CI でも同コマンドを実行し、破損したマニフェストを弾く�
 
 ## 5. 既存スキルとの互換性チェックリスト
 
-- 必須フィールド（`id` `name` `description` `phase` `applyTo/files`）を満たす。
+- [必須フィールド](../reference/skill-schema.md#required-fields)を満たす。
 - `phase` の複数指定に合わせ、Runner 側でフェーズ判定が行われる（`matchesPhase`）。
 - Markdown/YAML いずれの形式でも `instruction`（本文）が正しく取り出せる。
 - 新しいエイリアス・拡張フィールドは既存のツールが無視しても破綻しない。

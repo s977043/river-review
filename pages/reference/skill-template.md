@@ -6,8 +6,8 @@ id: skill-template
 
 新規スキル作成のベーステンプレートは`skills/_template.md`に配置しています。
 
-- 手順の詳細: `../guides/add-new-skill`
-- 仕様とメタデータ: `./skill-metadata`
+- 手順の詳細: [スキルを追加する](../guides/add-new-skill.md)
+- 必須フィールドとメタデータの仕様: [スキルスキーマ概要](./skill-schema.md#required-fields)
 
 ## テンプレート構成
 
@@ -52,5 +52,5 @@ Router skills（ルーティングスキル）の基本形:
 
 ## 関連ドキュメント
 
-- パターン設計の詳細: `.claude/skills/skill-creator/references/design-principles.md`
-- Claude Codeスキル用テンプレート: `.claude/skills/skill-creator/assets/basic-skill-template.md`
+- パターンの選び方: `skills/_template.md` の「Pattern declaration」節
+- スキル本文の書き方: [スキル作成ガイド](../guides/write-a-skill.md)

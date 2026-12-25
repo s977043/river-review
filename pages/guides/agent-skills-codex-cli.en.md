@@ -95,7 +95,7 @@ Run these in CI to reject broken manifests.
 
 ## 5. Compatibility Checklist with Existing Skills
 
-- Meets required fields (`id`, `name`, `description`, `phase`, `applyTo/files`).
+- Meets the [required fields](../reference/skill-schema.en.md#required-fields).
 - Matches Runner's phase check (`matchesPhase`) for multiple phase specifications.
 - `instruction` (body) is correctly extracted in both Markdown/YAML formats.
 - New aliases/extension fields do not break existing tools even if ignored.

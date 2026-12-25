@@ -55,9 +55,9 @@ Benefits:
 
 Every skill has five core components:
 
-### 1. Metadata (skill.yaml)
+### 1. Metadata (SKILL.md frontmatter)
 
-Declares what the skill does and when to run it:
+Declares what the skill does and when to run it. For the required fields, see [Skill Schema](../reference/skill-schema.en.md#required-fields).
 
 ```yaml
 id: security-basic # Unique identifier
@@ -66,7 +66,7 @@ version: 0.1.0 # Semantic version
 description: Detects common vulnerabilities
 
 # When to activate
-phase: midstream # SDLC phase
+category: midstream # Stream category (phase is derived from it)
 applyTo: # File patterns
   - 'src/**/*.ts'
   - 'src/**/*.js'
@@ -161,13 +161,14 @@ See also [Skill Lifecycle](./skill-lifecycle.md) for a deeper walkthrough.
 
 ### 1. Create
 
-```bash
-# Interactive scaffolding
-npm run create:skill
+Copy the template `skills/_template.md` to `skills/<category>/<id>/SKILL.md`.
 
-# Manual creation
-cp -r scripts/templates/skill skills/my-skill
+```bash
+mkdir -p skills/midstream/my-skill
+cp skills/_template.md skills/midstream/my-skill/SKILL.md
 ```
+
+For the full steps, see [Adding a Skill](../guides/add-new-skill.en.md).
 
 ### 2. Implement
 
@@ -195,7 +196,7 @@ echo "..." > fixtures/01-state-mutation.md
 echo "..." > golden/01-state-mutation.md
 
 # Run evaluation
-cd skills/my-skill
+cd skills/midstream/my-skill
 npx promptfoo eval
 ```
 
@@ -204,7 +205,7 @@ npx promptfoo eval
 Ensure the skill meets schema requirements:
 
 ```bash
-npm run validate:skill-yaml
+npm run skills:validate
 ```
 
 ### 5. Deploy
@@ -227,7 +228,7 @@ npx promptfoo eval
 
 # Update prompts based on results
 # Add more fixtures for edge cases
-# Bump version in skill.yaml
+# Bump version in the SKILL.md frontmatter
 ```
 
 ## Creating Your First Skill
@@ -239,13 +240,14 @@ Let's create a skill that checks for missing TypeScript null checks:
 **1. Scaffold:**
 
 ```bash
-npm run create:skill
+mkdir -p skills/midstream/typescript-nullcheck
+cp skills/_template.md skills/midstream/typescript-nullcheck/SKILL.md
 
-# Enter:
-# ID: typescript-nullcheck
-# Name: TypeScript Null Safety
-# Phase: midstream
-# Files: src/**/*.ts
+# Edit the frontmatter:
+# id: typescript-nullcheck
+# name: TypeScript Null Safety
+# category: midstream
+# applyTo: ['src/**/*.ts']
 ```
 
 **2. Write System Prompt:**
@@ -339,7 +341,7 @@ npx promptfoo eval
 **8. Commit:**
 
 ```bash
-git add skills/typescript-nullcheck
+git add skills/midstream/typescript-nullcheck
 git commit -m "feat: add TypeScript null safety skill"
 ```
 
@@ -536,7 +538,7 @@ Run evaluations regularly:
 npm run eval:fixtures
 
 # In CI (optional - requires API keys)
-# See .github/workflows/skills-and-tests.yml
+# See .github/workflows/skill-eval.yml
 ```
 
 Treat skill quality like code quality—test before merge.
@@ -564,13 +566,14 @@ Treat skill quality like code quality—test before merge.
 ### Security Skill
 
 ```yaml
-# skills/security-basic/skill.yaml
+# skills/midstream/security-basic/SKILL.md (frontmatter)
 id: security-basic
 name: Baseline Security Checks
-phase: midstream
-applyTo: ['src/**/*.{ts,js}']
+category: midstream
+applyTo:
+  - '**/{api,routes,db,ui,components,auth,security,config}/**/*.{ts,tsx,js,jsx}'
 inputContext: [diff]
-modelHint: cheap
+modelHint: balanced
 severity: major
 ```
 
@@ -582,11 +585,11 @@ severity: major
 # skills/upstream/adr-decision-quality/SKILL.md
 id: adr-decision-quality
 name: ADR Decision Quality
-phase: upstream
-applyTo: ['docs/adr/*.md']
-inputContext: [fullFile, adr]
-modelHint: high-accuracy
-severity: info
+category: upstream
+applyTo: ['docs/adr/**/*', 'adr/**/*', '**/*.adr', '**/*adr*.md']
+inputContext: [diff]
+modelHint: balanced
+severity: major
 ```
 
 **Use Case:** Thorough architecture decision review
@@ -596,39 +599,35 @@ severity: info
 ```yaml
 # skills/downstream/coverage-gap/SKILL.md
 id: coverage-gap
-name: Test Coverage Gap Detection
-phase: downstream
-applyTo: ['src/**/*.{ts,js}']
-inputContext: [diff, tests, coverage_report]
+name: Coverage and Failure Path Gaps
+category: downstream
+applyTo: ['src/**/*', 'lib/**/*', '**/*.test.*', '**/*.spec.*']
+inputContext: [diff, tests]
+dependencies: [test_runner, coverage_report]
 modelHint: balanced
-severity: minor
+severity: major
 ```
 
 **Use Case:** Identify untested code paths
 
 ## Migration from Legacy Format
 
-Have existing markdown-based skills? Migrate gradually:
+Move a legacy skill (metadata in `skill.yaml`, or a standalone `.md` directly under `skills/<category>/`) to `skills/<category>/<id>/SKILL.md`. When a directory contains `skill.yaml`, the loader reads only that file, so do not leave `skill.yaml` behind once the metadata is in the `SKILL.md` frontmatter.
 
 ```bash
-# 1. Create registry format skill
-npm run create:skill
+# 1. Create SKILL.md at the new location
+mkdir -p skills/midstream/new-skill
+cp skills/_template.md skills/midstream/new-skill/SKILL.md
 
-# 2. Copy prompt content
-cp skills/midstream/old-skill.md \
-   skills/new-skill/prompt/system.md
+# 2. Move the old metadata into the frontmatter and the body below it
 
-# 3. Add metadata
-# Edit skills/new-skill/skill.yaml
+# 3. Add fixtures
+# Create skills/midstream/new-skill/fixtures/*.md
 
-# 4. Add fixtures
-# Create skills/new-skill/fixtures/*.md
+# 4. Validate
+npm run skills:validate
 
-# 5. Test
-cd skills/new-skill
-npx promptfoo eval
-
-# 6. Retire old skill
+# 5. Retire old skill
 # (Keep it until new skill is validated)
 ```
 
@@ -643,7 +642,7 @@ npx promptfoo eval
 ## Next Steps
 
 1. **Explore existing skills** - Browse `skills/` for examples
-2. **Create your first skill** - Use `npm run create:skill`
+2. **Create your first skill** - Start by copying `skills/_template.md`
 3. **Test with fixtures** - Add test cases and run `promptfoo eval`
 4. **Share with your team** - Skills are shareable across projects
 
