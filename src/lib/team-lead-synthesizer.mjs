@@ -88,18 +88,39 @@ function buildConsensusSummary(findings) {
  */
 export function synthesizeTeamLeadReport({ findings = [], reviewerResults = [], fileTypes }) {
   const executedRoles = reviewerResults.filter(isRoleCovered).map((r) => r.role);
-  const sorted = sortFindingsByPriority(findings);
-  const top3Findings = sorted.slice(0, 3);
   const report = {
-    top3Findings,
+    ...rankFindings(findings),
     blindSpots: detectBlindSpots(executedRoles),
-    consensusSummary: buildConsensusSummary(findings),
   };
-  const buried = sorted.slice(3).filter(isHighSeveritySingle);
-  if (buried.length > 0) report.highSeveritySingles = buried;
   const uncovered = detectUncoveredAreas(fileTypes);
   if (uncovered.length > 0) report.uncoveredAreas = uncovered;
   return report;
+}
+
+/**
+ * 抑制（`river suppression add`）を通した後の指摘で、指摘から決まる欄だけを作り直す。
+ * blindSpots と uncoveredAreas は実行したロールと変更ファイルから決まるので、元のまま残す。
+ *
+ * @param {object|null|undefined} report - synthesizeTeamLeadReport の結果
+ * @param {object[]} findings - 抑制後に残った指摘
+ * @returns {object|null}
+ */
+export function resynthesizeTeamLeadReport(report, findings = []) {
+  if (!report) return null;
+  const rebuilt = { ...rankFindings(findings), blindSpots: report.blindSpots };
+  if (report.uncoveredAreas) rebuilt.uncoveredAreas = report.uncoveredAreas;
+  return rebuilt;
+}
+
+function rankFindings(findings) {
+  const sorted = sortFindingsByPriority(findings);
+  const ranked = {
+    top3Findings: sorted.slice(0, 3),
+    consensusSummary: buildConsensusSummary(findings),
+  };
+  const buried = sorted.slice(3).filter(isHighSeveritySingle);
+  if (buried.length > 0) ranked.highSeveritySingles = buried;
+  return ranked;
 }
 
 /**
