@@ -189,12 +189,21 @@ describe('taskAcIdsMissingFromEvidence (#3174)', () => {
     assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] AC_7 と AC-8', ['AC_1']), ['AC_7']);
   });
 
-  test('a long run of extensions is removed in linear time', () => {
-    const started = Date.now();
-    assert.deepEqual(taskAcIdsMissingFromEvidence(`- [ ] AC-7${'.a'.repeat(100_000)}`, ['AC-1']), [
-      'AC-7',
-    ]);
-    assert.ok(Date.now() - started < 1000, `${Date.now() - started} ms`);
+  test('a token longer than a file name is skipped', () => {
+    const name = `AC-7${'_a'.repeat(124)}.md`;
+    assert.equal(name.length, 255);
+    assert.deepEqual(taskAcIdsMissingFromEvidence(`- [ ] ${name}`, ['AC-1']), ['AC-7']);
+    assert.deepEqual(taskAcIdsMissingFromEvidence(`- [ ] ${name}x`, ['AC-1']), []);
+    // Long enough to overflow the stack of the id regex.
+    const long = `- [ ] AC-7${'-a'.repeat(3_000_000)} AC-8`;
+    assert.deepEqual(taskAcIdsMissingFromEvidence(long, ['AC-1']), ['AC-8']);
+  });
+
+  test('a sequence number, date or size in a file name is not part of the id', () => {
+    for (const name of ['AC-7_01.png', 'AC-7-2.png', 'AC-7_2026-12-26.png', 'AC-7_2x.png']) {
+      assert.deepEqual(taskAcIdsMissingFromEvidence(`- [ ] ${name}`, ['AC-7']), [], name);
+    }
+    assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] AC-7-2.md', ['AC-7-2']), []);
   });
 
   test('words after the number without an extension stay, as the docs say', () => {
@@ -212,5 +221,6 @@ describe('taskAcIdsMissingFromEvidence (#3174)', () => {
   test('takes the prefix up to the id number, not up to the first digit', () => {
     assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] S3 に保存する', ['S3-AC-1']), []);
     assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] S3-AC-2', ['S3-AC-1']), ['S3-AC-2']);
+    assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] P0 と P1 と P0-3', ['P0-1']), ['P0-3']);
   });
 });

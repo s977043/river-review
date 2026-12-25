@@ -118895,10 +118895,13 @@ function deriveTaskJudge(content) {
 // `$defs/id`). Two or more dots separate ids (`AC-1..AC-7`), and leading or trailing `.`, `_`
 // and `-` are punctuation, not part of the id ("see AC-7.", `__AC-9__`).
 const ID_RUN = /[A-Za-z0-9._-]+/g;
+// An id has at most 128 characters and a file name 255, so a longer token names neither.
+const TOKEN_MAX_LENGTH = 255;
 // prefix (ending in a letter, optionally followed by one separator) + number + optional parts
 // that each start with a separator: `AC-7`, `AC-7.1`, `AC-7_a`, `LOGIN-AC-7`, `ac-7`, `AC7`,
-// `S3-AC-1`. The prefix runs up to the number, so `AC-1-AC-7` has the prefix `AC-1-AC-`.
-const ID_SHAPE = /^(.*[A-Za-z][._-]?)(\d+)((?:[._-]+[A-Za-z0-9]+)*)$/;
+// `S3-AC-1`. The prefix runs up to the number, so `AC-1-AC-7` has the prefix `AC-1-AC-`, and
+// `S3-1` has `S3-`.
+const ID_SHAPE = /^(.*[A-Za-z](?:[._-]|\d+-)?)(\d+)((?:[._-]+[A-Za-z0-9]+)*)$/;
 
 function parseId(token) {
   const match = ID_SHAPE.exec(token);
@@ -118935,8 +118938,9 @@ function knownPrefix(stem, prefixes) {
 
 // The id a token names, or null when its prefix is not one the evidence uses. A file name
 // (`AC-7.md`, `ac-1-login.test.mjs`, `AC-1_step2.png`) loses its extensions, and then the words
-// after the number, so it is compared as `AC-7`, `ac-1` and `AC-1`; a numeric part stays
-// (`AC-7.2.md` is `AC-7.2`). A token the evidence has as a whole, with or without its extensions,
+// after the number, so it is compared as `AC-7`, `ac-1` and `AC-1`. A number after `.` stays
+// (`AC-7.2.md` is `AC-7.2`); one after `_` or `-` goes, as it is usually a sequence number, a date
+// or a size (`AC-7_01.png`). A token the evidence has as a whole, with or without its extensions,
 // is kept. Without an extension the words stay: `AC-1-login`, `AC-7-v2` and `AC-1-7` cannot be
 // told from a sub-id by their syntax alone.
 function idOf(token, known, prefixes) {
@@ -118951,12 +118955,12 @@ function idOf(token, known, prefixes) {
     if (known.has(stem)) return stem;
   }
   if (stem === token) return prefixes.has(idPrefix(token)) ? token : null;
-  // The number and the numeric parts after it, up to the first word.
+  // The number and the `.`-separated numbers right after it.
   const prefix = knownPrefix(stem, prefixes);
   const [number, ...parts] = stem.slice(prefix.length).split(/([._-]+)/);
   if (!/^\d+$/.test(number)) return null;
   let id = prefix + number;
-  for (let i = 0; i < parts.length && /^\d/.test(parts[i + 1]); i += 2) {
+  for (let i = 0; parts[i] === '.' && /^\d+$/.test(parts[i + 1]); i += 2) {
     id += parts[i] + parts[i + 1];
   }
   return id;
@@ -118973,10 +118977,11 @@ function idOf(token, known, prefixes) {
  * after the number (`AC-50x`), a range written with one separator (`AC-1-AC-7` is one token with
  * the prefix `AC-1-AC-`, so nothing is listed), a word joined before the id (`test_AC-7`), a
  * sub-id after `.` and a letter (`AC-7.a` is read as `AC-7` with an extension unless the evidence
- * has `AC-7.a`), and words after the number without an extension: `AC-1-login` and `AC-1-7` are
+ * has `AC-7.a`), a sub-id after `-` when nothing separates the prefix (`AC7-2` has the prefix
+ * `AC7-`, as `S3-2` has `S3-`), and words after the number without an extension: `AC-1-login` and `AC-1-7` are
  * listed as ids of their own when the evidence has only `AC-1`, and `AC-7-v2` gets the prefix
- * `AC-7-v`, so nothing is listed. A file name loses its extensions and the words after the number
- * (`AC-1_screenshot.png` is `AC-1`).
+ * `AC-7-v`, so nothing is listed. A file name loses its extensions and what follows the number
+ * (`AC-1_screenshot.png` and `AC-1-2.png` are `AC-1`), except numbers after `.`.
  *
  * @param {string} content - the task record
  * @param {string[]} evidenceAcIds - the acIds the evidence reports
@@ -118989,7 +118994,9 @@ function taskAcIdsMissingFromEvidence(content, evidenceAcIds) {
   for (const { text } of taskLines(content)) {
     for (const [run] of text.matchAll(ID_RUN)) {
       for (const piece of run.split(/\.{2,}/)) {
-        const id = idOf(trimSeparators(piece), known, prefixes);
+        const token = trimSeparators(piece);
+        if (token.length > TOKEN_MAX_LENGTH) continue;
+        const id = idOf(token, known, prefixes);
         if (id !== null && !known.has(id) && !missing.includes(id)) missing.push(id);
       }
     }
