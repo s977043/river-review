@@ -118805,12 +118805,27 @@ function deriveTaskJudge(content) {
   };
 }
 
-const ID_TOKEN = /(?<![A-Za-z0-9-])([A-Z][A-Z0-9]*)-(\d+)(?![A-Za-z0-9])/g;
+// A run of the evidence id characters (`[A-Za-z0-9._-]`, schemas/qa-evidence.schema.json
+// `$defs/id`). Trailing `.`, `_` and `-` are punctuation, not part of the id ("see AC-7.").
+const ID_RUN = /[A-Za-z0-9._-]+/g;
+// prefix (non-digits with at least one letter) + number + an optional part that starts with a
+// separator: `AC-7`, `AC-7.1`, `AC-7_a`, `AC-7-a`, `LOGIN-AC-7`, `ac-7`, `AC7`.
+const ID_SHAPE = /^([^0-9]*[A-Za-z][^0-9]*?)\d+(?:[._-][A-Za-z0-9._-]*)?$/;
+
+function idPrefix(id) {
+  return ID_SHAPE.exec(id)?.[1] ?? null;
+}
 
 /**
  * IDs written in the task lines that the evidence has no criterion for. Only IDs with a prefix the
- * evidence itself uses (`AC` for `AC-1`) are compared, so `TASK-2` is never reported. Guidance
- * only: the result says nothing about the AC population and changes no judgement.
+ * evidence itself uses are compared: the prefix is everything before the first digit, case
+ * included (`AC-` for `AC-1` and `AC-7.1`, `LOGIN-AC-` for `LOGIN-AC-1`, `ac-` for `ac-1`, `AC`
+ * for `AC1`), so `TASK-2` is never reported. Guidance only: the result says nothing about the AC
+ * population and changes no judgement.
+ *
+ * Forms this does not handle: an id whose prefix has no letter (`1.2`), an id with letters right
+ * after the number (`AC-50x`), and a sub-id such as `AC-1-a` when the evidence has only `AC-1`
+ * (it is listed, as a different id).
  *
  * @param {string} content - the task record
  * @param {string[]} evidenceAcIds - the acIds the evidence reports
@@ -118818,11 +118833,14 @@ const ID_TOKEN = /(?<![A-Za-z0-9-])([A-Z][A-Z0-9]*)-(\d+)(?![A-Za-z0-9])/g;
  */
 function taskAcIdsMissingFromEvidence(content, evidenceAcIds) {
   const known = new Set(evidenceAcIds);
-  const prefixes = new Set(evidenceAcIds.map((id) => /^(.*)-\d+$/.exec(id)?.[1]));
+  const prefixes = new Set(evidenceAcIds.map(idPrefix).filter((prefix) => prefix !== null));
   const missing = [];
   for (const { text } of taskLines(content)) {
-    for (const [id, prefix] of text.matchAll(ID_TOKEN)) {
-      if (prefixes.has(prefix) && !known.has(id) && !missing.includes(id)) missing.push(id);
+    for (const [run] of text.matchAll(ID_RUN)) {
+      const id = run.replace(/[._-]+$/, '');
+      const prefix = idPrefix(id);
+      if (prefix === null || !prefixes.has(prefix) || known.has(id)) continue;
+      if (!missing.includes(id)) missing.push(id);
     }
   }
   return missing;

@@ -103,4 +103,39 @@ describe('taskAcIdsMissingFromEvidence (#3174)', () => {
     ].join('\n');
     assert.deepEqual(taskAcIdsMissingFromEvidence(tasks, ['AC-1']), ['AC-12']);
   });
+
+  test('an id listed once is listed once, even when the tasks repeat it', () => {
+    const tasks = ['- [ ] AC-7 first', '- [ ] AC-7 again', '- [ ] AC-8 and AC-7'].join('\n');
+    assert.deepEqual(taskAcIdsMissingFromEvidence(tasks, ['AC-1']), ['AC-7', 'AC-8']);
+  });
+
+  test('ids with a part after the number match the evidence id as a whole', () => {
+    for (const id of ['AC-7.1', 'AC-7_a', 'AC-7-a']) {
+      const tasks = `- [ ] TASK-1: ${id}`;
+      assert.deepEqual(taskAcIdsMissingFromEvidence(tasks, ['AC-1', id]), [], id);
+    }
+    assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] AC-7.1 and AC-7.2', ['AC-7.1']), [
+      'AC-7.2',
+    ]);
+  });
+
+  test('a prefix with a hyphen, lowercase or no separator is compared in the same form', () => {
+    const cases = [
+      ['LOGIN-AC-1', '- [ ] TASK-7: LOGIN-AC-7', ['LOGIN-AC-7']],
+      ['ac-1', '- [ ] TASK-7: ac-7', ['ac-7']],
+      ['AC1', '- [ ] TASK-7: AC7', ['AC7']],
+    ];
+    for (const [evidenceId, tasks, expected] of cases) {
+      assert.deepEqual(taskAcIdsMissingFromEvidence(tasks, [evidenceId]), expected, evidenceId);
+    }
+    // The case and the form of the prefix must match: `AC-7` is not an `ac-` or `AC` id.
+    assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] AC-7', ['ac-1', 'AC1']), []);
+  });
+
+  test('sentence punctuation and adjacent Japanese do not change the id', () => {
+    const tasks = ['- [ ] 最後に AC-7.', '- [ ] AC-8を確認する', '- [ ] （AC-9）と AC-1。'].join(
+      '\n'
+    );
+    assert.deepEqual(taskAcIdsMissingFromEvidence(tasks, ['AC-1']), ['AC-7', 'AC-8', 'AC-9']);
+  });
 });
