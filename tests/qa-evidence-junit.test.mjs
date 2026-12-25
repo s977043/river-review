@@ -344,11 +344,25 @@ describe('convertJunitToQaEvidence', () => {
     assert.equal(evidence.verification[0].attempts, undefined);
     assert.ok(
       evidence.gaps.items.includes(
-        'AC-1: attempts are left out because 1 of 2 matched testcases have no testsuite ' +
+        'AC-1: attempts are left out because 1 of 2 matched testcases have no valid testsuite ' +
           'timestamp with a time-zone offset. Give the run start time with --started-at to ' +
           'record them.'
       )
     );
+  });
+
+  test('the first gap keeps the time warning when earlier gaps fill the limit', () => {
+    const mapping = Object.fromEntries(
+      Array.from({ length: JUNIT_LIMITS.gapItems }, (_, i) => ['AC-' + i, ['absent-' + i]])
+    );
+    mapping['AC-last'] = ['renders header'];
+    const { evidence } = convert(MIXED, mapping);
+    const last = byAc(evidence).get('AC-last');
+    assert.equal(last.status, 'PASS');
+    assert.equal(last.attempts, undefined);
+    assert.match(evidence.gaps.items.at(-1), /omitted/);
+    assert.match(evidence.gaps.items[0], /Missing startedAt for 1 AC\. Supply --started-at/);
+    assertAccepted(evidence);
   });
 
   test('startedAt fills the attempt for testcases whose suite has no timestamp', () => {
@@ -388,6 +402,71 @@ describe('convertJunitToQaEvidence', () => {
     assert.equal(later.evidence.verification[0].attempts[0].startedAt, '2026-12-01T10:00:00Z');
   });
 
+  test('impossible suite dates leave attempts out unless an explicit start is available', () => {
+    const mapping = { 'AC-1': ['t'] };
+    const startedAt = '2026-01-01T00:00:00Z';
+    for (const day of [
+      '1900-02-29',
+      '2026-02-29',
+      '2026-02-30',
+      '2026-02-31',
+      '2026-02-32',
+      '2026-04-31',
+      '2026-13-01',
+      '2026-01-00',
+    ]) {
+      const xml = `<testsuite timestamp="${day}T01:00:00Z"><testcase name="t"/></testsuite>`;
+      const missing = convert(xml, mapping, { command: 'test', exitCode: 0 });
+      assert.equal(missing.ok, true, day);
+      assert.equal(missing.evidence.verification[0].attempts, undefined, day);
+      assert.match(missing.evidence.gaps.items[0], /Missing startedAt/, day);
+      assert.match(missing.evidence.gaps.items[1], /no valid testsuite timestamp/, day);
+      const supplied = convert(xml, mapping, { startedAt });
+      assert.equal(supplied.ok, true, day);
+      assert.equal(supplied.evidence.verification[0].attempts[0].startedAt, startedAt, day);
+    }
+  });
+
+  test('24:00 is not a suite timestamp even when Date.parse normalizes it', () => {
+    const startedAt = '2026-01-31T23:59:59Z';
+    for (const timestamp of ['2026-01-31T24:00:00Z', '2026-01-31T24:00:00.000+09:00']) {
+      const xml = `<testsuite timestamp="${timestamp}"><testcase name="t"/></testsuite>`;
+      const mapping = { 'AC-1': ['t'] };
+      const supplied = convert(xml, mapping, { startedAt });
+      assert.equal(supplied.ok, true);
+      assert.equal(supplied.evidence.verification[0].attempts[0].startedAt, startedAt);
+      const missing = convert(xml, mapping);
+      assert.equal(missing.ok, true);
+      assert.equal(missing.evidence.verification[0].attempts, undefined);
+      assert.match(missing.evidence.gaps.items[0], /Missing startedAt/);
+    }
+  });
+
+  test('a valid ancestor wins over fallback when the inner suite date is impossible', () => {
+    const xml =
+      '<testsuite timestamp="2000-02-29T23:59:59.123-10:00">' +
+      '<testsuite timestamp="2100-02-29T12:00:00Z"><testcase name="t"/></testsuite></testsuite>';
+    const result = convert(xml, { 'AC-1': ['t'] }, { startedAt: '2026-01-01T00:00:00Z' });
+    assert.equal(result.ok, true);
+    assert.equal(
+      result.evidence.verification[0].attempts[0].startedAt,
+      '2000-02-29T23:59:59.123-10:00'
+    );
+  });
+
+  test('validate the written calendar date before applying the UTC offset', () => {
+    for (const timestamp of [
+      '2024-02-29T00:01:00+14:00',
+      '2026-04-30T23:59:59-08:00',
+      '0096-02-29T12:00:00Z',
+    ]) {
+      const xml = `<testsuite timestamp="${timestamp}"><testcase name="t"/></testsuite>`;
+      const result = convert(xml, { 'AC-1': ['t'] });
+      assert.equal(result.ok, true, timestamp);
+      assert.equal(result.evidence.verification[0].attempts[0].startedAt, timestamp);
+    }
+  });
+
   test('an invalid startedAt is an error, never ignored', () => {
     for (const startedAt of [
       null,
@@ -395,6 +474,9 @@ describe('convertJunitToQaEvidence', () => {
       '2026-12-01T10:00:00',
       '2026-12-01',
       '2026-13-45T10:00:00Z',
+      '2026-02-30T10:00:00Z',
+      '2026-01-31T24:00:00Z',
+      '2026-01-31T24:00:00.000+09:00',
       ' 2026-12-01T10:00:00Z',
       42,
     ]) {
@@ -464,6 +546,110 @@ describe('convertJunitToQaEvidence', () => {
     );
     assertAccepted(commandOnly.evidence);
     assertAccepted(exitCodeOnly.evidence);
+  });
+
+  test('a given command and exitCode dropped with left-out attempts stay in the first gap', () => {
+    const { evidence } = convert(
+      MIXED,
+      { 'AC-1': ['renders header'] },
+      { command: 'npm test', exitCode: 1 }
+    );
+    assert.equal(evidence.verification[0].attempts, undefined);
+    assert.equal(
+      evidence.gaps.items[0],
+      'Converted from JUnit XML. Expected values, basis, assertions, command, exit code, ' +
+        'execution.runner and environment.os are not in JUnit and are left unfilled. ' +
+        'Missing startedAt for 1 AC. Supply --started-at. ' +
+        'The given command and exit code are not recorded for the 1 AC whose attempts are ' +
+        'left out.'
+    );
+    assertAccepted(evidence);
+  });
+
+  test('the count of ACs whose attempts are left out is in the first gap', () => {
+    const { evidence } = convert(
+      NODE_TEST,
+      { 'AC-1': ['accepts valid password'], 'AC-2': ['top level throws'] },
+      { command: 'npm test' }
+    );
+    assert.deepEqual(
+      evidence.verification.map(({ status, attempts }) => [status, attempts]),
+      [
+        ['PASS', undefined],
+        ['FAIL', undefined],
+      ]
+    );
+    assert.match(evidence.gaps.items[0], /Missing startedAt for 2 ACs/);
+    assert.match(
+      evidence.gaps.items[0],
+      / The given command is not recorded for the 2 ACs whose attempts are left out\.$/
+    );
+  });
+
+  test('a given command and exitCode with no attempt in any AC stay in the first gap', () => {
+    for (const mapping of [
+      { 'AC-1': ['rejects expired token'] },
+      { 'AC-1': ['not in the report'] },
+    ]) {
+      const { evidence } = convert(MIXED, mapping, { command: 'npm test', exitCode: 0 });
+      assert.equal(evidence.verification[0].attempts, undefined);
+      assert.equal(
+        evidence.gaps.items[0],
+        'Converted from JUnit XML. Expected values, basis, assertions, command, exit code, ' +
+          'execution.runner and environment.os are not in JUnit and are left unfilled. ' +
+          'The given command and exit code are not recorded for any AC, because no AC has ' +
+          'an attempt.'
+      );
+      assertAccepted(evidence);
+    }
+  });
+
+  test('when only some ACs lose their attempts, the first gap says the others recorded them', () => {
+    const { evidence } = convert(
+      MIXED,
+      { 'AC-1': ['returns 200'], 'AC-2': ['renders header'] },
+      { command: 'npm test', exitCode: 0 }
+    );
+    assert.equal(byAc(evidence).get('AC-1').attempts[0].command, 'npm test');
+    assert.equal(byAc(evidence).get('AC-2').attempts, undefined);
+    assert.equal(
+      evidence.gaps.items[0],
+      'Converted from JUnit XML. Expected values, basis, assertions, command, exit code, ' +
+        'execution.runner and environment.os are not in JUnit and are left unfilled. ' +
+        'Missing startedAt for 1 AC. Supply --started-at. ' +
+        'The given command and exit code are not recorded for the 1 AC whose attempts are ' +
+        'left out (recorded in the attempts of the other ACs).'
+    );
+    assertAccepted(evidence);
+  });
+
+  test('a SKIP AC without attempts beside an AC with attempts leaves the first gap as is', () => {
+    const { evidence } = convert(
+      MIXED,
+      { 'AC-1': ['returns 200'], 'AC-2': ['rejects expired token'] },
+      { command: 'npm test', exitCode: 0 }
+    );
+    assert.equal(byAc(evidence).get('AC-2').status, 'SKIP');
+    assert.equal(
+      evidence.gaps.items[0],
+      'Converted from JUnit XML. Expected values, basis, assertions, execution.runner and ' +
+        'environment.os are not in JUnit and are left unfilled.'
+    );
+  });
+
+  test('with startedAt, a given command and exitCode are recorded and not in the first gap', () => {
+    const { evidence } = convert(
+      MIXED,
+      { 'AC-1': ['renders header'] },
+      { command: 'npm test', exitCode: 1, startedAt: '2026-12-02T09:00:00+09:00' }
+    );
+    assert.equal(evidence.verification[0].attempts[0].command, 'npm test');
+    assert.equal(evidence.verification[0].attempts[0].exitCode, 1);
+    assert.equal(
+      evidence.gaps.items[0],
+      'Converted from JUnit XML. Expected values, basis, assertions, execution.runner and ' +
+        'environment.os are not in JUnit and are left unfilled.'
+    );
   });
 
   test('an invalid command is an error, never ignored', () => {
@@ -813,6 +999,159 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
   };
   const target = ['--repository', REPOSITORY, '--revision', REVISION];
 
+  test('zero hits warn once without leaking unmapped names to stderr or stdout by default', () => {
+    const path = join(dir, 'miss.json');
+    writeFileSync(path, JSON.stringify({ 'AC-1': ['test > absent'], 'AC-2': ['absent'] }));
+    const args = ['--map', path, '--junit', junitPath, '--artifact-path', 'junit.xml', ...target];
+    const plain = run(args);
+    assert.equal(plain.code, 0);
+    assert.match(plain.stderr, /No mapped entry matched/);
+    assert.equal(plain.stderr.trim().split('\n').length, 1);
+    assert.doesNotMatch(plain.stdout + plain.stderr, /accepts valid password/);
+    const verbose = run([...args, '--show-match-examples']);
+    assert.equal(verbose.code, 0);
+    assert.equal(verbose.stderr, plain.stderr);
+    const evidence = JSON.parse(verbose.stdout);
+    assert.deepEqual(evidence.verification, JSON.parse(plain.stdout).verification);
+    assert.ok(evidence.verification.every((v) => v.status === 'NOT_RUN'));
+    assert.equal(
+      evidence.gaps.items.filter((v) => v.includes('login > accepts valid password')).length,
+      1
+    );
+    assert.equal(run(['--skeleton', ...target, '--ac', 'AC-1', '--show-match-examples']).code, 2);
+  });
+
+  test('partial hits and empty mappings do not trigger an all-miss warning', () => {
+    const path = join(dir, 'partial.json');
+    for (const entries of [[], ['accepts valid password', 'missing']]) {
+      writeFileSync(path, JSON.stringify({ 'AC-1': entries }));
+      const result = run([
+        '--map',
+        path,
+        '--junit',
+        junitPath,
+        '--artifact-path',
+        'junit.xml',
+        '--show-match-examples',
+        ...target,
+      ]);
+      assert.equal(result.code, 0);
+      assert.equal(result.stderr, '');
+      assert.equal(JSON.parse(result.stdout).verification[0].status, 'NOT_RUN');
+      assert.doesNotMatch(result.stdout, /JUnit examples/);
+    }
+  });
+
+  test('truncating a JUnit example keeps surrogate pairs intact within the limit', () => {
+    for (const length of [87, 88, 89]) {
+      const prefix = 'x'.repeat(length);
+      const xml = '<testsuite name="s"><testcase name="' + prefix + '😀yyyyyyy"/></testsuite>';
+      const { evidence } = convert(xml, { 'AC-1': ['miss'] }, { showMatchExamples: true });
+      const hint = evidence.gaps.items.find((item) => item.startsWith('JUnit examples'));
+      const [example] = JSON.parse(hint.slice(hint.indexOf('[')));
+      assert.equal(example, 's > ' + prefix + (length === 87 ? '😀' : '') + '...');
+      assert.ok(example.length <= 96);
+    }
+  });
+
+  test('examples are bounded and scoped to a complete miss on at least one AC', () => {
+    const xml =
+      '<testsuite name="s">' +
+      ['a', 'b', 'c', 'hidden'].map((name) => '<testcase name="' + name + '"/>').join('') +
+      '</testsuite>';
+    const result = convert(
+      xml,
+      { 'AC-1': ['a'], 'AC-2': ['missing'] },
+      { showMatchExamples: true }
+    );
+    const hint = result.evidence.gaps.items.find((item) => item.startsWith('JUnit examples'));
+    assert.match(hint, /s > a/);
+    assert.match(hint, /s > c/);
+    assert.doesNotMatch(hint, /hidden/);
+    assert.equal(result.evidence.verification[0].status, 'PASS');
+  });
+
+  test('report runner and OS are independently supplied without manufacturing attempts', () => {
+    const args = [
+      '--map',
+      mapPath,
+      '--junit',
+      junitPath,
+      '--artifact-path',
+      'junit.xml',
+      ...target,
+    ];
+    const baseline = JSON.parse(run(args).stdout);
+    for (const options of [
+      [],
+      ['--runner', 'unittest'],
+      ['--os', 'windows'],
+      ['--runner', 'unittest', '--os', 'windows'],
+    ]) {
+      const result = run([...args, ...options]);
+      assert.equal(result.code, 0);
+      const evidence = JSON.parse(result.stdout);
+      assert.deepEqual(
+        evidence.execution,
+        options.includes('--runner') ? { runner: 'unittest' } : undefined
+      );
+      assert.deepEqual(
+        evidence.environment,
+        options.includes('--os') ? { os: 'windows' } : undefined
+      );
+      assert.equal(
+        evidence.gaps.items[0].includes('execution.runner'),
+        !options.includes('--runner')
+      );
+      assert.equal(evidence.gaps.items[0].includes('environment.os'), !options.includes('--os'));
+      assert.deepEqual(evidence.verification, baseline.verification);
+      assert.equal(evidence.verification[0].attempts, undefined);
+      assertAccepted(evidence);
+    }
+  });
+
+  test('runner and OS reject invalid values and skeleton input', () => {
+    for (const key of ['runner', 'os']) {
+      const option = '--' + key;
+      for (const value of ['', '  ', 'x'.repeat(129)]) {
+        const result = run(['--map', mapPath, ...target, option, value]);
+        assert.equal(result.code, 2);
+        assert.equal(result.stdout, '');
+        assert.equal(convert(MIXED, { 'AC-1': ['returns 200'] }, { [key]: value }).ok, false);
+      }
+      assert.equal(run(['--skeleton', ...target, '--ac', 'AC-1', option, 'external']).code, 2);
+      assert.equal(
+        convert(MIXED, { 'AC-1': ['returns 200'] }, { [key]: 'x'.repeat(128) }).ok,
+        true
+      );
+    }
+  });
+
+  test('reported environment removes only the corresponding audit reasons', async () => {
+    const mapping = { 'AC-1': ['returns 200'] };
+    const reasons = async (options) => {
+      const { evidence } = convert(MIXED, mapping, options);
+      const audit = await auditQaEvidence({
+        evidence: JSON.stringify(evidence),
+        population: null,
+        observed: { head: REVISION, dirty: false },
+      });
+      assert.equal(audit.criteria[0].verified, false);
+      return audit.criteria[0].reasonCodes;
+    };
+    const before = await reasons({});
+    const afterCodes = await reasons({ runner: 'external', os: 'other' });
+    assert.ok(before.includes('QA_EXECUTION_RUNNER_MISSING'));
+    assert.ok(before.includes('QA_ENVIRONMENT_INCOMPLETE'));
+    assert.deepEqual(
+      afterCodes,
+      before.filter(
+        (code) => !['QA_EXECUTION_RUNNER_MISSING', 'QA_ENVIRONMENT_INCOMPLETE'].includes(code)
+      )
+    );
+    assert.ok(afterCodes.includes('QA_AC_POPULATION_UNKNOWN'));
+    assert.ok(afterCodes.includes('QA_INDEPENDENCE_UNKNOWN'));
+  });
   test('--skeleton writes the skeleton to stdout', () => {
     const { code, stdout } = run(['--skeleton', ...target, '--ac', 'AC-1', '--ac', 'AC-2']);
     assert.equal(code, 0);
@@ -872,8 +1211,15 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
       'junit.xml',
       ...target,
     ];
-    for (const value of ['2026-12-09T01:02:03', 'yesterday', '']) {
-      const { code, stderr } = run([...base, '--started-at', value]);
+    for (const value of [
+      '2026-12-09T01:02:03',
+      '2026-02-29T01:00:00+09:00',
+      '2026-01-31T24:00:00Z',
+      'yesterday',
+      '',
+    ]) {
+      const { code, stderr, stdout } = run([...base, '--started-at', value]);
+      assert.equal(stdout, '');
       assert.equal(code, 2, value);
       assert.match(stderr, /--started-at must be RFC 3339/);
     }

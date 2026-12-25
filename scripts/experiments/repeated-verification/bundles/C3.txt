@@ -1,0 +1,512 @@
+## Diff (git show -W, src/ and scripts/)
+
+commit 2ecff31b
+
+fix(suppression): skip inactive and revoked suppressions on the review path (#2428)
+
+applySuppressions now skips suppressions with `context.active === false` and suppressions revoked through a `resurface` entry, matching findActiveSuppressions. loadReviewMemory collects the revoked IDs from the whole index (before phase and file filtering) with collectRevokedSuppressionIds. Entries without `context.active` keep suppressing.
+
+Upgrade note: this resolves the limitation noted in the v1.124.0 migration note. Suppressions with `context.active: false` or revoked via `resurface` no longer suppress, so findings they matched reappear.
+
+Closes #2425
+
+diff --git a/src/lib/memory-context.mjs b/src/lib/memory-context.mjs
+index 8f7ba6ed..ccb573b8 100644
+--- a/src/lib/memory-context.mjs
++++ b/src/lib/memory-context.mjs
+@@ -1,50 +1,55 @@
+ import path from 'node:path';
+ import { loadMemory, queryMemory } from './riverbed-memory.mjs';
++import { collectRevokedSuppressionIds } from './suppression.mjs';
+ 
+ const DEFAULT_MEMORY_PATH = path.join('.river', 'memory', 'index.json');
+ 
+ export function loadReviewMemory(repoRoot, { phase, changedFiles } = {}) {
+   const indexPath = path.resolve(repoRoot, DEFAULT_MEMORY_PATH);
+   const index = loadMemory(indexPath);
+   // includeInactive: true keeps the phase and no-phase branches symmetric and
+   // preserves pre-lifecycle semantics where historical entries were surfaced.
+   //
+   // A suppression without metadata.phase applies to every phase (#2418):
+   // `river suppression add` (createSuppression) writes no phase, so a strict
+   // phase match would drop every such suppression before applySuppressions
+   // sees it. Only that shape is let through here — a suppression naming a
+   // different phase, and any non-suppression entry without a phase, are still
+   // excluded. queryMemory is left unchanged because regression-eval.mjs relies
+   // on its strict phase semantics.
+   //
+   // What happens after loading (suppression-apply.mjs): applySuppressions
++  // skips `context.active === false` and revoked suppressions (#2425), then
+   // judges expiry (isSuppressionExpired) and, when opted in, the rules digest.
+   // Entry `status` (superseded / archived) is deliberately not filtered, like
+-  // findActiveSuppressions (includeInactive: true). `context.active === false`
+-  // and revocation via `resurface` entries are NOT evaluated by
+-  // applySuppressions — a pre-existing limitation that phase-less suppressions
+-  // now share as well (#2425).
++  // findActiveSuppressions (includeInactive: true).
+   const allEntries = phase ? filterByPhase(index, phase) : (index.entries ?? []);
+   const relevant = changedFiles?.length
+     ? allEntries.filter((e) => {
+         const related = e.metadata?.relatedFiles ?? [];
+         if (!related.length) return true;
+         return related.some((r) => changedFiles.includes(r));
+       })
+     : allEntries;
+   const buckets = { wontfixes: [], patterns: [], decisions: [], reviews: [], suppressions: [] };
+   const typeMap = {
+     wontfix: 'wontfixes',
+     pattern: 'patterns',
+     decision: 'decisions',
+     review: 'reviews',
+     suppression: 'suppressions',
+   };
+   for (const e of relevant) {
+     const bucket = typeMap[e.type];
+     if (bucket) buckets[bucket].push(e);
+   }
+-  return { entries: relevant, ...buckets };
++  // Revocations (#2425) are keyed by suppression id and carry neither a phase
++  // nor relatedFiles, so the phase / relatedFiles filters above would drop
++  // them. They are collected from the whole, unfiltered index through the
++  // shared definition (collectRevokedSuppressionIds) and returned as a plain
++  // array so the value survives JSON serialization unchanged.
++  const revokedSuppressionIds = [...collectRevokedSuppressionIds(index.entries)];
++  return { entries: relevant, ...buckets, revokedSuppressionIds };
+ }
+ 
+ function isPhaselessSuppression(entry) {
+diff --git a/src/lib/suppression-apply.mjs b/src/lib/suppression-apply.mjs
+index 9c7c70d7..6d0329a9 100644
+--- a/src/lib/suppression-apply.mjs
++++ b/src/lib/suppression-apply.mjs
+@@ -1,65 +1,73 @@
+ // Apply Riverbed Memory suppressions to a list of findings (#687 PR-B).
+ //
+ // PR-A landed the data model (suppression context schema and the new
+ // fingerprint / feedbackType / severity fields on createSuppression). This
+ // PR-B is the gate that consumes those entries: given a list of findings
+ // already annotated with fingerprints (see src/lib/finding-factory.mjs)
+ // and a memoryContext loaded by src/lib/memory-context.mjs, it splits the
+ // findings into kept vs suppressed and returns observability metadata.
+ //
+ // PR-C of #687 will inject one call to applySuppressions inside
+ // src/lib/local-runner.mjs:runLocalReview between annotateFingerprints and
+ // the return statement so the pipeline behavior changes there, not here.
+ //
+ // P1 guard policy (do not silently auto-suppress dangerous findings):
+ //   - findings of severity `major` or `critical` are kept unless the
+ //     suppression's feedbackType is explicitly `accepted_risk`.
+ //   - lower severities (`minor`, `info`) are auto-suppressed for any
+ //     non-expired suppression that matches the fingerprint.
+ //   - the per-suppression `minSeverityToAutoSuppress` (added in PR-A)
+ //     can RAISE the bar but never lower it; the global P1 guard wins.
+ //
+ // Expiry (#1802): a suppression whose `context.expiresAt` has passed no
+ // longer suppresses anything. The expiry rule is NOT re-derived here — it
+ // delegates to `isSuppressionExpired` (src/lib/suppression.mjs), the same
+ // single definition `findActiveSuppressions` applies, so the review path
+ // and the regression-eval / resurface paths cannot answer differently for
+ // the same entry. An unparseable `expiresAt` fails safe to expired and is
+ // reported through the `warn` sink (mirroring #1780/#1801 in
+ // `findActiveSuppressions`) rather than dropped silently.
+ //
+ // Fingerprint algorithms (#1797): a suppression's `context.fingerprintAlgo`
+ // selects which finding-side fingerprint it is matched against.
+ //   - 'v1' (or absent, the pre-#1797 shape): matched against
+ //     `finding.fingerprint` (computeFingerprint — no line, so one entry
+ //     suppresses every same-kind finding in the same file).
+ //   - 'v2': matched against `finding.fingerprintV2` (computeFingerprintV2 —
+ //     line-anchored, so only the occurrence at that line is suppressed;
+ //     the trade-off is that the suppression stops matching when the line
+ //     shifts).
+ //   - any other value: ignored (fail-safe — an unknown algorithm must not
+ //     accidentally gate findings under v1 semantics) AND reported through the
+ //     `warn` sink, so a suppression that silently stopped working is visible
+ //     the same way an unparseable `expiresAt` is (#1780/#1801).
+ //
+ // Project-rules match (#2202 Phase 2, opt-in): when
+ // `config.memory.suppressionRequireRulesMatch === true`, a suppression whose
+ // `context.rulesDigest` was recorded under different project rules no longer
+ // suppresses anything. The verdict comes from `evaluateSuppressionRulesMatch`
+ // (src/lib/suppression.mjs), a predicate kept apart from `isSuppressionExpired`
+ // because the two fail safe in opposite directions: an entry this gate cannot
+ // judge (no rulesDigest, no current rules, or an unknown `rulesDigestAlgo`)
+ // keeps suppressing. An unknown `rulesDigestAlgo` is reported through `warn`
+ // exactly like an unknown `fingerprintAlgo`; a mismatch is recorded in
+ // `applied` as `reason: 'rules-digest-mismatch'` and warned once per entry.
+ // With the option off (the default) the predicate is never called, so the
+ // result is identical to the pre-Phase-2 gate.
+ //
+-// Not evaluated here: revocation via `resurface` entries
+-// (`collectRevokedSuppressionIds`). `revokeSuppression` never flips the
+-// original's `context.active`, and the revoking entry is a separate memory
+-// entry this function does not receive; matching by fingerprint only is the
+-// pre-#1802 behavior, kept as-is.
++// Turned-off entries (#2425): a suppression with `context.active === false`,
++// or one revoked by a `resurface` entry, is not in force and is dropped before
++// fingerprint indexing, so it can neither gate a finding nor shadow another
++// entry with the same fingerprint. Only an explicit `false` counts: an entry
++// that has no `active` field keeps suppressing as before (createSuppression
++// always writes `active: true`, so a missing field is a hand-written entry,
++// and treating it as off would silently disable it). The revoked ids come
++// from `memoryContext.revokedSuppressionIds`, which `loadReviewMemory` builds
++// from the whole index with `collectRevokedSuppressionIds` — the revoking
++// entry has no phase, so it never reaches the `suppressions` bucket.
++// `revokeSuppression` does not flip the original's `context.active`, which is
++// why both checks are needed. Entry `status` (superseded / archived) is not
++// filtered, like `findActiveSuppressions`.
+ 
+ import { SEVERITY_RANK } from './finding-factory.mjs';
+ import {
+@@ -89,219 +97,226 @@ export function isSuppressionRulesMatchEnabled(config) {
+ function severityOf(finding) {
+   return String(finding.severity || 'info').toLowerCase();
+ }
+ 
+ /**
+  * Apply matching suppressions to findings.
+  *
+  * @param {Array<object>} findings  Findings already annotated with `.fingerprint`
+  *   by `annotateFingerprints` (src/lib/finding-factory.mjs).
+  * @param {object} memoryContext    Bucketed memory from `loadReviewMemory`.
+- *   Only `memoryContext.suppressions` is consulted.
++ *   `memoryContext.suppressions` is consulted, and
++ *   `memoryContext.revokedSuppressionIds` (string[], optional) names the
++ *   suppressions to skip as revoked (#2425).
+  * @param {object} [opts]
+  * @param {object} [opts.config]    Effective config; `config.memory.suppressionEnabled === false`
+  *   bypasses suppression entirely (returns all findings as-is).
+  * @param {(msg: string) => void} [opts.warn]  Sink for the warnings this gate
+  *   emits: an unparseable `expiresAt` (#1801) and an unsupported
+  *   `fingerprintAlgo` (#1797). Both name a suppression that stopped taking
+  *   effect for a repairable reason. Injectable for tests, defaults to
+  *   `console.warn` — the same contract as `findActiveSuppressions`.
+  * @param {Date} [opts.now]         Reference instant for the expiry decision.
+  *   Injectable for tests, defaults to `new Date()`.
+  * @param {string | null} [opts.rulesText] Current project rules text
+  *   (`loadProjectRules(...).rulesText`). Read only when
+  *   `config.memory.suppressionRequireRulesMatch === true` (#2202 Phase 2);
+  *   absent or null means the rules cannot be compared, and no entry is stopped
+  *   on that axis.
+  * @returns {{ keptFindings: Array<object>, suppressedFindings: Array<object>, applied: Array<object> }}
+  *   `applied` is the observability log. Each entry: `{ fingerprint, suppressionId,
+  *   feedbackType, severity, action: 'suppressed' | 'skipped', reason? }`. Findings
+  *   moved to `suppressedFindings` carry a `status: 'suppressed'` flag and a
+  *   `suppressionRef` pointing back at the suppression entry id.
+  */
+ export function applySuppressions(findings, memoryContext, opts = {}) {
+   const list = Array.isArray(findings) ? findings : [];
+   const result = { keptFindings: list, suppressedFindings: [], applied: [] };
+ 
+   if (opts?.config?.memory?.suppressionEnabled === false) return result;
+ 
+   const suppressions = memoryContext?.suppressions;
+   if (!Array.isArray(suppressions) || suppressions.length === 0) return result;
+   if (list.length === 0) return result;
+ 
+   // Index suppressions by canonical fingerprint, split by algorithm (#1797).
+   // Entries that lack a fingerprint (pre-#687 PR-A) are intentionally
+   // ignored — they cannot gate findings safely without reintroducing the old
+   // hashFinding / computeFingerprint mismatch that PR-A documented as tech
+   // debt. Entries with an unknown fingerprintAlgo are ignored for the same
+   // fail-safe reason.
+   const warn = opts?.warn ?? ((m) => console.warn(m));
+   const byFingerprintV1 = new Map();
+   const byFingerprintV2 = new Map();
+   // #2202 Phase 2: rules-match verdicts, filled only when the gate is opted in.
+   // With the gate off this stays null and nothing below reads the rules.
+   const rulesMismatched = isSuppressionRulesMatchEnabled(opts?.config) ? new Set() : null;
+   const rulesDigests = new Map();
++  const revokedIds = new Set(
++    Array.isArray(memoryContext?.revokedSuppressionIds) ? memoryContext.revokedSuppressionIds : []
++  );
+   for (const s of suppressions) {
++    // #2425: turned off explicitly, or revoked by a resurface entry.
++    if (s?.context?.active === false || revokedIds.has(s?.id)) continue;
+     const fp = s?.context?.fingerprint;
+     if (typeof fp !== 'string' || fp.length !== 16) continue;
+     const algo = s?.context?.fingerprintAlgo ?? 'v1';
+     let target;
+     if (algo === 'v1') target = byFingerprintV1;
+     else if (algo === 'v2') target = byFingerprintV2;
+     else {
+       // The entry is otherwise usable (it carries a canonical fingerprint) and
+       // stops taking effect only because of the algo value. Report it through
+       // the same `warn` sink as the expiry stop (#1780/#1801) rather than
+       // dropping it in silence; the value is repairable.
+       warn(formatUnknownFingerprintAlgoWarning({ id: s.id, fingerprintAlgo: algo }));
+       continue;
+     }
+     if (rulesMismatched) {
+       const verdict = evaluateSuppressionRulesMatch(s, opts?.rulesText, { digests: rulesDigests });
+       if (verdict.status === 'mismatch') rulesMismatched.add(s);
+       // Unknown digest version: not judged on this axis (the entry keeps
+       // suppressing), reported through the same sink as an unknown
+       // fingerprintAlgo so the pass-through is visible.
+       else if (verdict.status === 'unknown-algo') {
+         warn(
+           formatUnknownRulesDigestAlgoWarning({
+             id: s.id,
+             rulesDigestAlgo: verdict.rulesDigestAlgo,
+           })
+         );
+       }
+     }
+     target.set(fp, s);
+   }
+   if (byFingerprintV1.size === 0 && byFingerprintV2.size === 0) return result;
+ 
+   const kept = [];
+   const suppressed = [];
+   const applied = [];
+   const now = opts?.now ?? new Date();
+   const warnedIds = new Set();
+   const rulesWarnedIds = new Set();
+ 
+   for (const finding of list) {
+     // v2 (line-anchored) is consulted first: it is the more specific claim.
+     // When no v2 entry matches, fall back to v1. `fp` is the fingerprint the
+     // matching entry stores, so `applied` records the value that actually
+     // gated the finding (v2 hex for a v2 match).
+     const fpV2 = finding?.fingerprintV2;
+     const matchV2 = fpV2 ? byFingerprintV2.get(fpV2) : undefined;
+     const fpV1 = finding?.fingerprint;
+     const match = matchV2 ?? (fpV1 ? byFingerprintV1.get(fpV1) : undefined);
+     const fp = matchV2 ? fpV2 : fpV1;
+     const matchedAlgo = matchV2 ? 'v2' : 'v1';
+     if (!match) {
+       kept.push(finding);
+       continue;
+     }
+ 
+     const sev = severityOf(finding);
+     const feedbackType = match.context?.feedbackType ?? null;
+     const minSeverity = match.context?.minSeverityToAutoSuppress;
+ 
+     // Expiry gate (#1802): an expired suppression is not in force, whatever
+     // its other fields say. Evaluated BEFORE the severity gates so `applied`
+     // records the real reason the entry did nothing. `isSuppressionExpired`
+     // fails safe to expired on an unparseable deadline (#1746); that stop is
+     // made observable through `warn`, once per suppression, matching the
+     // findActiveSuppressions warning path (#1801).
+     if (isSuppressionExpired(match, now)) {
+       kept.push(finding);
+       applied.push({
+         fingerprint: fp,
+         suppressionId: match.id,
+         fingerprintAlgo: matchedAlgo,
+         feedbackType,
+         severity: sev,
+         action: 'skipped',
+         reason: 'suppression-expired',
+       });
+       if (hasUnparseableSuppressionExpiresAt(match) && !warnedIds.has(match.id)) {
+         warnedIds.add(match.id);
+         warn(
+           formatUnparseableExpiresAtWarning({ id: match.id, expiresAt: match.context.expiresAt })
+         );
+       }
+       continue;
+     }
+ 
+     // Project-rules gate (#2202 Phase 2, opt-in). After the expiry gate so an
+     // expired entry keeps its pre-Phase-2 `applied` record; before the
+     // severity gates so `applied` names the reason the entry did nothing.
+     if (rulesMismatched?.has(match)) {
+       kept.push(finding);
+       applied.push({
+         fingerprint: fp,
+         suppressionId: match.id,
+         fingerprintAlgo: matchedAlgo,
+         feedbackType,
+         severity: sev,
+         action: 'skipped',
+         reason: 'rules-digest-mismatch',
+       });
+       if (!rulesWarnedIds.has(match.id)) {
+         rulesWarnedIds.add(match.id);
+         warn(formatRulesDigestMismatchWarning({ id: match.id }));
+       }
+       continue;
+     }
+ 
+     // Per-suppression cap: `minSeverityToAutoSuppress` is the highest
+     // severity this entry is allowed to auto-suppress. A finding above
+     // that rank stays.
+     if (minSeverity && SEVERITY_RANK[sev] > SEVERITY_RANK[String(minSeverity).toLowerCase()]) {
+       kept.push(finding);
+       applied.push({
+         fingerprint: fp,
+         suppressionId: match.id,
+         fingerprintAlgo: matchedAlgo,
+         feedbackType,
+         severity: sev,
+         action: 'skipped',
+         reason: 'severity-above-min-severity-cap',
+       });
+       continue;
+     }
+ 
+     // Global P1 guard: never auto-suppress major/critical without
+     // accepted_risk. Other feedbackTypes (false_positive, wont_fix, ...)
+     // require manual handling for high-severity findings.
+     if (HIGH_SEVERITY.has(sev) && feedbackType !== 'accepted_risk') {
+       kept.push(finding);
+       applied.push({
+         fingerprint: fp,
+         suppressionId: match.id,
+         fingerprintAlgo: matchedAlgo,
+         feedbackType,
+         severity: sev,
+         action: 'skipped',
+         reason: 'high-severity-requires-accepted-risk',
+       });
+       continue;
+     }
+ 
+     suppressed.push({
+       ...finding,
+       status: 'suppressed',
+       suppressionRef: match.id,
+       // Which algorithm gated this finding (#1797). Consumed by
+       // local-runner.mjs to filter the matching PR comment with the SAME
+       // granularity: a v2 (line-anchored) suppression must not drop every
+       // same-kind comment in the file.
+       suppressionAlgo: matchedAlgo,
+     });
+     applied.push({
+       fingerprint: fp,
+       suppressionId: match.id,
+       fingerprintAlgo: matchedAlgo,
+       feedbackType,
+       severity: sev,
+       action: 'suppressed',
+     });
+   }
+ 
+   return { keptFindings: kept, suppressedFindings: suppressed, applied };
+ }
+
+## Call sites of exported functions in the diff
+
+### call sites of loadReviewMemory (declared in src/lib/memory-context.mjs)
+src/lib/local-runner.mjs-24-import { loadProjectRules } from './rules.mjs';
+src/lib/local-runner.mjs-25-import { loadRiskMap } from './risk-map.mjs';
+src/lib/local-runner.mjs:26:import { loadReviewMemory } from './memory-context.mjs';
+src/lib/local-runner.mjs-27-import { collectRepoContext } from './repo-context.mjs';
+src/lib/local-runner.mjs-28-import { loadSkills } from '../../runners/core/skill-loader.mjs';
+--
+src/lib/local-runner.mjs-596-  }
+src/lib/local-runner.mjs-597-
+src/lib/local-runner.mjs:598:  const memoryContext = loadReviewMemory(context.repoRoot, {
+src/lib/local-runner.mjs-599-    phase: normalizePhase(phase),
+src/lib/local-runner.mjs-600-    changedFiles: context.changedFiles,
+--
+src/lib/resurface.mjs-17-  if (!memoryContext?.suppressions?.length || !changedFiles?.length) return [];
+src/lib/resurface.mjs-18-
+src/lib/resurface.mjs:19:  // Note: loadReviewMemory filters only by phase / relatedFiles — it applies
+src/lib/resurface.mjs-20-  // no expiry or active filtering (#1802). The active + expiry gates for
+src/lib/resurface.mjs-21-  // resurfacing live in shouldResurface below, and the scope-based matching
+--
+src/lib/suppression-apply.mjs-63-// always writes `active: true`, so a missing field is a hand-written entry,
+src/lib/suppression-apply.mjs-64-// and treating it as off would silently disable it). The revoked ids come
+src/lib/suppression-apply.mjs:65:// from `memoryContext.revokedSuppressionIds`, which `loadReviewMemory` builds
+src/lib/suppression-apply.mjs-66-// from the whole index with `collectRevokedSuppressionIds` — the revoking
+src/lib/suppression-apply.mjs-67-// entry has no phase, so it never reaches the `suppressions` bucket.
+--
+src/lib/suppression-apply.mjs-104- * @param {Array<object>} findings  Findings already annotated with `.fingerprint`
+src/lib/suppression-apply.mjs-105- *   by `annotateFingerprints` (src/lib/finding-factory.mjs).
+src/lib/suppression-apply.mjs:106: * @param {object} memoryContext    Bucketed memory from `loadReviewMemory`.
+src/lib/suppression-apply.mjs-107- *   `memoryContext.suppressions` is consulted, and
+src/lib/suppression-apply.mjs-108- *   `memoryContext.revokedSuppressionIds` (string[], optional) names the
+--
+src/lib/suppression.mjs-495- * Scope note: this function is NOT on the review path. Its only caller in the
+src/lib/suppression.mjs-496- * repository is `regression-eval.mjs:110`; `resurface.mjs` imports the name but
+src/lib/suppression.mjs:497: * never calls it. `runLocalReview` gates findings through `loadReviewMemory`
+src/lib/suppression.mjs-498- * and `applySuppressions` (`suppression-apply.mjs`), which since #1802 applies
+src/lib/suppression.mjs-499- * the same `isSuppressionExpired` rule and mirrors this warning through its
+
+### call sites of applySuppressions (declared in src/lib/suppression-apply.mjs)
+src/cli.mjs-1238-    // than in the handler for the same reason as --severity (#1746): an
+src/cli.mjs-1239-    // unrecognized algo would otherwise be persisted and then ignored by
+src/cli.mjs:1240:    // applySuppressions, i.e. a silently inert suppression written at
+src/cli.mjs-1241-    // exit 0. Vocabulary SSoT: schemas/suppression-context.schema.json
+src/cli.mjs-1242-    // `$defs.fingerprintAlgo.enum`.
+--
+src/config/schema.mjs-146-// --- #687 PR-D: memory.suppressionEnabled ---
+src/config/schema.mjs-147-//
+src/config/schema.mjs:148:// Companion to applySuppressions in src/lib/suppression-apply.mjs. When
+src/config/schema.mjs-149-// `false`, the suppression gate is bypassed entirely (debugging /
+src/config/schema.mjs-150-// emergency disable). Defaults to true at runtime; the schema only needs
+--
+src/config/schema.mjs-152-//
+src/config/schema.mjs-153-// #2202 Phase 2: `suppressionRequireRulesMatch` opts in to the project-rules
+src/config/schema.mjs:154:// match gate in applySuppressions — a suppression whose recorded
+src/config/schema.mjs-155-// `context.rulesDigest` differs from the current `.river/rules.md` (+ rules.d)
+src/config/schema.mjs-156-// stops suppressing. Off unless exactly `true`.
+--
+src/lib/finding-factory.mjs-728- * stays the v1 value (unchanged consumers: review-differ, runs-digest,
+src/lib/finding-factory.mjs-729- * existing suppressions); `fingerprintV2` is the line-anchored value used by
+src/lib/finding-factory.mjs:730: * applySuppressions for entries with `fingerprintAlgo: 'v2'` (#1797).
+src/lib/finding-factory.mjs-731- */
+src/lib/finding-factory.mjs-732-export function annotateFingerprints(findings) {
+--
+src/lib/local-runner.mjs-41-  computeFingerprintV2,
+src/lib/local-runner.mjs-42-} from './finding-factory.mjs';
+src/lib/local-runner.mjs:43:import { applySuppressions } from './suppression-apply.mjs';
+src/lib/local-runner.mjs-44-import { computeStrictBlock } from './deterministic-gate.mjs';
+src/lib/local-runner.mjs-45-import { runDeterministicExecGateIfEnabled } from './deterministic-exec-gate.mjs';
+--
+src/lib/local-runner.mjs-439- *
+src/lib/local-runner.mjs-440- * #1797: the filter mirrors the algorithm that gated each finding
+src/lib/local-runner.mjs:441: * (`suppressionAlgo`, set by applySuppressions). A v1 suppression keeps the
+src/lib/local-runner.mjs-442- * pre-#1797 behavior — every same-kind comment in the file goes. A v2
+src/lib/local-runner.mjs-443- * suppression drops only the comment anchored at the same line; filtering those
+--
+src/lib/local-runner.mjs-460- *
+src/lib/local-runner.mjs-461- * @param {Array<object>} comments - `review.comments`
+src/lib/local-runner.mjs:462: * @param {Array<object>} suppressedFindings - `applySuppressions().suppressedFindings`
+src/lib/local-runner.mjs-463- * @returns {Array<object>} the comments to keep
+src/lib/local-runner.mjs-464- */
+--
+src/lib/local-runner.mjs-654-
+src/lib/local-runner.mjs-655-  // #687 PR-C: gate findings by Riverbed Memory suppressions.
+src/lib/local-runner.mjs:656:  // Run AFTER fingerprint annotation so applySuppressions sees the canonical
+src/lib/local-runner.mjs-657-  // 16-hex fingerprint produced by computeFingerprint(). Bypassed when
+src/lib/local-runner.mjs-658-  // config.memory.suppressionEnabled === false (see suppression-apply.mjs).
+src/lib/local-runner.mjs-659-  // #2202 Phase 2: the current project rules are handed over for the opt-in
+src/lib/local-runner.mjs-660-  // rules-match gate (config.memory.suppressionRequireRulesMatch); with the
+src/lib/local-runner.mjs:661:  // option off applySuppressions does not read them.
+src/lib/local-runner.mjs-662-  const annotatedFindings = annotateFingerprints(review.findings ?? []);
+src/lib/local-runner.mjs-663-  const {
+--
+src/lib/local-runner.mjs-665-    suppressedFindings,
+src/lib/local-runner.mjs-666-    applied: suppressionsApplied,
+src/lib/local-runner.mjs:667:  } = applySuppressions(annotatedFindings, memoryContext, {
+src/lib/local-runner.mjs-668-    config: context.config,
+src/lib/local-runner.mjs-669-    rulesText: context.projectRules,
+--
+src/lib/memory-context.mjs-13-  // A suppression without metadata.phase applies to every phase (#2418):
+src/lib/memory-context.mjs-14-  // `river suppression add` (createSuppression) writes no phase, so a strict
+src/lib/memory-context.mjs:15:  // phase match would drop every such suppression before applySuppressions
+src/lib/memory-context.mjs-16-  // sees it. Only that shape is let through here — a suppression naming a
+src/lib/memory-context.mjs-17-  // different phase, and any non-suppression entry without a phase, are still
+--
+src/lib/memory-context.mjs-19-  // on its strict phase semantics.
+src/lib/memory-context.mjs-20-  //
+src/lib/memory-context.mjs:21:  // What happens after loading (suppression-apply.mjs): applySuppressions
+src/lib/memory-context.mjs-22-  // skips `context.active === false` and revoked suppressions (#2425), then
+src/lib/memory-context.mjs-23-  // judges expiry (isSuppressionExpired) and, when opted in, the rules digest.
+--
+src/lib/secret-redactor.mjs-21-// - Replacements are *length-independent* (`<REDACTED:category>`) so that
+src/lib/secret-redactor.mjs-22-//   suppression fingerprints stay stable when redaction is toggled on/off
+src/lib/secret-redactor.mjs:23://   (interaction with #687 PR-B applySuppressions).
+src/lib/secret-redactor.mjs-24-// - High-entropy detection is opt-in by config and runs LAST so that named
+src/lib/secret-redactor.mjs-25-//   categories take priority and avoid double-counting.
+--
+src/lib/suppression.mjs-496- * repository is `regression-eval.mjs:110`; `resurface.mjs` imports the name but
+src/lib/suppression.mjs-497- * never calls it. `runLocalReview` gates findings through `loadReviewMemory`
+src/lib/suppression.mjs:498: * and `applySuppressions` (`suppression-apply.mjs`), which since #1802 applies
+src/lib/suppression.mjs-499- * the same `isSuppressionExpired` rule and mirrors this warning through its
+src/lib/suppression.mjs-500- * own `warn` sink. This warning here still reaches regression-eval and,
+

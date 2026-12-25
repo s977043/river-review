@@ -44,6 +44,7 @@ module.exports = {
       label: 'ガイド',
       items: [
         'guides/quickstart',
+        'guides/plan-conformance-demo',
         'guides/faq',
         'guides/adopter-playbook',
         'guides/cost-estimation',
@@ -156,6 +157,7 @@ module.exports = {
         'explanation/judgment-placement',
         'explanation/what-is-river-review',
         'explanation/review-scope',
+        'explanation/architecture-guide',
         'explanation/river-architecture',
         'explanation/execution-strategy',
         'explanation/design-philosophy',

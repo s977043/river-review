@@ -1,0 +1,51 @@
+{
+  "issues": [
+    {
+      "id": "demo-1",
+      "ruleId": "rr-midstream-plan-conformance-001",
+      "title": "Plan conformance violation: error status code is 500, not 400",
+      "message": "Finding: Validation error returns HTTP 500. Evidence: src/api/users.js returns res.status(500) on validation failure. Impact: Plan requirement 3 promises 400 Bad Request for invalid input; 500 misclassifies a client error as a server error and breaks the documented contract. Fix: Return res.status(400).json({ error: 'invalid id' }). Severity: critical Confidence: high",
+      "severity": "critical",
+      "phase": "midstream",
+      "file": "src/api/users.js",
+      "line": 8,
+      "confidence": "high",
+      "evidence": [
+        "plan.en.md requirement 3: Return HTTP 400 for invalid input",
+        "diff.patch: return res.status(500).json({ message: \"validation failed\" });"
+      ],
+      "suggestion": "return res.status(400).json({ error: \"invalid id\" });"
+    },
+    {
+      "id": "demo-2",
+      "ruleId": "rr-midstream-plan-conformance-001",
+      "title": "Backward compatibility risk: response shape changed",
+      "message": "Finding: Success response shape changed from { user } to { id, name }. Evidence: src/api/users.js now returns res.status(200).json({ id, name }). Impact: Plan requirement 2 promises to keep the { user: { id, name } } shape; flattening it breaks existing clients. Fix: Restore res.status(200).json({ user }). Severity: major Confidence: high",
+      "severity": "major",
+      "phase": "midstream",
+      "file": "src/api/users.js",
+      "line": 15,
+      "confidence": "high",
+      "evidence": [
+        "plan.en.md requirement 2: Preserve the success response shape",
+        "diff.patch: return res.status(200).json({ id: user.id, name: user.name });"
+      ],
+      "suggestion": "return res.status(200).json({ user });"
+    },
+    {
+      "id": "demo-3",
+      "ruleId": "rr-midstream-plan-conformance-001",
+      "title": "Missing boundary test for validation",
+      "message": "Finding: No boundary tests for negative, zero, or non-integer id. Evidence: test-cases.en.md lists only a 200 happy-path test. Impact: Plan test requirements demand boundary tests returning 400; without them the validation behavior is unverified. Fix: Add tests asserting 400 for id = -1, 0, and 'abc'. Severity: major Confidence: medium",
+      "severity": "major",
+      "phase": "midstream",
+      "file": "test-cases.en.md",
+      "confidence": "medium",
+      "evidence": [
+        "plan.en.md test requirements: Add boundary tests for invalid IDs",
+        "test-cases.en.md: Missing tests"
+      ],
+      "suggestion": "Add boundary tests for id = -1, 0, and a non-integer value, each asserting HTTP 400."
+    }
+  ]
+}

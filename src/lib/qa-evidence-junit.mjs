@@ -3,7 +3,7 @@
 // Both produce evidence for docs/development/qa-evidence-contract.md (§N below points there) and
 // leave every field the consumer must self-report unfilled, so no output is counted as verified:
 // `expected`, `basis`, `command`, `exitCode`, `execution.runner` and `environment.os` are left out
-// or null. The conversion writes `command` and `exitCode` only when the caller gives them.
+// or null. The converter records command, exit code, runner and OS only when supplied.
 // Each output is checked with `checkQaEvidence` before it is returned.
 //
 // The JUnit reader handles only the elements a JUnit report needs (testsuites / testsuite /
@@ -36,6 +36,7 @@ export const JUNIT_LIMITS = Object.freeze({
   gapItems: 100,
   gapItemLength: 2_048,
   // §2.1: the attempt `command` length and the `exitCode` range.
+  environmentLabelLength: 128,
   commandLength: 8_192,
   exitCodeMin: -2_147_483_648,
   exitCodeMax: 4_294_967_295,
@@ -48,7 +49,8 @@ const OUTCOME_RANK = Object.freeze({ pass: 0, skipped: 1, failure: 2, error: 3 }
 // testcase status / result values that mean the test ran (GoogleTest: status="run",
 // result="completed"). Any other value keeps the testcase from counting as PASS.
 const RAN_VALUES = new Set(['run', 'ran', 'pass', 'passed', 'success', 'successful', 'completed']);
-const RFC3339_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
+const RFC3339_WITH_OFFSET =
+  /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
 const NAME_START = /[A-Za-z_:]/;
 const NAME_CHAR = /[-A-Za-z0-9._:]/;
 const NAMED_ENTITIES = Object.freeze({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" });
@@ -60,15 +62,31 @@ const SUITE_SEPARATOR = ' > ';
 const failure = (code, message) => ({ ok: false, errors: [{ code, message }] });
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-/** An RFC 3339 date-time with a time-zone offset that `Date.parse` reads. */
-export const isRfc3339WithOffset = (value) =>
-  typeof value === 'string' && RFC3339_WITH_OFFSET.test(value) && !Number.isNaN(Date.parse(value));
+export function isRfc3339WithOffset(value) {
+  if (
+    typeof value !== 'string' ||
+    !RFC3339_WITH_OFFSET.test(value) ||
+    Number.isNaN(Date.parse(value))
+  ) {
+    return false;
+  }
+  // Date.parse can roll February 30 into March. Round-trip only the written
+  // date at UTC midnight: the original offset can legitimately cross midnight.
+  const date = value.slice(0, 10);
+  const midnight = new Date(date);
+  return !Number.isNaN(midnight.getTime()) && midnight.toISOString().slice(0, 10) === date;
+}
 
 /** An attempt `command`: not blank and at most `commandLength` code points, as the schema counts. */
 export const isValidCommand = (value) =>
   typeof value === 'string' &&
   value.trim() !== '' &&
   [...value].length <= JUNIT_LIMITS.commandLength;
+
+export const isValidEnvironmentLabel = (value) =>
+  typeof value === 'string' &&
+  value.trim() !== '' &&
+  [...value].length <= JUNIT_LIMITS.environmentLabelLength;
 
 /** An attempt `exitCode`: an integer in the §2.1 range. */
 export const isValidExitCode = (value) =>
@@ -474,6 +492,9 @@ export function buildQaEvidenceSkeleton({ repository, subjectRevision, acIds }) 
  * @param {string} input.subjectRevision
  * @param {{ root: 'repository' | 'artifacts', path: string }} input.artifact - where the audit
  *   reads the report from (§3.5)
+ * @param {string} [input.runner] - caller-reported test runner
+ * @param {string} [input.os] - caller-reported test OS, never inferred from the converter
+ * @param {boolean} [input.showMatchExamples] - include up to three report names on a complete AC miss
  * @param {string} [input.startedAt] - the run's start time, RFC 3339 with an offset, used only
  *   for testcases whose testsuite has no usable `timestamp` (node:test writes none). Never
  *   defaulted: without it such testcases give no attempt.
@@ -489,10 +510,24 @@ export function convertJunitToQaEvidence({
   repository,
   subjectRevision,
   artifact,
+  runner,
+  os,
+  showMatchExamples = false,
   startedAt,
   command,
   exitCode,
 }) {
+  for (const [key, value] of Object.entries({ runner, os })) {
+    if (value !== undefined && !isValidEnvironmentLabel(value)) {
+      return failure(
+        'JUNIT_ENVIRONMENT_INVALID',
+        key +
+          ' must be a non-blank string of at most ' +
+          JUNIT_LIMITS.environmentLabelLength +
+          ' characters'
+      );
+    }
+  }
   if (startedAt !== undefined && !isRfc3339WithOffset(startedAt)) {
     return failure(
       'JUNIT_STARTED_AT_INVALID',
@@ -537,6 +572,9 @@ export function convertJunitToQaEvidence({
   const gaps = [];
   const matchedLines = [];
   const used = new Set();
+  let hasUnmatchedAc = false;
+  let attemptsLeftOut = 0;
+  let attemptsWritten = 0;
   const verification = normalized.criteria.map(({ acId, entries }) => {
     const matched = new Set();
     const missing = [];
@@ -548,6 +586,7 @@ export function convertJunitToQaEvidence({
         used.add(hit);
       }
     }
+    if (missing.length > 0 && matched.size === 0) hasUnmatchedAc = true;
     const statuses = [...matched].map((testcase) =>
       testcase.outcome === 'pass' ? 'PASS' : testcase.outcome === 'skipped' ? 'SKIP' : 'FAIL'
     );
@@ -581,12 +620,14 @@ export function convertJunitToQaEvidence({
         .filter((time) => time !== null)
         .sort((a, b) => Date.parse(a) - Date.parse(b));
       if (times.length < matched.size) {
+        attemptsLeftOut += 1;
         gaps.push(
           `${acId}: attempts are left out because ${matched.size - times.length} of ` +
-            `${matched.size} matched testcases have no testsuite timestamp with a time-zone ` +
+            `${matched.size} matched testcases have no valid testsuite timestamp with a time-zone ` +
             'offset. Give the run start time with --started-at to record them.'
         );
       } else {
+        attemptsWritten += 1;
         result.attempts = [
           {
             startedAt: times[0],
@@ -604,23 +645,61 @@ export function convertJunitToQaEvidence({
   });
 
   const unused = parsed.testcases.length - used.size;
+  // command and exitCode live only in attempts, so they are dropped when a PASS / FAIL AC has no
+  // attempts or when no AC has any.
+  const dropping = attemptsLeftOut > 0 || attemptsWritten === 0;
+  const dropped = [
+    ...(command !== undefined && dropping ? ['command'] : []),
+    ...(exitCode !== undefined && dropping ? ['exit code'] : []),
+  ];
+  const droppedFor =
+    attemptsLeftOut > 0
+      ? `the ${attemptsLeftOut} ${attemptsLeftOut === 1 ? 'AC' : 'ACs'} whose attempts are left out` +
+        (attemptsWritten > 0 ? ' (recorded in the attempts of the other ACs)' : '')
+      : 'any AC, because no AC has an attempt';
+  // Per-AC gaps may be clipped. Keep the recovery step in the first item.
+  const missingTime =
+    attemptsLeftOut > 0
+      ? ` Missing startedAt for ${attemptsLeftOut} ${attemptsLeftOut === 1 ? 'AC' : 'ACs'}. Supply --started-at.`
+      : '';
   const unfilled = [
     'Expected values',
     'basis',
     'assertions',
-    ...(command === undefined ? ['command'] : []),
-    ...(exitCode === undefined ? ['exit code'] : []),
-    'execution.runner',
+    ...(command === undefined || dropped.includes('command') ? ['command'] : []),
+    ...(exitCode === undefined || dropped.includes('exit code') ? ['exit code'] : []),
+    ...(runner === undefined ? ['execution.runner'] : []),
+    ...(os === undefined ? ['environment.os'] : []),
   ];
   gaps.unshift(
-    `Converted from JUnit XML. ${unfilled.join(', ')} and environment.os are not in JUnit ` +
-      'and are left unfilled.'
+    `Converted from JUnit XML. ${unfilled.slice(0, -1).join(', ')} and ${unfilled.at(-1)} are not in JUnit ` +
+      'and are left unfilled.' +
+      missingTime +
+      (dropped.length === 0
+        ? ''
+        : ` The given ${dropped.join(' and ')} ${dropped.length === 1 ? 'is' : 'are'} not ` +
+          `recorded for ${droppedFor}.`)
   );
+  if (showMatchExamples === true && hasUnmatchedAc && parsed.testcases.length > 0) {
+    // Unmapped names may be sensitive. Include them once, only by request.
+    const examples = parsed.testcases
+      .slice(0, 3)
+      .map(({ fullName }) =>
+        fullName.length > 96
+          ? fullName.slice(0, 93).replace(/[\uD800-\uDBFF]$/, '') + '...'
+          : fullName
+      );
+    gaps.splice(
+      1,
+      0,
+      'JUnit examples (first names, possibly truncated): ' + JSON.stringify(examples)
+    );
+  }
   if (unused > 0) gaps.push(`${unused} testcases in the JUnit report are not mapped to any AC`);
   // Problems come first so that clipping to the gap limit drops the matched lists before them.
   gaps.push(...matchedLines);
 
-  return validated({
+  const result = validated({
     schemaVersion: '1',
     target: targetFor(
       repository,
@@ -638,6 +717,10 @@ export function convertJunitToQaEvidence({
         },
       ],
     },
+    ...(runner === undefined ? {} : { execution: { runner } }),
+    ...(os === undefined ? {} : { environment: { os } }),
     gaps: { items: boundedGaps(gaps) },
   });
+  if (result.ok && entryCount > 0 && used.size === 0) result.noMappingHits = true;
+  return result;
 }

@@ -1,0 +1,30 @@
+[
+  {
+    "A": [
+      ["dzuuz", 0],
+      ["uuuud", 1],
+      ["uzudz", 0],
+      ["duuuu", 2]
+    ],
+    "B": [
+      ["dzuuz", 0],
+      ["uuuud", 1],
+      ["uzudz", 0],
+      ["duuuu", 2]
+    ]
+  },
+  {
+    "A": [
+      ["uuudd", 0],
+      ["duduz", 0],
+      ["uuzzd", 0],
+      ["zuudu", 2]
+    ],
+    "B": [
+      ["uuudd", 0],
+      ["duduz", 0],
+      ["uuzdd", 0],
+      ["zuudu", 2]
+    ]
+  }
+]
