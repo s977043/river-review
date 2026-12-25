@@ -237,7 +237,7 @@ River Review は artifact の本文を出力しない。trace やログの中の
 - 一覧は、参照（リポジトリ内のパス）と sha256 で版を固定する。人間が確定したことの根拠（承認の記録の参照）も持つ
 - 一覧・hash・承認記録が、レビュー対象の PR と同じ作業ツリー（head 側）にある場合、PR の作成者が同じ PR で書き換えられる。この場合の一覧は「信頼できない母集団」として扱う
 - 信頼できる母集団は、host が head とは別に用意した版（既存の `trusted_tree` と同じく base 側の checkout。`runners/github-action/action.yml:65-74`）から読んだ一覧に限る。初版でこの経路を配線しない場合、母集団は常に信頼できない
-- 一覧が無い、参照・hash・承認記録のどれかが欠ける、または信頼できない場合は、母集団を確定できないものとする（`QA_AC_POPULATION_UNKNOWN`。全 AC を数えない）。この場合も §4.3 の照合は診断として行い、結果を監査結果に残す
+- 一覧が無い、参照・hash・承認記録のどれかが欠ける、または信頼できない場合は、母集団を確定できないものとする。このとき全 AC を数えず、`populationDetermined` は `false`、`projection` は `null` とする。証拠を受理した場合は `globalReasonCodes` に `QA_AC_POPULATION_UNKNOWN` を残し、§4.3 の照合を診断として行う。証拠を全体で拒否した場合は、拒否理由を残し、この code は付けない（§7）
 
 ### 4.2 id の規則
 
@@ -270,7 +270,7 @@ AC を verified に数えるのは、次をすべて満たす場合だけとす�
 3. すべての試行が `PASS`。途中に `FAIL` がある AC は flaky とし、数えない（`QA_VERIFICATION_FLAKY`）
 4. すべての試行の `logRef` が解決でき、hash が一致する（§3.5）。hash の一致は改変が無いことだけを示し、ログの内容が正しいことは示さない。ログの内容の検証は本契約の範囲外とする。あわせて、すべての試行が実行証拠を持つ（§3.4）。`command` がある（`QA_EXECUTION_COMMAND_MISSING`）。`exitCode` が数値で取れている（`QA_EXECUTION_EXIT_CODE_UNKNOWN`）。`exitCode` が試行の `status` と一致する（`QA_EXECUTION_EXIT_CODE_MISMATCH`）。サブケースを持たない AC は自身の全試行に、サブケースを持つ AC は全サブケースの全試行に適用し、1 件でも満たさなければ AC を数えない
 5. `target.subjectRevision` が、River Review が観測した HEAD と一致し、追跡中のファイルに未コミットの変更が無い（既存の `dirty` の判定を使う。`src/lib/result-store.mjs:74-78`）。HEAD の不一致は stale（`QA_TARGET_REVISION_STALE`）。HEAD を取得できない、または `dirty` が `true` か不明なら `QA_TARGET_REVISION_UNOBSERVED`。`dirty` は River Review が監査する時点で判定する。依存の導入やスナップショットの更新で追跡中のファイルが変わると `dirty` になるため、変わったファイルの一覧を監査結果の Gaps に残す。利用者には、追跡中のファイルを変えない手順で証拠を作るよう、利用者向けガイドで案内する
-6. 期待値の出所が `sourced` で、`sourceRef` が解決でき hash が一致し、その出所が変更前から在る（§4.1 と同じく、host が head とは別に用意した版にある）。`derived` は `QA_TARGET_EXPECTED_DERIVED`、`reproduced` は `QA_TARGET_EXPECTED_REPRODUCED`、出所が head 側にしか無い場合は `QA_TARGET_EXPECTED_SOURCE_UNTRUSTED`
+6. 期待値の出所が `sourced` で、`sourceRef` が解決でき hash が一致し、その出所が変更前から在る（§4.1 と同じく、host が head とは別に用意した版にある）。`derived` は `QA_TARGET_EXPECTED_DERIVED`、`reproduced` は `QA_TARGET_EXPECTED_REPRODUCED`。参照を解決できない場合（上限超過や hash の不一致を含む）は `QA_TARGET_EXPECTED_SOURCE_UNRESOLVED` とする。参照を解決し hash が一致した場合に限り、出所の信頼を確かめる。変更前の版にあると確認できなければ `QA_TARGET_EXPECTED_SOURCE_UNTRUSTED` とする。同じ参照に両方の code は付けない
 7. §3 の実行全体に関わる必須欄がそろい、証拠の `expected.value` が確定した AC 一覧の期待結果と一致する（`QA_TARGET_EXPECTED_MISMATCH`）。比較は redaction の前の値で行う
 8. 独立性が `unknown` ではない（`QA_INDEPENDENCE_UNKNOWN`）。初版では、この条件を満たす経路が無い（§9）
 
@@ -562,6 +562,72 @@ qa-plan
 | `acId`、`findingId`                     | 160   | §2.1 の id の生の値と同じ。AC の id は正規化後 128 文字の規則（§4.2）も満たす |
 | `id`、`duplicateOf`                     | 168   | `finding:` の 8 文字 + 160                                                    |
 
+### 11.1 異常系の候補（advisory、未配線）
+
+Issue #2994 の PoC で足した節。異常系の検証を選ぶときの候補と、既存の契約での表し方を書く。`buildQaPlan` はこの節を読まず、QA 計画の出力も変えない。schema・判定・Gate・終了コードも変えない。本節が示す `src/cli/commands/run.mjs` と既存テスト・fixture の行番号は、main `72f095d6` 時点の値を示す。本節で足したテストは、行番号ではなく describe 名と test 名で参照する。
+
+分類は 4 つとする。異常が来る場所で分け、書きやすさと見つけにくさはおおむね逆になる（入力が最も書きやすく、競合が最も見つけにくい）。
+
+| 分類          | Host が検証する異常系の例                                                  | River Review 自身の異常系の例                                     |
+| ------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `input`       | 空値・境界値・形式不正な入力を安全に拒否する                               | 不正な証拠 JSON を全体で拒否する（§7 段階 1・3）                  |
+| `state`       | 削除済み・処理済みの資源への操作（処理済みの要求の再送を含む）を安全に扱う | 古い HEAD を指す証拠を数えない（§5 条件 5）                       |
+| `environment` | 外部 API の timeout で retry が上限内に収まる                              | artifact を読めない環境で安全側に倒れる（§3.5）                   |
+| `concurrency` | 同時の更新で一方の更新が失われない（lost update）                          | 事前検査と公開の間に出力パスが作られても上書きしない（下記の R1） |
+
+選び方:
+
+- 候補を全件実行しない。必須にもしない
+- 影響、発生可能性、既存の検証の検出力、セキュリティ・データ整合性への関わり、実行コストで選ぶ。根拠が無い項目は `unknown` と書き、推測で埋めない
+- 期待値は、確定した AC・仕様・承認済みの計画から取る。出所が無い期待値は確定させず、`notRunReason: criteria-ambiguous` として扱う
+
+証拠での表し方（schema は変えない）:
+
+- 異常系 1 件を AC 1 件にする。守る性質（invariant）はその AC の `expected`（`value`・`source`・`sourceRef`）に書く
+- `subcases` は、同じ invariant を共有する変種にだけ使う。サブケースは期待値を持たない（§3.4.1）
+- 注入した条件と seed は、試行ごとの `command` に書く。`artifacts.reproduction` と `gaps.items[]` は証拠全体の補足で、どの異常系に当たるかの対応は保証しない
+- id の `<分類>.<slug>`（例: `environment.timeout-retry-cap`）は命名の慣習で、規範ではない。River Review はこの prefix を読まず、検証せず、判定に使わない。将来 schema に分類の欄を足したら、その欄を正とする。slug は短い英単語にする
+- River Review は invariant の中身を検査しない。判定は Host が報告した `status`・試行・`assertions`・artifact だけで決まる（証拠は判定ではない）
+
+判定語は §3.4 の `status`・`notRunReason` と §8.2 の state を使う。
+記事などで使う INCONCLUSIVE・SKIPPED にあたる値（`SKIP`・`NOT_RUN`、結果の欠落、artifact の欠落）は、どれも verified に数えない。
+根拠は `tests/fixtures/qa-evidence/cases/` の次の fixture で、`tests/qa-evidence.test.mjs:222-226` が実行する。
+
+- `c1-not-pass.json:24`
+- `record-reason-missing.json:19`
+- `c1-verification-missing.json:43`
+- `c4-artifact-unresolved.json:14`
+
+本番の経路で verified が常に 0 で、completion が `UNVERIFIED` になるのは、母集団を確定しない現状の経路に限った話である（§8.3 の `population-undetermined`）。
+
+代表シナリオ（fixture による模擬で、実測ではない）:
+
+| id                                   | 種類              | invariant の出所                                                 | 違反例                                            | 検査                                                     |
+| ------------------------------------ | ----------------- | ---------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------- |
+| H1 `environment.timeout-retry-cap`   | Host の証拠       | `tests/fixtures/qa-anomaly/repo/spec/timeout-retry-cap.txt`      | 最後の PASS の前に FAIL の試行を 1 件挿入         | `QA_VERIFICATION_FLAKY`                                  |
+| H2 `state.duplicate-submit`          | Host の証拠       | `tests/fixtures/qa-anomaly/repo/spec/duplicate-submit.txt`       | PASS の試行の `assertions` を 2 件中 1 件に変える | `QA_VERIFICATION_ASSERTIONS_MISSING`                     |
+| R1 `concurrency.audit-output-toctou` | River Review 自身 | `src/cli/commands/run.mjs:328-330`（create-only と原子的な公開） | 事前検査の後・link の前に出力パスを作る           | 終了コード 1、既存ファイルが残る、一時ファイルが残らない |
+
+- H1・H2 は `tests/qa-anomaly-scenarios.test.mjs` の describe「host anomaly scenarios written as one AC each (§11.1)」で検査する。独立性を注入した経路で、正例だけが verified になり、違反例の reasonCode が完全一致することを確かめる。本番の経路（`auditQaEvidence`）では、正例も verified にならず completion が `UNVERIFIED` のままであることを確かめる。redaction の後も AC の id が保たれることも確かめる
+- R1 は同じファイルの describe「R1 concurrency.audit-output-toctou: the output appears after the check」で検査する。test 名は「the run fails, keeps the file it found and leaves no temporary file」。一時ファイルへの書き込み（`run.mjs:407-422`）を差し替え、事前検査（`run.mjs:609`）の後、`linkSync`（`run.mjs:362`）の前に出力パスを作る。並列には起動しない
+- SKIP・NOT_RUN・artifact の欠落の違反例は新しく作らず、上記の既存の case を参照する
+
+安全条件:
+
+- 本番の環境に障害を注入しない。注入は Host のローカル、またはモック・スタブで行う
+- 有料の API や外部の資源を使わない
+- `command` などにはダミー値・プレースホルダだけを書く。redaction（§7）は保険であって、秘密を書いてよい理由にはならない
+- 攻撃的な入力の例は、無害な固定文字列にする
+
+この節で扱わないこと（後続で判断する）:
+
+- schema への分類・invariant の欄の追加
+- `buildQaPlan` への接続（追加するなら `origin` に `anomaly-catalog` のような値を足し、項目の id は §11 の名前空間の規則に従う）
+- 失敗した試行を省いた証拠の検出（自己申告なので証拠からは見分けられない。§10）
+- 性質ベースのテスト・Fuzz・本物の障害注入の実行
+- Linux で artifact が `QA_ARTIFACT_UNRESOLVED` になる制限（§3.5、§10）
+- PlanGate・AAT との接続（River Review の QA 側にその契約が無い）
+
 ## 12. reasonCode 一覧
 
 テストでは、本表の reasonCode の集合と、負例 fixture が実際に出した reasonCode の集合が一致することを、両方向で確かめる。表の行数も定数で固定する。
@@ -629,16 +695,16 @@ qa-plan
 
 - 雛形（`--skeleton`）: 各 AC の `status` を `NOT_RUN` とし、`notRunReason` を書かない。5 つの理由はどれも「実行していない原因」を主張するため、生成側は選べない。欠落は `QA_VERIFICATION_REASON_MISSING`（記録のみ）であり、AC はもともと数えない（§3.4）
 - JUnit からの変換（`--map`）: AC とテストケースの対応は、利用者が渡す対応表だけで決める。テスト名から AC を推測しない
-  - テストケースの名前は `name` か、親の `testsuite` の名前を前後に空白を付けた `>` でつないだもの（例: `api > auth > rejects expired token`）。`{ "glob": "..." }` の `*` は任意の文字列に一致する
+  - テストケースの名前は `name` か、親の `testsuite` の名前を前後に空白を付けた `>` でつないだもの（例: `api > auth > rejects expired token`）。文字列はこの 2 種類の名前と完全一致する。`classname` とルートの `testsuites` の名前は照合に使わない。`{ "glob": "..." }` の `*` は任意の文字列に一致する
   - `failure` と `error` は `FAIL`、`skipped` は `SKIP`、対応表が挙げたテストのうちレポートから欠けたものは `NOT_RUN` とする。AC の `status` は、対応するテストの最も悪い結果とする（§3.4.1 の順）
   - testcase の `status` / `result` 属性が実行済みを表す値（`run`・`passed`・`completed` など）でなければ、子要素が無くても `SKIP` とする（GoogleTest の `status="notrun"` など）
   - suite の直下の `failure` / `error`（setup の失敗など）は、その suite 配下のすべての testcase を `FAIL` にする
   - 問題のある AC の記録を先に、各 AC が一致した testcase の一覧を後に、gaps へ残す
   - JUnit のファイルを artifact `junit` とし、そのバイト列の sha256 を書く
-  - 試行の `startedAt` には `testsuite` の `timestamp` を使う。タイムゾーン付きの RFC 3339 でない suite（node:test の reporter は `timestamp` を書かない）の testcase には、利用者が `--started-at`（API では `startedAt`）で渡した実行の開始時刻を使う。`timestamp` を持つ suite では `timestamp` が優先する。AC の試行は、一致した testcase の時刻のうち最も早いものとする
-  - `--started-at` は現在時刻などで補わない。渡さなければ、時刻を持たない testcase に一致した AC は試行を書かず、その理由と `--started-at` を gaps に残す。値は `timestamp` と同じ規則（タイムゾーン付きの RFC 3339 で、`Date.parse` が読める）で検査し、満たさなければ無視せずに失敗させる（CLI は使用法の誤りとして終了コード 2、API は `JUNIT_STARTED_AT_INVALID`）
+  - 試行の `startedAt` には最も近い有効な祖先 `testsuite` の `timestamp` を使う。有効な祖先の `timestamp` が無い testcase（node:test の reporter は `timestamp` を書かない）には、利用者が `--started-at`（API では `startedAt`）で渡した実行の開始時刻を使う。有効な祖先の `timestamp` があればその値を優先する。AC の試行は、一致した testcase の時刻のうち最も早いものとする
+  - `--started-at` は現在時刻などで補わない。渡さなければ、時刻を持たない testcase に一致した AC は試行を書かず、その理由と `--started-at` を gaps に残す。値は `timestamp` と同じ規則（タイムゾーン付きの RFC 3339 で、`Date.parse` が読める）で検査し、満たさなければ無視せずに失敗させる（CLI は使用法の誤りとして終了コード 2、API は `JUNIT_STARTED_AT_INVALID`）。時刻の不足で試行を省いたときは、個別の gap が件数の上限で省かれても分かるよう、先頭の gap に `startedAt` の不足、該当する AC の数、`--started-at` を記す
   - 試行の `assertions` は 0 / 0 とする（JUnit に無いため）
-  - 試行の `command` と `exitCode` は JUnit に無いので、利用者が `--command` と `--exit-code`（API では `command` と `exitCode`）で渡したときだけ、すべての試行に同じ値を書く。片方だけ渡されたら、その片方だけを書く。渡されなければ `command` を書かず、`exitCode` は `null` とする。どちらも既定値で補わない。値は §2.1 の上限で検査する。`command` は空白だけでない 8,192 字以内の文字列、`exitCode` は -2147483648〜4294967295 の整数とし、CLI は 10 進の整数だけを受け付ける。CLI は値を 10 進の整数として読むので、`-0` や `007` のような符号付きゼロ・先頭ゼロは数値（`0`、`7`）に正規化して書く。満たさなければ無視せずに失敗させる（CLI は使用法の誤りとして終了コード 2、API は `JUNIT_COMMAND_INVALID` と `JUNIT_EXIT_CODE_INVALID`）。先頭の gaps には、埋まらなかった項目だけを挙げる
+  - 試行の `command` と `exitCode` は JUnit に無いので、利用者が `--command` と `--exit-code`（API では `command` と `exitCode`）で渡したときだけ、すべての試行に同じ値を書く。片方だけ渡されたら、その片方だけを書く。渡されなければ `command` を書かず、`exitCode` は `null` とする。どちらも既定値で補わない。値は §2.1 の上限で検査する。`command` は空白だけでない 8,192 字以内の文字列、`exitCode` は -2147483648〜4294967295 の整数とし、CLI は 10 進の整数だけを受け付ける。CLI は値を 10 進の整数として読むので、`-0` や `007` のような符号付きゼロ・先頭ゼロは数値（`0`、`7`）に正規化して書く。満たさなければ無視せずに失敗させる（CLI は使用法の誤りとして終了コード 2、API は `JUNIT_COMMAND_INVALID` と `JUNIT_EXIT_CODE_INVALID`）。先頭の gaps には、埋まらなかった項目だけを挙げる。試行を書けなかった `PASS` / `FAIL` の AC があるとき、または試行を持つ AC が 1 件も無いときは、渡された `command` / `exitCode` も未記入として挙げ、記録しなかった AC の数（一部の AC には記録したときはその旨）を添える
   - `command` はすべての試行に複製される。そのため 1 件が 8,192 字以内でも、AC の数 × `command` の長さで証拠全体が §2.1 の 1 MiB を超えると、変換は `QA_EVIDENCE_TOO_LARGE` で失敗する（CLI は変換の失敗として終了コード 1、使用法の誤りの 2 ではない）。たとえば AC 200 件に 5,000 字の `command` を渡すと超える。長いコマンドはファイルにして artifact として参照する
   - 渡された `exitCode` はテスト実行全体の値で、AC ごとの値ではない。失敗したテストがあれば 0 以外になり、`PASS` の AC の試行と食い違う。変換器は `status` と `exitCode` のどちらも書き換えず、食い違いは §3.4 の `QA_EXECUTION_EXIT_CODE_MISMATCH`（数えない）として監査に委ねる。`exitCodeSource` には、呼び出し側が実行全体の終了コードとして渡した値であることを書く
 - どちらも、利用者が申告する欄（`expected`、`basis`、`execution.runner`、`environment.os`、`sensitivity`）を書かない。`command` は、利用者が渡したときだけ書く。そのため、§5 の条件 8 を満たす経路があっても verified にならない

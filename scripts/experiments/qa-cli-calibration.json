@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "description": "Calibration only (#3012). CONTROL is excluded from the detection denominator.",
+  "testSelection": {
+    "dir": "tests",
+    "suffix": "cli-qa-evidence-intake.test.mjs",
+    "patterns": ["runCliAsSubprocess"]
+  },
+  "mutations": [
+    {
+      "id": "EMPTY",
+      "file": "src/cli.mjs",
+      "before": "remaining.length > 0 ? remaining : null",
+      "after": "remaining",
+      "threat": "Keep an empty explicit context list"
+    },
+    {
+      "id": "MIXED",
+      "file": "src/cli.mjs",
+      "before": "remaining.length > 0 ? remaining : null",
+      "after": "null",
+      "threat": "Discard legitimate explicit contexts with the reserved one"
+    },
+    {
+      "id": "FIRST",
+      "file": "src/cli/commands/review.mjs",
+      "before": "const needsQaEvidence = ids.filter",
+      "after": "const needsQaEvidence = ids.slice(0, 1).filter",
+      "threat": "Check only the first selected skill"
+    },
+    {
+      "id": "LAST",
+      "file": "src/cli/commands/review.mjs",
+      "before": "const needsQaEvidence = ids.filter",
+      "after": "const needsQaEvidence = ids.slice(-1).filter",
+      "threat": "Check only the last selected skill"
+    },
+    {
+      "id": "ENV",
+      "file": "src/lib/utils.mjs",
+      "before": "...base, ...envContexts",
+      "after": "...base",
+      "threat": "Lose permitted environment contexts"
+    },
+    {
+      "id": "ACCEPT",
+      "file": "src/lib/local-runner.mjs",
+      "before": "...(qaEvidence ? [QA_EVIDENCE_CONTEXT] : [])",
+      "after": "...[]",
+      "threat": "Omit the accepted QA context"
+    },
+    {
+      "id": "CONTROL",
+      "file": "src/cli.mjs",
+      "before": "remaining.length > 0 ? remaining : null",
+      "after": "remaining.length !== 0 ? remaining : null",
+      "threat": "Equivalent length check for arrays"
+    }
+  ]
+}

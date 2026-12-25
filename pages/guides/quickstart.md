@@ -2,6 +2,8 @@
 
 River Review を最小構成で試すなら、**まずローカルの AI エージェントから始める**のが最短です。Skill をゼロから書いたり、CI 用 API キーを用意したりする必要はありません。
 
+Claude Code または Codex にログインします。Git リポジトリで追跡中のファイルを編集し、`git diff` で差分を確認してください。スラッシュコマンドは Claude Code 内で、`codex plugin` はターミナルで実行します。
+
 ## Path A: Claude Code で 5 分で試す（推奨）
 
 導入手順の詳細（ターミナルからの導入、Codex、版の固定）は [プラグインを導入する](./plugin/install.md) にまとめています。
@@ -37,9 +39,11 @@ Codex もマーケットプレイスから導入します。
 
 ```text
 codex plugin marketplace add s977043/river-review
+codex plugin marketplace list
+codex plugin add river-review@river-review-marketplace
 ```
 
-Codex で使えるのは同梱スキルです。プラグインの追加手順は [プラグインを導入する](./plugin/install.md) を参照してください。
+そのリポジトリで Codex の新しいセッションを開き、「`$river-review:river-review-code` で現在の差分をレビューして」と依頼します。 [詳しい導入手順](./plugin/install.md)
 
 ## Path C: GitHub Actions で PR 後レビューを追加する
 

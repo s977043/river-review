@@ -1,0 +1,83 @@
+{
+  "executionId": "C2-t1-p1",
+  "caseId": "C2",
+  "trial": 1,
+  "pass": 1,
+  "commit": "2e6fbe3f9",
+  "instructionDigest": "126c1428e5953e309a2594840990873ce1eecb175196612504d072b065aed69f",
+  "status": "completed",
+  "findings": [
+    {
+      "ruleId": "review",
+      "file": "src/lib/review-engine.mjs",
+      "line": 802,
+      "severity": "major",
+      "message": "The single-reviewer Critic call passes `diff.diffText`, a property the `diff` input object likely does not have, so the Critic probably receives an empty diff.",
+      "evidence": "In generateReview, `diff` is the parsed diff object (`buildLlmDiffView(diff)`, `buildHeuristicComments({ diff, plan })`, `diff.files`). The orchestrator renders the same kind of object with `renderDiffText(diff)`, which implies there is no `diffText` field. `undefined` then falls back to the stage default `diff = ''`."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/reviewer-orchestrator.mjs",
+      "line": 922,
+      "severity": "major",
+      "message": "The orchestrator passes the raw `{ apiKey, model }` CLI arguments to the Critic and treats the LLM as available whenever `dryRun` is false, so it ignores the API key and model resolved from env or config, the endpoint, offline mode and unsupported providers.",
+      "evidence": "review-engine passes `openAIConfig.apiKey/model/endpoint` from `resolveOpenAIConfig` and sets `llmAvailable: !skipReason`. The orchestrator uses `llm: { apiKey, model }` and `llmAvailable: !dryRun`, where `apiKey` is usually undefined. With an env-only key or in offline mode, the runner is called anyway and does not take the 'llm call unavailable' path."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/review-engine.mjs",
+      "line": 820,
+      "severity": "major",
+      "message": "Findings that the Critic drops (`retainFinding === false`) are removed from `findings` but still remain in the returned `comments`, so they are still emitted as PR comments.",
+      "evidence": "`findings = criticStage.findings` only reassigns findings, and `return { comments, findings, ... }` returns `comments` unchanged. The code's own note says `comments` is the single choke point for 'both the emitted PR comments AND the source of findings'. The orchestrator's `allComments` has the same problem."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/reviewer-orchestrator.mjs",
+      "line": 915,
+      "severity": "minor",
+      "message": "The two call sites pass different diffFiles: review-engine passes the unfiltered `diff.files`, while the orchestrator passes the dist-filtered `buildLlmDiffView(diff).files`, so the Critic sees different inputs depending on the path.",
+      "evidence": "review-engine: `diffFiles: diff.files`. Orchestrator: `diffFiles: buildLlmDiffView(diff).files`."
+    }
+  ],
+  "exitCode": 0,
+  "tokens": 38774,
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 37185,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 1587,
+    "output_tokens_details": {
+      "thinking_tokens": 672
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 37185,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 1587,
+        "cache_read_input_tokens": 0,
+        "cache_creation_input_tokens": 37185,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 37185
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "ms": 14854,
+  "numTurns": 1,
+  "costUsd": 0.329228,
+  "model": ["claude-opus-5-5"]
+}

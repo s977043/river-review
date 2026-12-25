@@ -7,7 +7,7 @@
 //   node scripts/qa-evidence-from-junit.mjs --map map.json --repository owner/name \
 //     --revision <40-hex> [--junit junit.xml] [--artifact-root repository|artifacts]
 //     [--artifact-path <path>] [--started-at <RFC 3339 with offset>] [--command <string>]
-//     [--exit-code <integer>] [--output qa-evidence.json]
+//     [--exit-code <integer>] [--runner <name>] [--os <name>] [--output qa-evidence.json]
 //
 // --started-at is the run's start time for testcases whose testsuite has no timestamp (the
 // node:test reporter writes none). It is never defaulted; without it those give no attempts.
@@ -33,6 +33,7 @@ import {
   convertJunitToQaEvidence,
   isRfc3339WithOffset,
   isValidCommand,
+  isValidEnvironmentLabel,
   isValidExitCode,
 } from '../src/lib/qa-evidence-junit.mjs';
 import { isDirectRun } from './lib/is-direct-run.mjs';
@@ -46,6 +47,9 @@ const OPTIONS = {
   map: { type: 'string' },
   'artifact-root': { type: 'string' },
   'artifact-path': { type: 'string' },
+  runner: { type: 'string' },
+  os: { type: 'string' },
+  'show-match-examples': { type: 'boolean' },
   'started-at': { type: 'string' },
   command: { type: 'string' },
   'exit-code': { type: 'string' },
@@ -58,7 +62,9 @@ const USAGE = [
   '  qa-evidence-from-junit --skeleton --repository <owner/name> --revision <sha> --ac <id>...',
   '  qa-evidence-from-junit --map <map.json> --repository <owner/name> --revision <sha>',
   '    [--junit <file>] [--artifact-root repository|artifacts] [--artifact-path <path>]',
-  '    [--started-at <RFC 3339 with offset>]  start time for suites without a timestamp',
+  '    [--runner <name>] [--os <name>]  actual test environment, never inferred from this host',
+  '    [--show-match-examples]  include up to three potentially sensitive report names in gaps on a complete AC miss',
+  '    [--started-at <RFC 3339 with offset>]  fallback only when no usable zoned suite timestamp exists',
   '    [--command <string>] [--exit-code <integer>]  command and exit code of the whole run',
   'Common: [--output <new file>] (default: stdout)',
 ].join('\n');
@@ -84,6 +90,9 @@ const CONFLICTS = [
   ['skeleton', 'junit'],
   ['skeleton', 'artifact-root'],
   ['skeleton', 'artifact-path'],
+  ['skeleton', 'runner'],
+  ['skeleton', 'os'],
+  ['skeleton', 'show-match-examples'],
   ['skeleton', 'started-at'],
   ['skeleton', 'command'],
   ['skeleton', 'exit-code'],
@@ -121,6 +130,14 @@ export function main(argv, io = {}) {
   for (const [mode, option] of CONFLICTS) {
     if (values[mode] && given(option)) {
       stderr(`--${option} cannot be used with --${mode}\n${USAGE}\n`);
+      return 2;
+    }
+  }
+  for (const key of ['runner', 'os']) {
+    if (values[key] !== undefined && !isValidEnvironmentLabel(values[key])) {
+      stderr(
+        `--${key} must be a non-blank string of at most ${JUNIT_LIMITS.environmentLabelLength} characters\n${USAGE}\n`
+      );
       return 2;
     }
   }
@@ -174,6 +191,9 @@ export function main(argv, io = {}) {
         root: values['artifact-root'] ?? 'repository',
         path: values['artifact-path'] ?? junitPath,
       },
+      runner: values.runner,
+      os: values.os,
+      showMatchExamples: values['show-match-examples'],
       startedAt,
       command,
       exitCode,
@@ -183,6 +203,11 @@ export function main(argv, io = {}) {
   if (!result.ok) {
     for (const { code, message } of result.errors) stderr(`${code}: ${message}\n`);
     return 1;
+  }
+  if (result.noMappingHits) {
+    stderr(
+      'Warning: No mapped entry matched a JUnit testcase. Check name or suite > name (not classname). Use --show-match-examples to include report names in gaps.\n'
+    );
   }
   const text = `${JSON.stringify(result.evidence, null, 2)}\n`;
   if (!values.output) {

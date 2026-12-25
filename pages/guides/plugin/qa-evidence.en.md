@@ -12,7 +12,7 @@ This page shows how to record the result of QA you ran yourself as JSON evidence
 
 ## Update the plugin
 
-You need a version that ships the launcher `scripts/plugin-river.mjs`. If you have an older one, update it as described in [Update, disable, and uninstall](./update-and-uninstall.en.md).
+You need a version that ships the launcher `scripts/plugin-river.mjs`. The converter `bundles/qa-evidence-from-junit/index.mjs` and `/river-review:qa` need a version that ships them. If you have an older one, update it as described in [Update, disable, and uninstall](./update-and-uninstall.en.md).
 
 ## Minimal evidence JSON
 
@@ -39,6 +39,183 @@ Fields fall into two kinds.
 
 `docs/development/qa-evidence-contract.md` is the source of truth for every field.
 
+### Build it from a skeleton or JUnit XML
+
+The plugin ships the converter as a single file that needs no node_modules, at `bundles/qa-evidence-from-junit/index.mjs`. In a clone of the River Review repository, `scripts/qa-evidence-from-junit.mjs` takes the same arguments.
+
+If the map contains entries and none match a JUnit testcase, the converter warns on stderr. A successful conversion still exits with code 0. Check the testcase `name` or the full `suite > test name` path. The converter ignores `classname`.
+
+If every entry for an AC misses, add `--show-match-examples` to the JUnit conversion command below to record up to three names from the start of the report in the evidence's `gaps`. Long names are truncated. Omit this option for sensitive reports because it can store unmatched test names.
+
+The example uses `--runner unittest --os windows` for tests run with unittest on Windows. Supply only values supported by the original test records. You can omit either option. The converter never infers missing values from its own host. These options apply only to JUnit conversion.
+
+```bash
+# Skeleton: every AC is NOT_RUN
+node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --skeleton --repository owner/name \
+  --revision "$(git rev-parse HEAD)" --ac AC-1 --ac AC-2 --output ./qa-evidence.json
+
+# From JUnit XML: map.json is {"AC-1": ["suite > test name"], "AC-2": [{"glob": "login > *"}]}
+node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json --junit junit.xml \
+  --runner unittest --os windows \
+  --repository owner/name --revision "$(git rev-parse HEAD)" --output ./qa-evidence.json
+```
+
+- Match an exact testcase `name` or the ancestor `testsuite` names and testcase `name` joined by `>` with one space on each side. A `{ "glob": "..." }` entry matches either name with `*` as the only wildcard. Neither `classname` nor the root `testsuites` name is used.
+- Only `map.json` links ACs to tests. A mapped test missing from the JUnit report is `NOT_RUN`, skipped is `SKIP`, and failure or error is `FAIL`.
+- The nearest usable ancestor testsuite timestamp takes precedence. It must be RFC 3339 with a time-zone offset. The node:test JUnit reporter writes no timestamp; pass the recorded start time as `--started-at`. If any matched testcase has neither time, that AC has no attempt and gaps records why.
+- JUnit does not record the command or the exit code either. Pass the command that ran the tests as `--command "npm test"` and the exit code of that whole run as `--exit-code "$status"`; both are written to every attempt. Without them the AC counts as unverified (`QA_EXECUTION_COMMAND_MISSING`, `QA_EXECUTION_EXIT_CODE_UNKNOWN`). A value that starts with `-` needs the `--command=<value>` or `--exit-code=<value>` form. The `--command` value is written as is, so leave out tokens and other secrets.
+- The exit code is one value for the whole run, not per AC. If any test failed it is non-zero, and the audit does not count the `PASS` ACs (`QA_EXECUTION_EXIT_CODE_MISMATCH`).
+
+### Minimal input with correct matching and fewer reasons
+
+This is synthetic teaching data, not evidence of a real QA run. Save the XML as `junit.xml` and the mapping as `map.json`.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="ignored-root">
+  <testsuite name="api" timestamp="2026-12-18T10:00:00+09:00">
+    <testsuite name="auth">
+      <testcase name="returns 200" classname="legacy.AuthTest"/>
+    </testsuite>
+  </testsuite>
+</testsuites>
+```
+
+```json
+{ "AC-1": ["api > auth > returns 200"] }
+```
+
+The unqualified name also matches, but can match multiple tests. The classname-based key does not match and yields `NOT_RUN`. Converter exit code 0 does not mean matching succeeded; inspect `verification[].status` and `gaps.items`.
+
+The zoned timestamp makes `--started-at` unnecessary. The values below come from synthetic run metadata; this command does not run tests.
+
+```bash
+node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map map.json --junit junit.xml \
+  --repository example/synthetic-qa --revision aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+  --command 'python -m unittest fixture_auth' --exit-code 0 --output qa-evidence.json
+```
+
+For real QA, pass the recorded test command, exit code, and target revision. Supply tasks when running QA Flow. After conversion, fill only fields supported by the original execution records.
+
+| Field                                                                   | Reason that can be cleared                                                                                                        |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `expected.value`                                                        | `QA_TARGET_EXPECTED_MISSING`                                                                                                      |
+| `expected.source`, `sourceRef`, and the actual source artifact and hash | `QA_TARGET_EXPECTED_SOURCE_MISSING`; unresolved or untrusted sources still produce reasons                                        |
+| `verification[].basis`                                                  | `QA_VERIFICATION_BASIS_MISSING`                                                                                                   |
+| `attempts[].assertions`                                                 | `QA_VERIFICATION_ASSERTIONS_MISSING`; do not substitute the testcase count for actual assertions                                  |
+| `execution.runner`, `environment.os`                                    | `QA_EXECUTION_RUNNER_MISSING`, `QA_ENVIRONMENT_INCOMPLETE`; use the test execution environment, not the conversion host           |
+| `attempts[].command`, `exitCode`                                        | `QA_EXECUTION_COMMAND_MISSING`, `QA_EXECUTION_EXIT_CODE_UNKNOWN`; missing run time must be addressed first if there is no attempt |
+
+Artifact resolution and matching hashes, as well as a matching observed clean HEAD, are also needed. `QA_CONTROL_MISSING` is record-only; do not invent a control run.
+
+In production, the first version cannot clear `QA_AC_POPULATION_UNKNOWN` or `QA_INDEPENDENCE_UNKNOWN` from user evidence. It also receives no trusted source IDs, so a resolved sourced reference still yields `QA_TARGET_EXPECTED_SOURCE_UNTRUSTED`. On hosts that cannot open artifacts, `QA_ARTIFACT_UNRESOLVED` and `QA_TARGET_EXPECTED_SOURCE_UNRESOLVED` may remain. Do not minimize the code count by inventing evidence.
+
+The synthetic run metadata specifies `unittest` on `windows`, one passing assertion, and basis `verified`. For the sample expected-value source, save this one line with a final LF as `spec.txt`.
+
+```text
+SYNTHETIC pre-change specification: a valid token returns HTTP 200.
+```
+
+This is the supplemented evidence JSON. The hashes come from the exact fixture bytes; recompute them if the files change. After supplementing fields, update only the corresponding missing-field notes in gaps and retain genuine gaps.
+
+```json
+{
+  "schemaVersion": "1",
+  "target": {
+    "repository": "example/synthetic-qa",
+    "subjectRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "acceptanceCriteria": [
+      {
+        "id": "AC-1",
+        "expected": {
+          "value": "a valid token returns HTTP 200",
+          "source": "sourced",
+          "sourceRef": "spec"
+        }
+      }
+    ]
+  },
+  "verification": [
+    {
+      "acId": "AC-1",
+      "status": "PASS",
+      "attempts": [
+        {
+          "startedAt": "2026-12-18T10:00:00+09:00",
+          "status": "PASS",
+          "logRef": "junit",
+          "assertions": {
+            "total": 1,
+            "passed": 1
+          },
+          "command": "python -m unittest fixture_auth",
+          "exitCode": 0,
+          "exitCodeSource": "Given by the caller as the exit code of the whole test run, not of this AC"
+        }
+      ],
+      "basis": "verified"
+    }
+  ],
+  "artifacts": {
+    "refs": [
+      {
+        "id": "junit",
+        "root": "repository",
+        "path": "junit.xml",
+        "sha256": "ea6b90701180567e05f50ae09399e969c428279923a1d674efe1ade59a3df5ff"
+      },
+      {
+        "id": "spec",
+        "root": "repository",
+        "path": "spec.txt",
+        "sha256": "6b081685fa39ccd93abc0461f87c5dd5aa336ce4bb501d162e8ddf689ae7d6e0"
+      }
+    ]
+  },
+  "gaps": {
+    "items": [
+      "Synthetic example: supplied fields from synthetic run metadata; not evidence of an actual QA run.",
+      "AC-1 matched 1 testcases: api > auth > returns 200"
+    ]
+  },
+  "execution": {
+    "runner": "unittest"
+  },
+  "environment": {
+    "os": "windows"
+  }
+}
+```
+
+In a repository checkout, `node --test tests/qa-minimal-input.test.mjs` audits the matching synthetic fixtures. The matching revision and clean host observation are also synthetic.
+
+| Audit path                                                           | Remaining reason codes                                                                                                  |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Production audit function on Linux                                   | `QA_AC_POPULATION_UNKNOWN`, `QA_INDEPENDENCE_UNKNOWN`, `QA_ARTIFACT_UNRESOLVED`, `QA_TARGET_EXPECTED_SOURCE_UNRESOLVED` |
+| Unit test assuming resolved artifacts                                | `QA_AC_POPULATION_UNKNOWN`, `QA_INDEPENDENCE_UNKNOWN`, `QA_TARGET_EXPECTED_SOURCE_UNTRUSTED`                            |
+| Unit test also assuming trusted provenance (not the production path) | `QA_AC_POPULATION_UNKNOWN`, `QA_INDEPENDENCE_UNKNOWN`                                                                   |
+
+All have `accepted: true` and `verified: false`. `QA_CONTROL_MISSING` is record-only. Do not self-report trust or independence to reduce the count to two. Actual environments or revisions may add reasons.
+
+## Run it all with `/river-review:qa` (Claude Code)
+
+In Claude Code one command builds the evidence, runs the audit and the completion assessment, and summarizes them. Run your tests first and keep the JUnit XML; the command does not run tests.
+
+```text
+/river-review:qa --junit junit.xml --map map.json --tasks tasks.md --started-at 2026-12-11T01:02:03Z
+```
+
+- `--entry review-qa-only` skips the code review. The default is `review-qa`.
+- Without `--started-at`, no attempts are written for tests that have no usable zoned `timestamp` in the JUnit report. The command never fills in a time.
+- `--command 'npm test'` and `--exit-code 0` are handed to the converter. When omitted they are not passed, and the command never guesses them. The `--command` value is only recorded, not run. Their meaning and cautions are the same as in [Build it from a skeleton or JUnit XML](#build-it-from-a-skeleton-or-junit-xml).
+- For `--exit-code`, give the number the test command itself returned, not one read through a pipe. Variables such as `$status` are not expanded in slash command arguments.
+- Without `--repository owner/name`, it is taken from `git remote get-url origin`; if that fails, the command asks.
+- When the JUnit XML is outside the repository, the command passes its directory to the audit as `--qa-artifacts`. A directory that contains the repository (as with `../junit.xml`) cannot be used; put the file in a directory of its own.
+- Output goes to `.river/qa/<UTC time>/` as `qa-evidence.json`, `qa-audit.json`, and `qa-completion.json`. The evidence holds the `--command` value as is, so do not commit `.river/qa/`.
+- The summary (the state of each AC, the completion assessment, and the next steps) is written in Japanese.
+
+Codex does not receive slash commands. In Codex, ask the agent to follow the steps below.
+
 ## Run it
 
 `<plugin root>` is the directory the plugin is installed in. When you ask an agent to run it, the river-review skill finds the plugin root the same way it finds its own SKILL.md. Run this in the repository under review:
@@ -54,6 +231,7 @@ node "<plugin root>/scripts/plugin-river.mjs" run . \
 
 - `--entry review-qa` reviews the change and judges the QA. `--entry review-qa-only` runs no code review and refuses `--output json`.
 - Without `--artifact tasks=<file>`, the QA Flow stops on a missing required input and produces no completion assessment (stderr says why). Write the tasks file as GFM task lines (`- [ ]` / `- [x]`).
+- If you built the evidence with `--artifact-root artifacts`, pass the directory that holds the JUnit XML as `--qa-artifacts <dir>`. Without it the reference stays unresolved (`QA_ARTIFACT_UNRESOLVED`).
 - `--qa-audit-output` and `--qa-completion-output` must name paths that do not exist yet.
 - The launcher only runs the bundled CLI with the plugin root as `RIVER_REPO_ROOT`.
 

@@ -1,0 +1,59 @@
+{
+  "executionId": "C1-t3-p2",
+  "caseId": "C1",
+  "trial": 3,
+  "pass": 2,
+  "commit": "166990786",
+  "instructionDigest": "126c1428e5953e309a2594840990873ce1eecb175196612504d072b065aed69f",
+  "status": "completed",
+  "findings": [
+    {
+      "ruleId": "review",
+      "file": "src/cli/commands/run.mjs",
+      "line": 450,
+      "severity": "minor",
+      "message": "`run --baseline` calls `diffReviews` with only `currentCoverage` and never passes `currentLlmNotExecuted`, so it misses the #2467 fix on this path.",
+      "evidence": "In `formatBaselineDiff`, `diffReviews(prevFindings, result?.findings ?? [], { currentCoverage: result?.reviewCoverage ?? null })` omits `currentLlmNotExecuted`. When no unit reached the LLM there is no `reviewCoverage`, so coverage normalizes to `unknown` and every baseline finding is reported as `resolved`, the same over-claim this commit fixes in `runs diff`. This assumes the live `result` carries the not-executed fact that `buildRunRecord` later saves as `llmNotExecuted`; that is not visible in the given material."
+    }
+  ],
+  "exitCode": 0,
+  "tokens": 16667,
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 1493,
+    "cache_read_input_tokens": 14378,
+    "output_tokens": 794,
+    "output_tokens_details": {
+      "thinking_tokens": 473
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 1493,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 794,
+        "cache_read_input_tokens": 14378,
+        "cache_creation_input_tokens": 1493,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 1493
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "ms": 8689,
+  "numTurns": 1,
+  "costUsd": 0.030707599999999998,
+  "model": ["claude-opus-5-5"]
+}
