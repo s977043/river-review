@@ -16,8 +16,7 @@ ADR-017 を Accepted にする条件の 1 つ目「ADR-004 の再参入条件 1�
 
 ADR-017 D2（`docs/adr/017-qa-evidence-intake.md:73-98`）の次の 2 つの解釈で表を作っています。
 どちらも ADR-017 の承認者が判断する事項で（`:85-90`）、2026-11-20 にリポジトリの持ち主（承認者）が承認しました（承認は PR #2934 の本文に記録）。
-ADR-017 の Status（`:7-11`）は、この 2 つの承認を明示的に求めています。
-承認を ADR-017 の本文へ反映すること（Status の更新）と、ADR-004 に注記を加えるかの判断は、`docs/adr/**` が崖（ADR-016）なので人間が行います。この文書は ADR の本文を変えません。
+この 2 つの承認は、ADR-017 の Status（`:7-11`）に反映済みです。ADR-004 には注記を加えません（ADR-017 の `:90`）。
 
 - 条件 1 は「registry 追加とスキーマ拡張」に加えて、QA 証拠を available にする入力の配線を含む
 - 条件 2 の「`NO_REVIEW` へ退避」は、既存の入力不足の skip で skill が選ばれず、その理由が利用者の見る出力に残ることを指す。理由の文字列は `runners/core/review-runner.mjs` の `missingInputContexts`（`:86-91`）をもとに `:130-132` で作られる `missing inputContext: qaEvidence`
@@ -36,7 +35,7 @@ API キーは使いません。LLM を呼ぶ経路は、プレースホルダの
 | 2    | 視覚入力が無い環境で `NO_REVIEW` へ退避            | 証拠なしの既定の text 出力に `- qa-evidence-consistency: missing inputContext: qaEvidence` が出て、`Selected skills` には出ない                                                              | `the default text output lists the skip and its reason`                                     | pass   |
 | 2    | 同上（理由が出力に残る）                           | `--output json --debug` では、stderr の `Skipped skills detail:` に同じ行が出る。stdout の JSON 成果物には skip の一覧が無い                                                                 | `--debug with --output json writes the skip and its reason to stderr`                       | pass   |
 | 2    | 同上（キーなし）                                   | キーが無いと LLM 必須の skip が先に効き、CLI に出る理由は `LLM disabled: ...` になる。入力不足の理由は計画の層（同じリポジトリをキーありで `planLocalReview` した `plan.skipped`）で確かめる | `without an API key the CLI shows the LLM-only skip, and the plan layer the missing input`  | pass   |
-| 2    | GitHub Action 経路など                             | Action 経路は未配線。`runners/github-action/action.yml` に QA 証拠の入力が無い                                                                                                               | なし（T12 で配線し、そのとき同じ観測のテストを Action 経路に足す）                          | 未検証 |
+| 2    | GitHub Action 経路など                             | Action 経路は未配線。`runners/github-action/action.yml` に QA 証拠の入力が無い                                                                                                               | なし（ADR-017 の対象外。配線するときに、同じ観測のテストを Action 経路に足す）              | 対象外 |
 
 キーなしの行は、CLI からは入力不足の理由が見えないという事実を記録するものです。
 キーなしの実行で利用者に見えるのは `LLM disabled` の skip で、QA の skill が選ばれない点は同じです。
@@ -44,8 +43,8 @@ API キーは使いません。LLM を呼ぶ経路は、プレースホルダの
 ## GitHub Action 経路
 
 ADR-017 は条件 2 に GitHub Action 経路を含め（`docs/adr/017-qa-evidence-intake.md:78`）、Rollout で「理由は GitHub Action 経路の出力（review の成果物）に残る」ことを検証の対に挙げています（`:262`）。
-現状の Action 経路には QA 証拠を渡す入力が無く、`action.yml` は崖（ADR-016）なので、この変更では触っていません。
-Action 経路は T12 で配線し、そのとき次の 2 つを Action の成果物について足します。
+現状の Action 経路には QA 証拠を渡す入力が無く、対になる検証ができません。そのため ADR-017 は Accepted の対象をローカル CLI の経路に限っています（Status）。
+Action 経路を配線するときは、次の 2 つを Action の成果物について足します。
 
 - QA 証拠の無いとき: skill は選ばれず、その理由は review の成果物に残る
 - QA 証拠のあるとき: skill は選ばれる

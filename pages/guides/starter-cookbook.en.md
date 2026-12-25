@@ -107,7 +107,7 @@ Promote a rule to a custom Skill only when it recurs often enough that you want 
 4. Compare changes through regression evals.
 5. Use suppression and Run store data to tune false positives in real usage.
 
-See [Representative Skills](./representative-skills.en.md) for real fixtures and expected outputs. Browse all available Skills in the [Skills Catalog](../reference/skills-catalog.md).
+See [Representative Skills](./representative-skills.en.md) for real fixtures and expected outputs. Browse all available Skills in the [Skills Catalog](../reference/skills-catalog.en.md).
 
 ## Metrics to inspect after adoption
 
@@ -117,6 +117,6 @@ Measure whether review judgment improved, not merely whether the tool was instal
 - Suppression trends: Run store / suppression analytics
 - False positives: fixture / guard cases / per-skill eval
 - Execution cost: [Cost estimation and optimization](./cost-estimation.en.md)
-- Overall trends: [Dashboard](../dashboard.md)
+- Overall trends: [Dashboard](../dashboard.en.md)
 
 Use those results to decide whether a Skill should be expanded, narrowed, or retired.

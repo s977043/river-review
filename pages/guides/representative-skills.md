@@ -122,7 +122,7 @@ dependencies: [test_runner, coverage_report]
 
 ### fixture の例
 
-このスキルは fixture ファイルではなく判定の手がかり（Heuristics）で検出します。代表的な手がかりは次のとおりです。
+このスキルにも `fixtures/` に 2 件の fixture がありますが、ここでは判定の手がかり（Heuristics）の代表例を示します。
 
 - 新しい条件分岐やガードが追加されたのに、対応するテストがない
 - 例外処理やエラーリターンに対するアサーションが見当たらない

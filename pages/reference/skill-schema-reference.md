@@ -8,24 +8,16 @@ River Review のすべてのスキルは、以下の JSON スキーマに準拠�
 
 ## 必須フィールド
 
-| フィールド  | 説明                                                               |
-| ----------- | ------------------------------------------------------------------ |
-| id          | 一意のスキル識別子（ディレクトリ名と一致させる）                   |
-| name        | 人間が読めるスキル名                                               |
-| description | スキルが何をチェックするか                                         |
-| category    | core / upstream / midstream / downstream（ルーティングの第一キー） |
-| applyTo     | ファイルのグロブパターン                                           |
-
-`category` がルーティングの第一キーで（トップレベルで）必須です。`phase`（`upstream` / `midstream` / `downstream`）は後方互換のため残る任意フィールドで、新規スキルでは `category` を使います。`phase` / `applyTo` はトップレベルまたは `trigger` 内に書けます（両方指定した場合はトップレベルが優先）。
+必須フィールド、`id` の付け方、読み込み時の正規化は [スキルスキーマ概要](./skill-schema.md#required-fields) にまとめています。
 
 ## 例
 
 ```yaml
 ---
-id: rr-python-sqlinj-v1
+id: python-sqlinj
 name: Python SQL Injection Check
 description: Python コード内の SQL インジェクションパターンを検出する
-phase: midstream
+category: midstream
 applyTo:
   - '**/*.py'
 tags: ['security', 'owasp']
@@ -37,9 +29,10 @@ tags: ['security', 'owasp']
 
 ```yaml
 ---
-id: rr-python-sqlinj-v2
+id: python-sqlinj
 name: Python SQL Injection Check
 description: Python コード内の SQL インジェクションパターンを検出する
+category: midstream
 trigger:
   phase: midstream
   files:
@@ -53,10 +46,10 @@ tags: ['security', 'owasp']
 
 スキルのフィールドは、[Progressive Disclosure](../explanation/progressive-disclosure.md) の 3 段階に対応しています。
 
-| Stage           | タイミング     | フィールド                                                                                                                                 |
-| --------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1: Metadata     | 常時（起動時） | `id`, `name`, `description`, `phase`, `applyTo`, `tags`, `severity`, `inputContext`, `outputKind`, `modelHint`, `dependencies`, `priority` |
-| 2: Instructions | スキル選択後   | `body`（Markdown 本文）                                                                                                                    |
-| 3: References   | レビュー実行時 | `prompt.system`, `prompt.user`, `fixtures/`, `golden/`, Riverbed Memory entries                                                            |
+| Stage           | タイミング     | フィールド                                                                                                                                             |
+| --------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1: Metadata     | 常時（起動時） | `id`, `name`, `description`, `category`, `phase`, `applyTo`, `tags`, `severity`, `inputContext`, `outputKind`, `modelHint`, `dependencies`, `priority` |
+| 2: Instructions | スキル選択後   | `body`（Markdown 本文）                                                                                                                                |
+| 3: References   | レビュー実行時 | `prompt.system`, `prompt.user`, `fixtures/`, `golden/`, Riverbed Memory entries                                                                        |
 
 Stage 1 のフィールドはフィルタリングとルーティングに使用され、Stage 2 以降は LLM プロンプトの構築に使用されます。ローダーは Stage 1 のメタデータのみでスキル選択を完了できるように設計されています。

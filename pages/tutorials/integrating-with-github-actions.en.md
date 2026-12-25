@@ -33,6 +33,8 @@ jobs:
 
 > Pin to a release tag such as `@v1.22.0` for stability.
 
+This example uses `dry_run: true` (the default), so it calls no LLM and does not use `OPENAI_API_KEY`. Check the wiring first, then change it to `dry_run: false` when you switch to an LLM review.
+
 ## 2. Keep credentials out of the flow
 
 - By default, River Review doesn't require credentials or API keys.
@@ -40,7 +42,7 @@ jobs:
 
 ## 3. Tune for phases
 
-- Tag skills with `phase: upstream|midstream|downstream`.
+- Set `category: upstream|midstream|downstream` in the skill frontmatter (`category` is the primary routing key; `phase` remains for backward compatibility).
 - Use path filters in your workflow to restrict when the reviewer runs, if needed.
 
 ## 4. Validate on every push

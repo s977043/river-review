@@ -56,7 +56,7 @@ jobs:
 
 The Action loads the skills bundled with it (under `skills/`), so it works without any skills in your repository.
 
-When you want to add your team's own checks, see [Creating your first skill](./creating-your-first-skill.en.md).
+To add your team's own rules, write them in `.river/rules.md` in your repository. See [Prepare for team use](../guides/plugin/team-setup.en.md) for what to write.
 
 ---
 

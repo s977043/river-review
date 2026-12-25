@@ -447,7 +447,7 @@ export async function planLocalReview({
     } else if (!llmEnabled) {
       plannerSkipped = isOfflineMode()
         ? 'offline (rules-only) mode enabled'
-        : 'AI API key (ANTHROPIC_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY) not set';
+        : 'AI API key (OPENAI_API_KEY or RIVER_OPENAI_API_KEY) not set';
     } else {
       planner = createOpenAIPlanner();
     }

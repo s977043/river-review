@@ -5,8 +5,9 @@ In River Review, checks for each phase are added as "skills". Skills are defined
 ## Basic Rules
 
 - Focus on one perspective per skill (e.g., security, performance, pre-release checks).
-- Required fields: `id` / `name` / `description` / `phase` / `applyTo`.
-- Set `phase` to `upstream`, `midstream`, or `downstream`, and match the directory structure (e.g., `skills/midstream/`).
+- Follow [Skill Schema](../reference/skill-schema.en.md#required-fields) for the required fields and how to name the `id`.
+- Write `category` (`core` / `upstream` / `midstream` / `downstream`) and place the file at `skills/<category>/<id>/SKILL.md` (e.g., `skills/upstream/architecture/SKILL.md`). For the steps, see [Adding a Skill](../guides/add-new-skill.en.md).
+- You do not need to write `phase`. The loader derives it from `category`.
 
 ## Sample
 
@@ -15,7 +16,7 @@ In River Review, checks for each phase are added as "skills". Skills are defined
 id: architecture
 name: Architecture Consistency Check
 description: Verify alignment with ADRs and design guides in the upstream phase.
-phase: upstream
+category: upstream
 applyTo:
   - 'docs/adr/**/*.md'
 severity: major
@@ -27,4 +28,4 @@ tags: [architecture, decision-record]
 - Check if the impact scope and risks are explicitly stated.
 ```
 
-After saving, you can run `scripts/rr_validate_skills.py --phase upstream` to perform schema validation and phase-specific loading.
+After saving, run `npm run skills:validate` to perform schema validation.

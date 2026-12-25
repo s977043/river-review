@@ -87,6 +87,9 @@ for (const [pathName, reviewers] of [
       assert.doesNotMatch(markdown, /結果\(スコア\)/);
       assert.doesNotMatch(markdown, /マージ前に対応が必要な指摘はありません/);
       assert.match(markdown, /LLM (レビュー未設定|による意味レビューは未実行)/);
+      if (!reviewers) {
+        assert.match(markdown, /（`OPENAI_API_KEY` \/ `RIVER_OPENAI_API_KEY` のどちらも未設定）/);
+      }
       assert.match(markdown, /### 判断が必要な項目/);
       assert.match(markdown, /- LLM による意味レビュー: \*\*未実行\*\*/);
     });

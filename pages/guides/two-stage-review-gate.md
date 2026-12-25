@@ -4,16 +4,14 @@ River Review は「PR 前のローカルセルフレビュー」と「PR 後の�
 
 ## 全体像
 
-```text
-実装
-  ↓  PR 前（ローカル・ノイズ除去）
-river run .            ← 差分の品質・リスクをセルフレビュー
-  ↓  PR 作成
-GitHub Actions         ← PR 後の自動レビュー（コメント投稿）
-  ↓  仕様整合
-river review plan / exec ← plan・要件と diff の整合を確認
-  ↓
-人間レビュー
+実装から人間レビューまでに、PR 前のローカルレビュー、PR 後の自動レビュー、仕様整合の確認を順に通します。
+
+```mermaid
+flowchart TD
+  A["実装"] -->|PR 前| B["river run .<br/>差分のセルフレビュー"]
+  B -->|PR 作成| C["GitHub Actions<br/>PR 後の自動レビュー"]
+  C -->|仕様整合| D["river review plan / exec<br/>plan・要件と diff の整合"]
+  D --> E["人間レビュー"]
 ```
 
 ## PR 前: ローカルセルフレビュー
@@ -41,7 +39,7 @@ PR の作成・更新時に自動でレビューし、結果を PR コメント�
 差分が要件・計画と整合しているかは SDLC ゲートで確認します。
 
 ```bash
-river review plan   # 上流アーティファクト（plan / pbi-input 等）からレビュー計画を生成
+river review plan --plan-only   # 上流アーティファクト（plan / pbi-input 等）からレビュー計画を生成
 river review exec   # 計画に沿ってレビューを実行
 ```
 

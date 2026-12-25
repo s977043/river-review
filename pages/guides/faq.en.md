@@ -4,6 +4,8 @@ title: FAQ (Common Pitfalls)
 
 Summarizing common fatal mistakes: Symptom -> Cause -> Fix -> Check Command.
 
+In a clone of the repository with `npm ci` done, run the `river ...` commands on this page as `npm run river -- ...` (for example, `npm run river -- doctor .`). No npm package is published.
+
 ## 1) Review not running in PR (fork PR secrets)
 
 - Symptom:
@@ -33,7 +35,7 @@ Summarizing common fatal mistakes: Symptom -> Cause -> Fix -> Check Command.
 ## 3) Planner specified but skipped
 
 - Symptom:
-  - `Planner: order skipped (OPENAI_API_KEY...)` displayed.
+  - `Planner: order skipped (AI API key (OPENAI_API_KEY or RIVER_OPENAI_API_KEY) not set)` displayed.
 - Cause:
   - `OPENAI_API_KEY` (or `RIVER_OPENAI_API_KEY`) not set.
   - `dry_run: true` (external call suppression).
