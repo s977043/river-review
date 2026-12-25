@@ -161,7 +161,13 @@ tests:
 
 ### 1. 作成
 
-ひな形 `skills/_template.md` を `skills/<category>/<id>/SKILL.md` にコピーします。
+対話式のコマンドで、`skills/<phase>/<id>/` に `SKILL.md` と `prompt/`・`eval/` などを生成します。
+
+```bash
+npm run create:skill
+```
+
+`SKILL.md` だけで足りるとき、または `core` に置くときは、ひな形 `skills/_template.md` を `skills/<category>/<id>/SKILL.md` にコピーします。
 
 ```bash
 mkdir -p skills/midstream/my-skill
@@ -637,7 +643,7 @@ npm run skills:validate
 ## 次のステップ
 
 1. **既存スキルを探索する**—`skills/`ディレクトリで例を確認する
-2. **最初のスキルを作成する**—`skills/_template.md`をコピーして始める
+2. **最初のスキルを作成する**—`npm run create:skill`を使用する
 3. **フィクスチャーでテストする**—テストケースを追加し`promptfoo eval`を実行する
 4. **チームと共有する**—スキルはプロジェクト間で共有可能
 

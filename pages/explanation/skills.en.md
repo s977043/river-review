@@ -161,7 +161,13 @@ See also [Skill Lifecycle](./skill-lifecycle.md) for a deeper walkthrough.
 
 ### 1. Create
 
-Copy the template `skills/_template.md` to `skills/<category>/<id>/SKILL.md`.
+The interactive command generates `SKILL.md`, `prompt/`, `eval/`, and related files under `skills/<phase>/<id>/`.
+
+```bash
+npm run create:skill
+```
+
+If `SKILL.md` alone is enough, or the skill belongs in `core`, copy the template `skills/_template.md` to `skills/<category>/<id>/SKILL.md` instead.
 
 ```bash
 mkdir -p skills/midstream/my-skill
@@ -642,7 +648,7 @@ npm run skills:validate
 ## Next Steps
 
 1. **Explore existing skills** - Browse `skills/` for examples
-2. **Create your first skill** - Start by copying `skills/_template.md`
+2. **Create your first skill** - Use `npm run create:skill`
 3. **Test with fixtures** - Add test cases and run `promptfoo eval`
 4. **Share with your team** - Skills are shareable across projects
 
