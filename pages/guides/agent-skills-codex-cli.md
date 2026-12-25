@@ -72,7 +72,7 @@ instruction: |
 ## 2. ディレクトリ構成の推奨
 
 - `skills/core/` 既定で読み込むスキル群
-- `skills/<stream>/community/` 外部/ライブラリ特化のスキル（例: `skills/midstream/community/`）
+- `skills/<stream>/<skill-id>/` 各フェーズのスキル。外部/ライブラリ特化のスキルも同じ場所に置き、`tags` に `community` を付ける
 - `skills/private/` プロジェクト固有のスキル
 - `skills/agent-skills/` Agent Skills 仕様のパッケージ群（`SKILL.md` + `references/`、River Review の検証対象外）
 - テスト用フィクスチャは `tests/fixtures/skills/` などに分離して管理
@@ -95,7 +95,7 @@ CI でも同コマンドを実行し、破損したマニフェストを弾く�
 
 ## 5. 既存スキルとの互換性チェックリスト
 
-- 必須フィールド（`id` `name` `description` `phase` `applyTo/files`）を満たす。
+- [必須フィールド](../reference/skill-schema.md#required-fields)を満たす。
 - `phase` の複数指定に合わせ、Runner 側でフェーズ判定が行われる（`matchesPhase`）。
 - Markdown/YAML いずれの形式でも `instruction`（本文）が正しく取り出せる。
 - 新しいエイリアス・拡張フィールドは既存のツールが無視しても破綻しない。

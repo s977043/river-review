@@ -13,7 +13,7 @@ title: AI 駆動開発プレイブック（エージェント向け）
 2. **JSON を読む（人間向け text は読まない）。** `--output json` を使い、`river run` は `issues[]` / `summary.issueCountBySeverity`、`river review` は `findings[]` を構造化データとして消費する。`--output markdown` は人間（PR コメント）向けの読みやすい形式。機械判断用の `decision`（verdict）は JSON 出力にも含まれる。
 3. **exit code と重大度で分岐する。** `--fail-on <severity>` を付けると finding の重大度が exit code（1=fail / 2=warn / 0=pass）になる（`river run` / `river review` 両対応）。エージェントは exit code、または `summary.issueCountBySeverity` の件数で「次へ進む / 修正する / 人間にエスカレーション」を機械判断する。
 4. **決定論ルーティングを信頼する。** どの skill が選ばれ／除外されたかは `--debug` の `selectedSkills` / `skippedSkills`（理由付き）で確認できる。フェーズ・対象パス・入力コンテキストで決まり、毎回再現する。
-5. **実行モデルを理解する（通常 LLM キーは不要）。** あなた（エージェント）がスキル / サブエージェントを読み込み**自分のモデルでレビューするなら、River Review 用の LLM キーは不要**。本ページの `river run` / `river review` コマンドは、エージェントが River Review を**外部ツールとして呼ぶヘッドレス経路**である。その場合だけ LLM キー（`ANTHROPIC_API_KEY` 等）が要る（機械的チェックの 12 観点はキー無しでも動き、`--offline` で明示的に rules-only 実行もできる）。詳細は [River Review とは § 実行モデル](../explanation/what-is-river-review.md)。
+5. **実行モデルを理解する（通常 LLM キーは不要）。** あなた（エージェント）がスキル / サブエージェントを読み込み**自分のモデルでレビューするなら、River Review 用の LLM キーは不要**。本ページの `river run` / `river review` コマンドは、エージェントが River Review を**外部ツールとして呼ぶヘッドレス経路**である。その場合だけ LLM キー（`OPENAI_API_KEY` または `RIVER_OPENAI_API_KEY`）が要る（機械的チェックの 12 観点はキー無しでも動き、`--offline` で明示的に rules-only 実行もできる）。詳細は [River Review とは § 実行モデル](../explanation/what-is-river-review.md)。
 
 ## AI 駆動開発ループにおける River Review の位置
 
@@ -78,7 +78,7 @@ river run . --base main --fail-on critical --warn-on major --output markdown \
   --output-file ./review.md
 ```
 
-- **exit code**: findings の判定は `--fail-on` / `--warn-on` を指定した場合のみ 0 以外になる。`0`=pass / `1`=fail（`--fail-on` 以上）/ `2`=warn（`--warn-on` 以上かつ `--fail-on` 未満）。**`--fail-on` を省略すると findings があっても正常終了は exit 0**（機械判断には `summary.issueCountBySeverity` を直接読む方式が確実）。usage error（未知オプション・値欠落など）と実行エラーは指定と無関係に exit 1（#1709）。**エージェントは exit code で分岐**（fail なら修正へ戻る、pass なら PR 続行）。
+- **exit code**: レビュー結果の判定は `--fail-on` / `--warn-on` / `--gate` のいずれかを指定した場合のみ 0 以外になる。`0`=pass / `1`=fail（`--fail-on` 以上）/ `2`=warn（`--warn-on` 以上かつ `--fail-on` 未満）。`--fail-on` と `--warn-on` は片方だけ指定しても、もう片方に既定値（`critical` / `major`）が使われる。`--gate` は gate の判定を `1`（NO_GO）/ `3`（ESCALATE）で返す。**3 つとも省略すると findings があっても正常終了は exit 0**（機械判断には `summary.issueCountBySeverity` を直接読む方式が確実）。usage error（未知オプション・値欠落など）と実行エラーは指定と無関係に exit 1（#1709）。**エージェントは exit code で分岐**（fail なら修正へ戻る、pass なら PR 続行）。
 - `--output markdown` の結果を PR コメントへ投稿（人間レビュアー向け）。機械判断は exit code、人間提示は markdown、と使い分ける。
 - `--advisory-only` を付けると指摘は出すが常に exit 0（観測モード）。
 

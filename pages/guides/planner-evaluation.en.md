@@ -20,6 +20,44 @@
    Describe `skills` / `context` / `plan` / `expectedOrder` in `tests/fixtures/planner-eval-cases.json`.
    - If `plan` is unspecified, `expectedOrder` is used as the LLM response (for offline evaluation).
 
+   Example fixture (minimal):
+
+   ```json
+   [
+     {
+       "name": "midstream diff heavy",
+       "context": {
+         "phase": "midstream",
+         "changedFiles": ["src/foo.js"],
+         "availableContexts": ["diff", "fullFile"]
+       },
+       "skills": [
+         {
+           "id": "code-quality",
+           "name": "Code quality",
+           "phase": "midstream",
+           "applyTo": ["src/**/*.js"],
+           "inputContext": ["diff"],
+           "modelHint": "balanced"
+         },
+         {
+           "id": "tests",
+           "name": "Test suggestions",
+           "phase": "midstream",
+           "applyTo": ["src/**/*.js"],
+           "inputContext": ["diff", "tests"],
+           "modelHint": "high-accuracy"
+         }
+       ],
+       "plan": [
+         { "id": "code-quality", "reason": "diff size moderate" },
+         { "id": "tests", "reason": "touching logic needs tests" }
+       ],
+       "expectedOrder": ["code-quality", "tests"]
+     }
+   ]
+   ```
+
 2. Run evaluation
 
    ```bash
@@ -30,6 +68,21 @@
 
 3. Output
    - Summary (count, exactMatch/top1/coverage/MRR) and details for each case are printed to stdout.
+
+   Sample output (evaluating the default fixture):
+
+   ```text
+   Planner evaluation summary:
+   - cases: 2
+   - exactMatch: 50.0%
+   - top1Match: 50.0%
+   - coverage: 100.0%
+   - MRR: 0.750
+
+   Details:
+   * midstream diff heavy: expected=code-quality,tests,summary planned=code-quality,tests,summary top1=1 coverage=1.00
+   * missing tests context fallback: expected=code-quality,tests planned=tests,code-quality top1=0 coverage=1.00
+   ```
 
 ## Implementation Notes
 

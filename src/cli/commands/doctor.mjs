@@ -6,7 +6,8 @@
 // import depth differ from the original inline block. The shared render helpers
 // (printPlan / printExplain / printHintLines) live in src/cli/render.mjs.
 import { doctorLocalReview } from '../../lib/local-runner.mjs';
-import { isLlmEnabled } from '../../lib/utils.mjs';
+import { resolveOpenAIConfig } from '../../lib/openai-planner.mjs';
+import { isOfflineMode } from '../../lib/utils.mjs';
 import { MAX_DIFF_PREVIEW_LINES, printHintLines, printPlan, printExplain } from '../render.mjs';
 
 /**
@@ -26,7 +27,16 @@ export async function runDoctorCommand(parsed, targetPath) {
     availableDependencies: parsed.availableDependencies,
   });
 
-  const llmConfigured = isLlmEnabled();
+  // isLlmEnabled() also accepts Gemini / Anthropic keys, which the review path never reads.
+  const llmConfigured = !isOfflineMode() && Boolean(resolveOpenAIConfig().apiKey);
+  // Only the review skips on a non-OpenAI provider (review-engine.mjs); the planner ignores it.
+  const provider = result.config?.model?.provider ?? 'openai';
+  const reviewStatus =
+    provider !== 'openai'
+      ? `provider ${provider} is not supported yet`
+      : llmConfigured
+        ? 'configured'
+        : 'not set';
 
   console.log(`River Review doctor
 Repo: ${result.repoRoot}
@@ -34,7 +44,7 @@ Base branch: ${result.defaultBranch}
 Merge base: ${result.mergeBase}
 Skills loaded: ${result.skillsCount}
 Project rules: ${result.projectRules ? 'present' : 'none'}
-LLM (review): ${llmConfigured ? 'configured' : 'not set'}
+LLM (review): ${reviewStatus}
 LLM (planner): ${llmConfigured ? 'configured' : 'not set'}
 Contexts: ${(result.availableContexts || []).join(', ') || 'none'}
 Dependencies: ${
@@ -43,9 +53,13 @@ Dependencies: ${
       : 'not specified (skip disabled)'
   }`);
 
+  if (provider !== 'openai') {
+    printHintLines(['Set `model.provider` to `openai` to enable headless LLM reviews.']);
+  }
+
   if (!llmConfigured) {
     printHintLines([
-      'Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `GOOGLE_API_KEY` to enable headless LLM reviews.',
+      'Set `OPENAI_API_KEY` or `RIVER_OPENAI_API_KEY` to enable headless LLM reviews.',
       'Mechanical (no-key) checks and `--dry-run` / `--offline` still work without one.',
     ]);
   }

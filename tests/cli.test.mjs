@@ -62,7 +62,7 @@ describe('river run - dry-run outputs', () => {
     assert.match(result.stdout, /River Review/);
     assert.match(
       result.stdout,
-      /LLM: LLM API key \(ANTHROPIC_API_KEY \/ OPENAI_API_KEY \/ GOOGLE_API_KEY\) not set/i
+      /LLM: LLM API key \(OPENAI_API_KEY \/ RIVER_OPENAI_API_KEY\) not set/i
     );
     assert.match(result.stdout, /Planner: off/i);
     assert.match(result.stdout, /Review comments/);
@@ -275,12 +275,70 @@ describe('river doctor', () => {
     const { dir, cleanup } = await createRepoWithSilentCatchChange();
     t.after(cleanup);
 
-    const result = await runCliInProcess(['doctor', '.', '--debug'], { cwd: dir });
+    const result = await runCliInProcess(['doctor', '.', '--debug'], {
+      cwd: dir,
+      env: {
+        OPENAI_API_KEY: undefined,
+        RIVER_OPENAI_API_KEY: undefined,
+        ANTHROPIC_API_KEY: undefined,
+        RIVER_ANTHROPIC_API_KEY: undefined,
+        GOOGLE_API_KEY: undefined,
+      },
+    });
     assert.strictEqual(result.code, 0, result.stderr);
     assert.match(result.stdout, /River Review doctor/);
     assert.match(result.stdout, /Skills loaded:/);
     assert.match(result.stdout, /Merge base:/);
+    assert.match(result.stderr, /Set `OPENAI_API_KEY` or `RIVER_OPENAI_API_KEY` to enable/);
     assert.match(result.stdout, /--- diff preview ---/);
+  });
+
+  for (const [name, env, status] of [
+    ['OPENAI_API_KEY', { OPENAI_API_KEY: 'dummy' }, 'configured'],
+    ['RIVER_OPENAI_API_KEY', { RIVER_OPENAI_API_KEY: 'dummy' }, 'configured'],
+    [
+      'OPENAI_API_KEY with RIVER_OFFLINE',
+      { OPENAI_API_KEY: 'dummy', RIVER_OFFLINE: '1' },
+      'not set',
+    ],
+    ['ANTHROPIC_API_KEY', { ANTHROPIC_API_KEY: 'dummy' }, 'not set'],
+    ['GOOGLE_API_KEY', { GOOGLE_API_KEY: 'dummy' }, 'not set'],
+  ]) {
+    test(`reports the LLM as ${status} with only ${name}`, async (t) => {
+      const { dir, cleanup } = await createRepoWithSilentCatchChange();
+      t.after(cleanup);
+
+      const result = await runCliInProcess(['doctor', '.'], {
+        cwd: dir,
+        env: {
+          OPENAI_API_KEY: undefined,
+          RIVER_OPENAI_API_KEY: undefined,
+          ANTHROPIC_API_KEY: undefined,
+          RIVER_ANTHROPIC_API_KEY: undefined,
+          GOOGLE_API_KEY: undefined,
+          RIVER_OFFLINE: undefined,
+          ...env,
+        },
+      });
+      assert.strictEqual(result.code, 0, result.stderr);
+      assert.ok(result.stdout.includes(`LLM (review): ${status}\nLLM (planner): ${status}\n`));
+      assert.equal(/to enable headless LLM reviews/.test(result.stderr), status === 'not set');
+    });
+  }
+
+  test('reports an unsupported model.provider for the review only', async (t) => {
+    const { dir, cleanup } = await createRepoWithSilentCatchChange();
+    t.after(cleanup);
+    writeFileSync(join(dir, '.river-review.json'), '{"model":{"provider":"anthropic"}}');
+
+    const result = await runCliInProcess(['doctor', '.'], {
+      cwd: dir,
+      env: { OPENAI_API_KEY: 'dummy', RIVER_OFFLINE: undefined },
+    });
+    assert.strictEqual(result.code, 0, result.stderr);
+    assert.match(result.stdout, /LLM \(review\): provider anthropic is not supported yet/);
+    assert.match(result.stdout, /LLM \(planner\): configured/);
+    assert.match(result.stderr, /Set `model\.provider` to `openai`/);
   });
 
   test('fails gracefully outside git repos', async (t) => {

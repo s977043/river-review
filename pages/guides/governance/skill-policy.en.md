@@ -58,7 +58,7 @@ Treat the following as stable contract; major version bump required for breaking
 
 ## Community → First-party Promotion (`recommended: true`)
 
-A skill placed under `community/` becomes a promotion candidate once it satisfies all of the conditions below.
+A skill with `community` in its `tags` becomes a promotion candidate once it satisfies all of the conditions below.
 
 ### Promotion Criteria
 

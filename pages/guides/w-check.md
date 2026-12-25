@@ -10,6 +10,22 @@
 - 人間レビュアーの指摘と AI レビューを照合し、ハルシネーション（架空コード参照）を除去したい
 - 複数の AI ツールを並列実行した結果を一元的にトリアージしたい
 
+各レビュアーの出力ファイルは `--ensemble` で 1 つの `review-external` にまとめられ、synthesis skill が PR 差分と照合したうえで 3 種類の verdict のいずれかを出します。
+
+```mermaid
+flowchart LR
+  F[".river/reviews/*.md<br/>各レビュアーの出力"] -->|--ensemble| E["review-external"]
+  S["review-self<br/>（任意）"] --> Y
+  E --> Y["synthesis skill<br/>重複排除・ハルシネーション検証"]
+  D["PR 差分"] -->|照合| Y
+  Y --> V["verdict"]
+  V --> M["merge-ready"]
+  V --> H["human-review"]
+  V --> B["block"]
+  classDef focal stroke-width:3px
+  class Y focal
+```
+
 ## クイックスタート
 
 W チェックを初めて使う場合は、以下の手順でゼロから動かせます。
@@ -59,11 +75,11 @@ W チェックを初めて使う場合は、以下の手順でゼロから動か
 
    synthesis skill が重複排除・ハルシネーション検証を行い、最終的に以下のいずれかの verdict を出力します:
 
-   | verdict        | 意味                                                     |
-   | -------------- | -------------------------------------------------------- |
-   | `merge-ready`  | confirmed な critical / major 指摘なし → マージ可        |
-   | `human-review` | 低確信度の指摘あり → 人間レビュー推奨                    |
-   | `block`        | confirmed な critical または major 指摘あり → マージ保留 |
+   | verdict        | 意味                                                                           |
+   | -------------- | ------------------------------------------------------------------------------ |
+   | `merge-ready`  | confirmed な critical / major 指摘なし → マージ可                              |
+   | `human-review` | confirmed な major 指摘あり、または判断が分かれる指摘が残る → 人間レビュー推奨 |
+   | `block`        | confirmed な critical 指摘が 1 件以上 → マージ保留                             |
 
    出力フォーマットの詳細は「[synthesis skill の出力例](#synthesis-skill-の動作)」を参照してください。
 
@@ -109,7 +125,7 @@ river review exec \
   --phase midstream
 ```
 
-`--artifact review-external` と `--ensemble` を同時に指定した場合は `--artifact review-external` が優先されます（`--ensemble` は無視され警告が出力されます）。
+`--artifact review-external` と `--ensemble` を同時に指定した場合は `--artifact review-external` が優先されます（`--artifact` が先にあれば `--ensemble` は無視され警告が出力され、後にあれば警告なしで上書きされます）。
 
 ## GitHub Actions での設定方法
 
@@ -158,7 +174,7 @@ jobs:
             --phase midstream \
             --ensemble .river/reviews/
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
 

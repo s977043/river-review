@@ -21,6 +21,19 @@ River Review is an OSS framework for keeping review criteria as **versioned, rep
 
 [Concept](https://river-review.the3396.com/explanation/concept-en/) / [Capabilities and execution](https://river-review.the3396.com/explanation/what-is-river-review-en/) / [Known limitations](https://river-review.the3396.com/reference/known-limitations.en/)
 
+## A sample finding
+
+This summarizes one finding expected in the sample review above. Each finding carries a severity, a location, evidence, and a suggested fix.
+
+```text
+[critical] src/api/users.js:8 (confidence: high)
+Invalid input returns HTTP 500. Requirement 3 of the plan calls for HTTP 400.
+Evidence: plan.md requirement 3 / res.status(500) in diff.patch
+Suggested fix: return res.status(400).json({ error: "invalid id" });
+```
+
+The tests pass, yet the change still departs from the plan. You write that judgment as a Skill and pin the expected findings with fixtures. See the [Representative Skills Showcase](https://river-review.the3396.com/guides/representative-skills.en/) and the [use-case recipes](https://river-review.the3396.com/use-cases/use-cases-index-en/) for more examples.
+
 ## Getting Started
 
 Sign in to Claude Code or Codex. In a Git repository, edit a tracked file and check the changes with `git diff`. Run slash commands inside Claude Code and `codex plugin` commands in your terminal.
@@ -48,6 +61,16 @@ Normal plugin usage **does not need an additional River Review LLM API key**. He
 
 For installation options and pinning, see [Install the plugin](https://river-review.the3396.com/guides/plugin/install.en/); for GitHub Actions setup, see the [five-minute Quickstart](https://river-review.the3396.com/guides/quickstart.en/). River Review is distributed via plugins and GitHub Actions, not npm publication. Contributors can run the in-repo CLI with `npm run river -- ...`.
 
+Before you install (Claude Code plugin):
+
+- **A hook rewrites your working tree**: after Write / Edit / MultiEdit, the adopting project's prettier formats changed files in place (`--write`). The Stop hook writes a Review Artifact to `$TMPDIR/river-review-task-checkpoint/` and does not write to the working tree.
+- **Disable**: run `claude plugin disable river-review@river-review-marketplace`.
+- **Uninstall**: run `claude plugin uninstall river-review@river-review-marketplace`.
+- **Files already formatted**: the hook keeps no copy of the content before formatting. Check them with `git diff` and revert them yourself if needed.
+- **What `/river-review:review-local` reviews**: uncommitted changes to tracked files. Untracked files are excluded until you `git add` them. Only when nothing is uncommitted, it runs `git fetch` and then reviews the diff of `origin/<default branch>...HEAD`.
+
+For the conditions under which the hooks run, see [Update, disable, and uninstall](https://river-review.the3396.com/guides/plugin/update-and-uninstall.en/); for the review target, see [Install the plugin](https://river-review.the3396.com/guides/plugin/install.en/).
+
 <!-- x-release-please-start-version -->
 
 Latest release: [v1.150.0](https://github.com/s977043/river-review/releases/latest)
@@ -59,8 +82,9 @@ Latest release: [v1.150.0](https://github.com/s977043/river-review/releases/late
 What you get (namespaced by plugin name):
 
 - Commands: `/river-review:setup-team`, `/river-review:review-local`, `/river-review:review-team`, `/river-review:challenge`, `/river-review:skill`, `/river-review:check`, `/river-review:pr`, `/river-review:qa` (Experimental QA evidence audit)
+- Skills: the orchestrator `river-review` plus `river-review-code`, `river-review-security`, `river-review-security-audit`, `river-review-performance`, `river-review-architecture`, `river-review-testing`, `river-review-frontend`, `river-review-docs`, `adversarial-review`, `review-team`, and `unknown-coverage-review`
 
-- Skills: the orchestrator `river-review` plus `river-review-code`, `river-review-security`, `river-review-security-audit`, `river-review-performance`, `river-review-architecture`, `river-review-testing`, `river-review-frontend`, `river-review-docs`, `adversarial-review`, `review-team`, and `unknown-coverage-review` — addressable as `/river-review:<skill-name>`
+Invoke a Skill as `/river-review:<skill-name>`. The Codex plugin distributes Skills only. [Commands, agents, and skills](https://river-review.the3396.com/guides/plugin/commands-and-skills.en/) describes each one.
 
 Before authoring custom Skills, try the [Starter Cookbook](https://river-review.the3396.com/guides/starter-cookbook.en/). Follow [Creating your first Skill](https://river-review.the3396.com/tutorials/creating-your-first-skill.en/) when your team needs a new review criterion.
 
@@ -68,20 +92,12 @@ Before authoring custom Skills, try the [Starter Cookbook](https://river-review.
 
 River Review does not run QA. It takes the results of QA that the host (you or your agent) ran, as an evidence JSON, and audits it for missing evidence, contradictions, and stale revisions ([ADR-017](docs/adr/017-qa-evidence-intake.md)). The feature is Experimental, and its format may change without notice.
 
-In the repository under review, create an evidence skeleton, then audit it with the CLI bundled in the plugin. The plugin bundles a version of the converter that writes the skeleton and runs without node_modules (it can also build the evidence from JUnit XML with `--map` and `--junit`).
-
-```bash
-node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --skeleton --repository owner/name \
-  --revision "$(git rev-parse HEAD)" --ac AC-1 --output ./qa-evidence.json
-node "<plugin root>/scripts/plugin-river.mjs" run . \
-  --qa-evidence ./qa-evidence.json --qa-audit-output ./qa-audit.json
-```
-
-In a clone of the River Review repository where you have run `npm ci`, you can use `scripts/qa-evidence-from-junit.mjs` with the same arguments and replace the second command with `npm run river -- run <target path> ...`. For now there is no way to pass the population of acceptance criteria, so no criterion is verified. Adding `--entry review-qa` and `--artifact tasks=<file>` produces the completion assessment, which comes out as `UNVERIFIED` or similar. Read the problems the audit found from the reason codes in the audit JSON (`reasonCodes` / `globalReasonCodes`). For how to find `<plugin root>` and how to read the output, see [Audit QA evidence from the plugin](https://river-review.the3396.com/guides/plugin/qa-evidence.en/).
+In Claude Code, try it with `/river-review:qa`. The plugin bundles the converter and the CLI. For now there is no way to pass the population of acceptance criteria, so no criterion is verified. For the commands, how to read the output, and the limits, see [Audit QA evidence from the plugin](https://river-review.the3396.com/guides/plugin/qa-evidence.en/).
 
 ## Documentation
 
 - **First run**: [Quickstart](https://river-review.the3396.com/guides/quickstart.en/)
+- **Deciding whether to adopt**: [AI code review tools compared](https://river-review.the3396.com/comparison/ai-code-review-tools-en/) / [Use-case recipes](https://river-review.the3396.com/use-cases/use-cases-index-en/)
 - **Team workflow**: [Two-stage review gate](https://river-review.the3396.com/guides/two-stage-review-gate.en/)
 - **GitHub Actions**: [GitHub Actions guide](https://river-review.the3396.com/guides/github-actions.en/)
 - **Skills and schemas**: [Skill Catalog](https://river-review.the3396.com/reference/skills-catalog.en/) / [Schema](https://river-review.the3396.com/reference/skill-schema.en/)

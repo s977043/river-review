@@ -6,6 +6,18 @@ River Review は Claude Code と Codex のプラグインとして配布され�
 
 Claude Code または Codex にログインします。Git リポジトリで追跡中のファイルを編集し、`git diff` で差分を確認してください。スラッシュコマンドは Claude Code 内で、`codex plugin` はターミナルで実行します。
 
+## 導入前に知っておくこと {#before-install}
+
+Claude Code 版は `hooks/hooks.json` で 2 つの hook を配布します。
+
+- **PostToolUse hook が作業ツリーを書き換える**: Write / Edit / MultiEdit の後に、導入先プロジェクトの prettier が変更ファイルを `--write` で整形する。プロジェクトに prettier が入っていなければ整形しない。
+- **Stop hook は作業ツリーに書かない**: Review Artifact を `$TMPDIR/river-review-task-checkpoint/` に出力する。環境変数 `RIVER_TASK_CHECKPOINT_HOOK=0` で止められる。
+- **無効化**: `claude plugin disable river-review@river-review-marketplace` を実行する。PostToolUse hook だけを止める設定は無い。
+- **アンインストール**: `claude plugin uninstall river-review@river-review-marketplace` を実行する。
+- **整形済みのファイル**: hook は整形前の内容を控えない。`git diff` で確認し、必要なら自分で戻す。
+
+hook の対象拡張子や動作条件は [更新・無効化・アンインストール](./update-and-uninstall.md) を参照してください。
+
 ## Claude Code
 
 ### 1. マーケットプレイスを追加する
@@ -43,6 +55,13 @@ claude plugin install river-review@river-review-marketplace
 ```text
 /river-review:review-local
 ```
+
+レビュー対象は次の条件で決まります。
+
+- 追跡中のファイルの未コミットの変更（`git diff` と `git diff --cached`）が対象になる。未追跡のファイルは `git add` するまで対象外である。
+- 未コミットの変更が無いときだけ、`origin/<デフォルトブランチ>...HEAD` の差分が対象になる。
+- このときはデフォルトブランチ名を `gh repo view` で調べ、`git fetch origin <デフォルトブランチ>` を実行するため、リモートと通信する。
+- 出力の 1 行目に、使った対象が書かれる。
 
 未コミットの差分がレビュー対象になっているか確認します。指摘があれば、ファイル名と行番号を `git diff` と照合し、説明どおりの影響があるか実際の動作で確かめてください。
 

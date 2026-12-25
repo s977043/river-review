@@ -34075,6 +34075,11 @@ function buildHumanDecisionSurface({ rendered, artifact, result }) {
   const blindSpots = Array.isArray(result?.teamLeadReport?.blindSpots)
     ? result.teamLeadReport.blindSpots
     : [];
+  // #3173: an area no role covers needs a person even when every role ran, so the
+  // "nothing needs attention" line must not sit above it. Display only.
+  const uncoveredAreas = Array.isArray(result?.teamLeadReport?.uncoveredAreas)
+    ? result.teamLeadReport.uncoveredAreas
+    : [];
 
   const actionRequiredCount = rendered?.expanded?.length ?? 0;
   const humanReviewRequired =
@@ -34098,11 +34103,13 @@ function buildHumanDecisionSurface({ rendered, artifact, result }) {
     failedUnitCount: failedUnits.length,
     timedOutUnitCount: timedOutUnits.length,
     blindSpotCount: blindSpots.length,
+    uncoveredAreaCount: uncoveredAreas.length,
     hasAttentionRequired:
       actionRequiredCount > 0 ||
       humanReviewRequired ||
       coverageIncomplete ||
       blindSpots.length > 0 ||
+      uncoveredAreas.length > 0 ||
       llmNotExecuted,
   };
 }
@@ -34148,6 +34155,10 @@ function formatHumanDecisionSurfaceMarkdown(surface) {
 
   if (surface.blindSpotCount > 0) {
     lines.push(`- 未実行のレビュー観点: **${surface.blindSpotCount} 件**`);
+  }
+
+  if (surface.uncoveredAreaCount > 0) {
+    lines.push(`- 担当ロールの無い領域: **${surface.uncoveredAreaCount} 件**`);
   }
 
   return `${lines.join('\n')}\n`;
@@ -34344,7 +34355,7 @@ function printMarkdownReport(result, phase) {
 ## River Review
 
 - フェーズ: \`${phase}\`
-- LLM レビュー未設定（\`ANTHROPIC_API_KEY\` / \`OPENAI_API_KEY\` / \`GOOGLE_API_KEY\` のいずれも未設定）のため静的チェックのみ実行し、**指摘はありません**。いずれか 1 つを設定すると LLM レビューが有効になり、リポジトリ固有の規約・差分スコープ等の観点でレビューします。${surface}
+- LLM レビュー未設定（\`OPENAI_API_KEY\` / \`RIVER_OPENAI_API_KEY\` のどちらも未設定）のため静的チェックのみ実行し、**指摘はありません**。どちらか一方を設定すると LLM レビューが有効になり、リポジトリ固有の規約・差分スコープ等の観点でレビューします。${surface}
 
 ${wrapInDetails('比較範囲とファイル選択', formatComparisonScopeMarkdown(result))}`
     );
@@ -49839,7 +49850,7 @@ async function generateReview({
         ? `provider ${openAIConfig.provider} is not supported yet`
         : openAIConfig.apiKey
           ? null
-          : 'LLM API key (ANTHROPIC_API_KEY / OPENAI_API_KEY / GOOGLE_API_KEY) not set';
+          : 'LLM API key (OPENAI_API_KEY / RIVER_OPENAI_API_KEY) not set';
 
   if (!skipReason) {
     try {
@@ -113488,6 +113499,16 @@ function synthesizeTeamLeadReport({ findings = [], reviewerResults = [], fileTyp
   return report;
 }
 
+// file-classifier の migration 分類は、`migrate` を名前に含むパスや db/ 配下を
+// 広く拾う（レビュー深度の判定に使うため、そちらは変えない）。この欄では DB
+// マイグレーションと言い切れるものだけに絞る: `migrations/` ディレクトリの下、
+// または db/・database/ 直下の `migrate/`・`migration/`（Flyway の既定）・
+// `<name>_migrate/`（Rails の複数 DB）の下。docs/・pages/ の下と .md/.mdx は
+// 文書なので出さない。
+const RE_DB_MIGRATION =
+  /(?:^|\/)(?:migrations\/|(?:db|database)\/(?:migrate|migration|[^/]+_migrate)\/)/i;
+const RE_DOCUMENT = /(?:(?:^|\/)(?:docs|pages)\/|\.mdx?$)/i;
+
 /**
  * 抑制（`river suppression add`）を通した後の指摘で、指摘から決まる欄だけを作り直す。
  * blindSpots と uncoveredAreas は実行したロールと変更ファイルから決まるので、元のまま残す。
@@ -113516,11 +113537,17 @@ function rankFindings(findings) {
 
 /**
  * 変更に含まれるのに、専門に見るロールが REVIEWER_ROLES に無い領域を返す（#3173）。
- * 判定は file-classifier の migration 分類だけを使う。security-scanner が
- * 実行されても DB を専門に見るロールではないので、出す。
+ * file-classifier の migration 分類のうち、DB マイグレーションのディレクトリにある
+ * ファイルだけを使う（src/commands/migrate.mjs、db/seeds.rb、
+ * resources/views/migrate/ などは出さない）。security-scanner が実行されても
+ * DB を専門に見るロールではないので、出す。
  */
 function detectUncoveredAreas(fileTypes) {
-  const migrations = fileTypes?.migration ?? [];
+  const migrations = (fileTypes?.migration ?? []).filter((f) => {
+    if (typeof f !== 'string') return false;
+    const path = f.replaceAll('\\', '/');
+    return RE_DB_MIGRATION.test(path) && !RE_DOCUMENT.test(path);
+  });
   if (migrations.length === 0) return [];
   return [
     {
@@ -113918,9 +113945,25 @@ function computeAutoSelection(fileTypes, riskAssessment, signals) {
   }
 
   // `app` covers only src/ and runners/, so other layouts (e.g. Laravel
-  // resources/views/) land in `unknown` (#3080).
-  const uiCandidates = [...(fileTypes?.app ?? []), ...(fileTypes?.unknown ?? [])];
-  if (uiCandidates.some((f) => RE_FRONTEND_FILE.test(normalizePath(f)))) {
+  // resources/views/) land in `unknown` (#3080). A path under a `migrate`
+  // directory lands in `migration` and pages/ in `docs`, so those buckets are
+  // read too; from `docs` only component files count, since docs/ and pages/
+  // also hold plain .html documents. A `migration` path under docs/ or pages/
+  // (docs/migration/guide.html) is read like `docs`. `test` stays out.
+  const migrationList = fileTypes?.migration ?? [];
+  const isUnderDocs = (f) => RE_DOCS_DIR.test(normalizePath(f));
+  const uiCandidates = [
+    ...(fileTypes?.app ?? []),
+    ...(fileTypes?.unknown ?? []),
+    ...migrationList.filter((f) => !isUnderDocs(f)),
+  ];
+  const docsComponents = [...(fileTypes?.docs ?? []), ...migrationList.filter(isUnderDocs)].filter(
+    (f) => RE_COMPONENT_FILE.test(normalizePath(f))
+  );
+  if (
+    uiCandidates.some((f) => RE_FRONTEND_FILE.test(normalizePath(f))) ||
+    docsComponents.length > 0
+  ) {
     add('frontend-reviewer', 'files:ui-or-styling');
   }
 
@@ -113948,7 +113991,9 @@ function computeAutoSelection(fileTypes, riskAssessment, signals) {
 // Sub-classification patterns for auto role selection (#1196 S3). These refine
 // the coarse file-classifier buckets (config/app/infra) without changing them.
 const RE_FRONTEND_FILE =
-  /\.(?:tsx|jsx|css|scss|sass|less|vue|svelte|blade\.php|html|twig|erb|hbs|mjml)$/;
+  /\.(?:tsx|jsx|css|scss|sass|less|vue|svelte|blade\.php|html|twig|erb|hbs|mjml)$/i;
+const RE_COMPONENT_FILE = /\.(?:tsx|jsx|vue|svelte)$/i;
+const RE_DOCS_DIR = /(?:^|\/)(?:docs|pages)\//i;
 
 // Null-safe path helpers: list elements may be non-strings in malformed input.
 function normalizePath(f) {
@@ -116218,9 +116263,7 @@ function createOpenAIPlanner(options = {}) {
     endpoint: config.endpoint,
     plan: async ({ skills, context }) => {
       if (!config.apiKey) {
-        throw new Error(
-          'AI API key (ANTHROPIC_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY) not set'
-        );
+        throw new Error('AI API key (OPENAI_API_KEY or RIVER_OPENAI_API_KEY) not set');
       }
       const prompt = buildPlannerPrompt({ skills, context });
       const output = await callOpenAI({
@@ -117219,7 +117262,7 @@ async function planLocalReview({
     } else if (!llmEnabled) {
       plannerSkipped = (0,utils/* isOfflineMode */.hN)()
         ? 'offline (rules-only) mode enabled'
-        : 'AI API key (ANTHROPIC_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY) not set';
+        : 'AI API key (OPENAI_API_KEY or RIVER_OPENAI_API_KEY) not set';
     } else {
       planner = createOpenAIPlanner();
     }
@@ -117912,6 +117955,7 @@ var render = __nccwpck_require__(1250);
 
 
 
+
 /**
  * Handle the `doctor` command (setup check + hints).
  *
@@ -117929,7 +117973,16 @@ async function runDoctorCommand(parsed, targetPath) {
     availableDependencies: parsed.availableDependencies,
   });
 
-  const llmConfigured = (0,utils/* isLlmEnabled */.Rq)();
+  // isLlmEnabled() also accepts Gemini / Anthropic keys, which the review path never reads.
+  const llmConfigured = !(0,utils/* isOfflineMode */.hN)() && Boolean(resolveOpenAIConfig().apiKey);
+  // Only the review skips on a non-OpenAI provider (review-engine.mjs); the planner ignores it.
+  const provider = result.config?.model?.provider ?? 'openai';
+  const reviewStatus =
+    provider !== 'openai'
+      ? `provider ${provider} is not supported yet`
+      : llmConfigured
+        ? 'configured'
+        : 'not set';
 
   console.log(`River Review doctor
 Repo: ${result.repoRoot}
@@ -117937,7 +117990,7 @@ Base branch: ${result.defaultBranch}
 Merge base: ${result.mergeBase}
 Skills loaded: ${result.skillsCount}
 Project rules: ${result.projectRules ? 'present' : 'none'}
-LLM (review): ${llmConfigured ? 'configured' : 'not set'}
+LLM (review): ${reviewStatus}
 LLM (planner): ${llmConfigured ? 'configured' : 'not set'}
 Contexts: ${(result.availableContexts || []).join(', ') || 'none'}
 Dependencies: ${
@@ -117946,9 +117999,13 @@ Dependencies: ${
       : 'not specified (skip disabled)'
   }`);
 
+  if (provider !== 'openai') {
+    (0,render/* printHintLines */.E$)(['Set `model.provider` to `openai` to enable headless LLM reviews.']);
+  }
+
   if (!llmConfigured) {
     (0,render/* printHintLines */.E$)([
-      'Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `GOOGLE_API_KEY` to enable headless LLM reviews.',
+      'Set `OPENAI_API_KEY` or `RIVER_OPENAI_API_KEY` to enable headless LLM reviews.',
       'Mechanical (no-key) checks and `--dry-run` / `--offline` still work without one.',
     ]);
   }

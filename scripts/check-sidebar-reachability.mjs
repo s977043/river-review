@@ -9,8 +9,9 @@
 //
 // 対象の決め方（決定論）:
 //   - 分母: pages/**/*.md のうち `.en.md` を除いたもの（日本語ページ）。
-//     英語ページは sidebar 掲載の単位が日本語ページと 1:1 対応であり、
-//     issue #1727 の実測（101 本）も日本語のみを数えているため対象外とする。
+//     issue #1727 の実測（101 本）も日本語のみを数えている。
+//   - 英語ページは、対応する日本語ページが SIDEBAR_ALLOWLIST に無ければ `docsEn` に
+//     載っていることを検証する（checkEnglishSidebar）。
 //   - パス segment が `_` で始まるファイル / ディレクトリは除外
 //     （Docusaurus docs plugin の既定 exclude と同じ扱い。partials 用）。
 //   - frontmatter に `draft: true` または `unlisted: true` を持つページは除外
@@ -107,6 +108,10 @@ function hasPartialSegment(relPath) {
  * @returns {Promise<{ pages: Array<{ relPath: string, docId: string }>, errors: string[] }>}
  */
 export async function listPublishedJaPages(pagesDir = PAGES_DIR) {
+  return listPublishedPages(pagesDir, (name) => !name.endsWith('.en.md'));
+}
+
+async function listPublishedPages(pagesDir, matchesName) {
   const pages = [];
   const errors = [];
   const files = await fs.readdir(path.join(ROOT, pagesDir), {
@@ -114,7 +119,7 @@ export async function listPublishedJaPages(pagesDir = PAGES_DIR) {
     recursive: true,
   });
   for (const entry of files) {
-    if (!entry.isFile() || !entry.name.endsWith('.md') || entry.name.endsWith('.en.md')) continue;
+    if (!entry.isFile() || !entry.name.endsWith('.md') || !matchesName(entry.name)) continue;
     const relPath = path.relative(
       path.join(ROOT, pagesDir),
       path.join(entry.parentPath, entry.name)
@@ -136,13 +141,14 @@ export async function listPublishedJaPages(pagesDir = PAGES_DIR) {
 }
 
 /**
- * sidebar 設定オブジェクトを再帰的に辿り、参照している doc ID を集める。
+ * 指定したサイドバー（既定は日本語の `docs`）を再帰的に辿り、参照している doc ID を集める。
  * 未知の item 形状は黙って読み飛ばさず throw する（検証の空振り防止）。
  *
  * @param {unknown} sidebars sidebars.js の module.exports
+ * @param {string} [name] サイドバーのキー（`docs` / `docsEn`）
  * @returns {Set<string>}
  */
-export function collectSidebarDocIds(sidebars) {
+export function collectSidebarDocIds(sidebars, name = 'docs') {
   const ids = new Set();
   const visit = (item) => {
     if (typeof item === 'string') {
@@ -167,14 +173,14 @@ export function collectSidebarDocIds(sidebars) {
     }
     throw new Error(`sidebars.js に未知の item がある: ${JSON.stringify(item)}`);
   };
-  for (const sidebar of Object.values(sidebars ?? {})) visit(sidebar);
+  visit(sidebars?.[name] ?? []);
   return ids;
 }
 
 /** sidebars.js（CommonJS）を読み込む。テストからは差し替えて注入できる。 */
-function loadSidebarIdsFromDisk() {
+function loadSidebarIdsFromDisk(name = 'docs') {
   const require = createRequire(import.meta.url);
-  return collectSidebarDocIds(require(path.join(ROOT, SIDEBARS_FILE)));
+  return collectSidebarDocIds(require(path.join(ROOT, SIDEBARS_FILE)), name);
 }
 
 /**
@@ -279,13 +285,64 @@ export async function checkSidebarReachability({
   return { errors, reachable, allowlisted };
 }
 
+/**
+ * 英語ページが英語サイドバー `docsEn` に載っているかを検証する。
+ * 載せない判断は日本語ページと共通なので、対応する日本語ページの SIDEBAR_ALLOWLIST に従う。
+ *
+ * @param {{
+ *   jaPages?: Array<{ relPath: string, docId: string }>,
+ *   enPages?: Array<{ relPath: string, docId: string }>,
+ *   sidebarIds?: Set<string>,
+ *   allowlist?: Record<string, string>,
+ * }} [options] テスト用の注入口。省略時は実リポジトリを測定する
+ * @returns {Promise<{ errors: string[], reachable: number }>}
+ */
+export async function checkEnglishSidebar({
+  jaPages,
+  enPages,
+  sidebarIds,
+  allowlist = SIDEBAR_ALLOWLIST,
+} = {}) {
+  const errors = [];
+  jaPages ??= (await listPublishedJaPages()).pages;
+  if (!enPages) {
+    const listed = await listPublishedPages(PAGES_DIR, (name) => name.endsWith('.en.md'));
+    enPages = listed.pages;
+    errors.push(...listed.errors);
+  }
+  sidebarIds ??= loadSidebarIdsFromDisk('docsEn');
+
+  if (enPages.length === 0) {
+    errors.push(`${PAGES_DIR}/ に公開対象の英語ページが 1 件も無い — 列挙条件を確認する`);
+  }
+
+  const jaDocIds = new Map(jaPages.map((page) => [page.relPath, page.docId]));
+  let reachable = 0;
+  for (const { relPath, docId } of enPages) {
+    const jaDocId = jaDocIds.get(relPath.replace(/\.en\.md$/, '.md'));
+    const excluded = jaDocId !== undefined && Object.hasOwn(allowlist, jaDocId);
+    const inSidebar = sidebarIds.has(docId);
+    if (inSidebar) reachable += 1;
+    if (inSidebar === excluded) {
+      errors.push(
+        excluded
+          ? `${PAGES_DIR}/${relPath} (doc ID "${docId}") が ${SIDEBARS_FILE} の docsEn に載っているが、日本語ページは SIDEBAR_ALLOWLIST で除外されている — 日英の扱いを揃える`
+          : `${PAGES_DIR}/${relPath} (doc ID "${docId}") が ${SIDEBARS_FILE} の docsEn に載っていない — docsEn へ追加する`
+      );
+    }
+  }
+  return { errors, reachable };
+}
+
 // CLI entry point
 if (isDirectRun(import.meta.url)) {
-  checkSidebarReachability()
-    .then(({ errors, reachable, allowlisted }) => {
+  Promise.all([checkSidebarReachability(), checkEnglishSidebar()])
+    .then(([ja, en]) => {
+      const { reachable, allowlisted } = ja;
+      const errors = [...ja.errors, ...en.errors];
       if (errors.length === 0) {
         console.log(
-          `Sidebar reachability: OK (${reachable} page(s) in sidebar, ${allowlisted} allowlisted)`
+          `Sidebar reachability: OK (${reachable} page(s) in sidebar, ${allowlisted} allowlisted, ${en.reachable} English page(s) in docsEn)`
         );
         return 0;
       }
