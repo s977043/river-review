@@ -34344,7 +34344,7 @@ function printMarkdownReport(result, phase) {
 ## River Review
 
 - フェーズ: \`${phase}\`
-- LLM レビュー未設定（\`ANTHROPIC_API_KEY\` / \`OPENAI_API_KEY\` / \`GOOGLE_API_KEY\` のいずれも未設定）のため静的チェックのみ実行し、**指摘はありません**。いずれか 1 つを設定すると LLM レビューが有効になり、リポジトリ固有の規約・差分スコープ等の観点でレビューします。${surface}
+- LLM レビュー未設定（\`OPENAI_API_KEY\` / \`RIVER_OPENAI_API_KEY\` のどちらも未設定）のため静的チェックのみ実行し、**指摘はありません**。どちらか一方を設定すると LLM レビューが有効になり、リポジトリ固有の規約・差分スコープ等の観点でレビューします。${surface}
 
 ${wrapInDetails('比較範囲とファイル選択', formatComparisonScopeMarkdown(result))}`
     );
@@ -49839,7 +49839,7 @@ async function generateReview({
         ? `provider ${openAIConfig.provider} is not supported yet`
         : openAIConfig.apiKey
           ? null
-          : 'LLM API key (ANTHROPIC_API_KEY / OPENAI_API_KEY / GOOGLE_API_KEY) not set';
+          : 'LLM API key (OPENAI_API_KEY / RIVER_OPENAI_API_KEY) not set';
 
   if (!skipReason) {
     try {
@@ -116197,9 +116197,7 @@ function createOpenAIPlanner(options = {}) {
     endpoint: config.endpoint,
     plan: async ({ skills, context }) => {
       if (!config.apiKey) {
-        throw new Error(
-          'AI API key (ANTHROPIC_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY) not set'
-        );
+        throw new Error('AI API key (OPENAI_API_KEY or RIVER_OPENAI_API_KEY) not set');
       }
       const prompt = buildPlannerPrompt({ skills, context });
       const output = await callOpenAI({
@@ -117197,7 +117195,7 @@ async function planLocalReview({
     } else if (!llmEnabled) {
       plannerSkipped = (0,utils/* isOfflineMode */.hN)()
         ? 'offline (rules-only) mode enabled'
-        : 'AI API key (ANTHROPIC_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY) not set';
+        : 'AI API key (OPENAI_API_KEY or RIVER_OPENAI_API_KEY) not set';
     } else {
       planner = createOpenAIPlanner();
     }
@@ -117919,7 +117917,7 @@ Dependencies: ${
 
   if (!llmConfigured) {
     (0,render/* printHintLines */.E$)([
-      'Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `GOOGLE_API_KEY` to enable headless LLM reviews.',
+      'Set `OPENAI_API_KEY` or `RIVER_OPENAI_API_KEY` to enable headless LLM reviews.',
       'Mechanical (no-key) checks and `--dry-run` / `--offline` still work without one.',
     ]);
   }

@@ -45,7 +45,7 @@ Dependencies: ${
 
   if (!llmConfigured) {
     printHintLines([
-      'Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `GOOGLE_API_KEY` to enable headless LLM reviews.',
+      'Set `OPENAI_API_KEY` or `RIVER_OPENAI_API_KEY` to enable headless LLM reviews.',
       'Mechanical (no-key) checks and `--dry-run` / `--offline` still work without one.',
     ]);
   }
