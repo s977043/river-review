@@ -326,6 +326,21 @@ describe('river doctor', () => {
     });
   }
 
+  test('reports an unsupported model.provider for the review only', async (t) => {
+    const { dir, cleanup } = await createRepoWithSilentCatchChange();
+    t.after(cleanup);
+    writeFileSync(join(dir, '.river-review.json'), '{"model":{"provider":"anthropic"}}');
+
+    const result = await runCliInProcess(['doctor', '.'], {
+      cwd: dir,
+      env: { OPENAI_API_KEY: 'dummy', RIVER_OFFLINE: undefined },
+    });
+    assert.strictEqual(result.code, 0, result.stderr);
+    assert.match(result.stdout, /LLM \(review\): provider anthropic is not supported yet/);
+    assert.match(result.stdout, /LLM \(planner\): configured/);
+    assert.match(result.stderr, /Set `model\.provider` to `openai`/);
+  });
+
   test('fails gracefully outside git repos', async (t) => {
     const dir = createTempDir({ prefix: 'river-cli-empty-' });
     t.after(() => cleanupTempDirAsync(dir));

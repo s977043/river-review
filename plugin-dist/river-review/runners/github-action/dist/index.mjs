@@ -117901,6 +117901,14 @@ async function runDoctorCommand(parsed, targetPath) {
 
   // isLlmEnabled() also accepts Gemini / Anthropic keys, which the review path never reads.
   const llmConfigured = !(0,utils/* isOfflineMode */.hN)() && Boolean(resolveOpenAIConfig().apiKey);
+  // Only the review skips on a non-OpenAI provider (review-engine.mjs); the planner ignores it.
+  const provider = result.config?.model?.provider ?? 'openai';
+  const reviewStatus =
+    provider !== 'openai'
+      ? `provider ${provider} is not supported yet`
+      : llmConfigured
+        ? 'configured'
+        : 'not set';
 
   console.log(`River Review doctor
 Repo: ${result.repoRoot}
@@ -117908,7 +117916,7 @@ Base branch: ${result.defaultBranch}
 Merge base: ${result.mergeBase}
 Skills loaded: ${result.skillsCount}
 Project rules: ${result.projectRules ? 'present' : 'none'}
-LLM (review): ${llmConfigured ? 'configured' : 'not set'}
+LLM (review): ${reviewStatus}
 LLM (planner): ${llmConfigured ? 'configured' : 'not set'}
 Contexts: ${(result.availableContexts || []).join(', ') || 'none'}
 Dependencies: ${
@@ -117916,6 +117924,10 @@ Dependencies: ${
       ? result.availableDependencies.join(', ')
       : 'not specified (skip disabled)'
   }`);
+
+  if (provider !== 'openai') {
+    (0,render/* printHintLines */.E$)(['Set `model.provider` to `openai` to enable headless LLM reviews.']);
+  }
 
   if (!llmConfigured) {
     (0,render/* printHintLines */.E$)([
