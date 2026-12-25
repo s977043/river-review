@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="ignored-root">
+  <testsuite name="api">
+    <testsuite name="auth">
+      <testcase name="returns 200" classname="legacy.AuthTest"/>
+    </testsuite>
+  </testsuite>
+</testsuites>

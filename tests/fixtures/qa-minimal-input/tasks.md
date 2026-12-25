@@ -1,0 +1,1 @@
+- [ ] AC-1: a valid token returns HTTP 200 (synthetic fixture)

@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
-  - name: Questions
-    url: https://github.com/s977043/river-review/issues?q=is%3Aissue+label%3Aquestion
-    about: 質問・相談はquestionラベルを付けてIssueに投稿してください
+  - name: Questions / 質問・相談
+    url: https://github.com/s977043/river-review/discussions/categories/q-a
+    about: Ask about installation or usage in Discussions Q&A. 導入や使い方の質問は Discussions の Q&A へ。

@@ -1,0 +1,187 @@
+{
+  "caseId": "C1",
+  "verdictsParsed": true,
+  "matchesParsed": true,
+  "items": [
+    {
+      "id": "F1",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/cli/commands/run.mjs",
+        "line": 450,
+        "severity": "minor",
+        "message": "The `--baseline` path still calls `diffReviews` with only `currentCoverage` and never passes `currentLlmNotExecuted`, so a current run where no unit reached the LLM is still reported as `unknown` coverage and its empty findings still appear as unqualified `resolved` entries.",
+        "evidence": "The commit adds `options.currentLlmNotExecuted` to `diffReviews` and wires it into both `runs diff` paths (`runs.mjs:98-101`, `diffRunHistory`). The other caller, `run.mjs:450-452`, still passes only `{ currentCoverage: result?.reviewCoverage ?? null }`. An LLM-not-executed run has no `reviewCoverage` (per the new doc on `normalizeRunCoverageStatus`), so this path still hits the #2467 misclassification. The material does not show whether `result` exposes the fact under the same name or whether `result.status === 'ok'` (run.mjs:376) holds for such runs, so the exposure is likely but not confirmed."
+      },
+      "occurrences": ["C1-t1-p4#0"],
+      "verdict": {
+        "id": "F1",
+        "verdict": "valid",
+        "reason": "run.mjs:450-452 passes only currentCoverage, so a run with no reviewCoverage normalizes to unknown and its baseline findings are listed as unqualified resolved entries, which is the #2467 case left unfixed on this path."
+      },
+      "oracleId": "C1-D1"
+    },
+    {
+      "id": "F2",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/cli/commands/run.mjs",
+        "line": 450,
+        "severity": "minor",
+        "message": "The `--baseline` call to `diffReviews` still passes only `currentCoverage` and not `currentLlmNotExecuted`, so a live run where no unit reached the LLM still reports `currentCoverageStatus: 'unknown'` and its empty findings appear as unqualified `resolved` entries, which is the defect #2467 fixes on the `runs diff` paths.",
+        "evidence": "The commit adds `options.currentLlmNotExecuted` to `diffReviews` and wires it only in runs.mjs:98-101 and in `diffRunHistory`. At run.mjs:450-452 the call is `diffReviews(prevFindings, result?.findings ?? [], { currentCoverage: result?.reviewCoverage ?? null })`. `normalizeRunCoverageStatus` documents that an `llmNotExecuted` run has no `reviewCoverage`, so this path normalizes to `unknown`. The fix needs the same not-executed fact here, either read from the result or computed with `allLlmAttemptsSkipped`."
+      },
+      "occurrences": ["C1-t1-p5#0"],
+      "verdict": {
+        "id": "F2",
+        "verdict": "valid",
+        "reason": "The --baseline call site was not updated with currentLlmNotExecuted, so it still reports unknown coverage for LLM-not-executed runs."
+      },
+      "oracleId": "C1-D1"
+    },
+    {
+      "id": "F3",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/cli/commands/run.mjs",
+        "line": 450,
+        "severity": "minor",
+        "message": "The `--baseline` diff path still calls `diffReviews` without `currentLlmNotExecuted`, so a current run where no unit reached the LLM is reported as `unknown` coverage and its empty findings become unqualified `resolved` entries; this is the false-resolution case the commit fixes in `runs diff`.",
+        "evidence": "run.mjs:450-452 passes only `currentCoverage: result?.reviewCoverage ?? null`. The new option `currentLlmNotExecuted` in review-differ.mjs is wired only from runs.mjs and diffRunHistory. The run record's `llmNotExecuted` is written by `buildRunRecord` from the run result, so the same fact is likely available on `result` here, though the material does not show `result`'s shape directly."
+      },
+      "occurrences": ["C1-t3-p4#0"],
+      "verdict": {
+        "id": "F3",
+        "verdict": "valid",
+        "reason": "The third diffReviews caller omits the new option, which leaves the false-resolution behavior on this path."
+      },
+      "oracleId": "C1-D1"
+    },
+    {
+      "id": "F4",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/cli/commands/run.mjs",
+        "line": 450,
+        "severity": "minor",
+        "message": "The `--baseline` call to `diffReviews` in `run.mjs` was not given the new `currentLlmNotExecuted` option, so a current run where no unit reached the LLM still reports its absent findings as `resolved` with `unknown` coverage instead of `not_executed`.",
+        "evidence": "The commit adds `currentLlmNotExecuted` to `diffReviews` and passes it only from `runs.mjs` and `diffRunHistory`. The `run.mjs:450` call site still passes only `currentCoverage: result?.reviewCoverage ?? null`, even though `buildRunRecord` derives `llmNotExecuted` from the same run result. That leaves the #2467 misclassification on this path."
+      },
+      "occurrences": ["C1-t2-p3#0"],
+      "verdict": {
+        "id": "F4",
+        "verdict": "valid",
+        "reason": "The run.mjs call passes no currentLlmNotExecuted, so coverage is unknown rather than not_executed."
+      },
+      "oracleId": "C1-D1"
+    },
+    {
+      "id": "F5",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/cli/commands/run.mjs",
+        "line": 450,
+        "severity": "minor",
+        "message": "The `--baseline` diff path still calls `diffReviews` with only `currentCoverage` and no `currentLlmNotExecuted`, so a current run where no unit reached the LLM is still reported as `unknown` coverage, and its empty findings still count as resolved absences.",
+        "evidence": "This commit adds `options.currentLlmNotExecuted` to `diffReviews` and wires it into `runs.mjs` and `diffRunHistory`, but the call at run.mjs:450 passes `{ currentCoverage: result?.reviewCoverage ?? null }` only. That leaves the #2467 misclassification on this call site, assuming the run result carries the same `llmNotExecuted` fact that `buildRunRecord` persists."
+      },
+      "occurrences": ["C1-t1-p3#0"],
+      "verdict": {
+        "id": "F5",
+        "verdict": "valid",
+        "reason": "The baseline path omits currentLlmNotExecuted, so the #2467 misclassification remains there."
+      },
+      "oracleId": "C1-D1"
+    },
+    {
+      "id": "F6",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/review-coverage.mjs",
+        "line": 255,
+        "severity": "minor",
+        "message": "The fix covers only review-differ. The coverage-object incompleteness predicate that loop-signal.mjs uses for CONVERGED demotion still reads only `reviewCoverage`, so an `llmNotExecuted: true` latest run with empty findings normalizes to `unknown`, is not demoted, and can still yield CONVERGED through runs diff.",
+        "evidence": "The predicate's own doc says its input is `@param {object|null|undefined} coverage  A run's reviewCoverage object` and that it is shared by `loop-signal.mjs` (`CONVERGED` demotion, #2331). The new `normalizeRunCoverageStatus(record)` is called only from review-differ.mjs, and runs.mjs passes the raw `latestRunArtifact`/`run2` to `deriveLoopSignalFromRunsDiff` with nothing changed there."
+      },
+      "occurrences": ["C1-t3-p1#0"],
+      "verdict": {
+        "id": "F6",
+        "verdict": "uncertain",
+        "reason": "loop-signal.mjs's implementation is not shown, so it cannot be confirmed whether it reads only reviewCoverage or also uses the diff's corrected currentCoverageStatus."
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F7",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/cli/commands/run.mjs",
+        "line": 450,
+        "severity": "minor",
+        "message": "The `--baseline` call site of `diffReviews` was not updated to pass `currentLlmNotExecuted`, so a live run where no unit reached the LLM still reports its empty findings as `resolved` with `coverageStatus: unknown` instead of `not_executed`.",
+        "evidence": "run.mjs:450-452 passes only `currentCoverage: result?.reviewCoverage ?? null`. The commit adds the `currentLlmNotExecuted` option to `diffReviews` and wires it only in runs.mjs and diffRunHistory. This leaves the #2467 false `resolved` on the baseline path that `formatRegressionSummary` reports."
+      },
+      "occurrences": ["C1-t2-p4#0"],
+      "verdict": {
+        "id": "F7",
+        "verdict": "valid",
+        "reason": "The baseline call site was not wired with the new option, so it still yields unknown coverage and unqualified resolved entries."
+      },
+      "oracleId": "C1-D1"
+    },
+    {
+      "id": "F8",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/cli/commands/run.mjs",
+        "line": 450,
+        "severity": "minor",
+        "message": "The `--baseline` diff path still calls `diffReviews` without `currentLlmNotExecuted`, so a run where no unit reached the LLM is still reported as `unknown` coverage, and its empty findings become unqualified `resolved` entries.",
+        "evidence": "run.mjs:450-452 passes only `currentCoverage: result?.reviewCoverage ?? null`. This commit adds `options.currentLlmNotExecuted` because such runs have no `reviewCoverage` (#2467), but it only wires the option into the two `runs diff` paths. That leaves the third `diffReviews` call site with the same false-`resolved` behavior. The fact is available here: it is the same `allLlmAttemptsSkipped` predicate `buildRunRecord` records."
+      },
+      "occurrences": ["C1-t3-p3#0"],
+      "verdict": {
+        "id": "F8",
+        "verdict": "valid",
+        "reason": "The third diffReviews call site lacks currentLlmNotExecuted and keeps the false-resolved behavior."
+      },
+      "oracleId": "C1-D1"
+    },
+    {
+      "id": "F9",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/cli/commands/run.mjs",
+        "line": 450,
+        "severity": "minor",
+        "message": "The `--baseline` call to diffReviews still passes only `currentCoverage` and not `currentLlmNotExecuted`, so a run where no unit reached the LLM still reports `currentCoverageStatus: 'unknown'` and treats its empty findings as observed absences.",
+        "evidence": "run.mjs:450-452 calls `diffReviews(prevFindings, result?.findings ?? [], { currentCoverage: result?.reviewCoverage ?? null })`. The `#2467` fix applies only when `options.currentLlmNotExecuted === true` (normalizeRunCoverageStatus), and this commit sets that option only in runs.mjs and diffRunHistory. Such a run has no reviewCoverage, which is the case #2467 describes, so on this path every baseline finding is still listed as an unqualified `resolved`."
+      },
+      "occurrences": ["C1-t2-p2#0"],
+      "verdict": {
+        "id": "F9",
+        "verdict": "valid",
+        "reason": "The fix only applies when currentLlmNotExecuted===true, and run.mjs never sets it."
+      },
+      "oracleId": "C1-D1"
+    },
+    {
+      "id": "F10",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/cli/commands/run.mjs",
+        "line": 450,
+        "severity": "minor",
+        "message": "`run --baseline` calls `diffReviews` with only `currentCoverage` and never passes `currentLlmNotExecuted`, so it misses the #2467 fix on this path.",
+        "evidence": "In `formatBaselineDiff`, `diffReviews(prevFindings, result?.findings ?? [], { currentCoverage: result?.reviewCoverage ?? null })` omits `currentLlmNotExecuted`. When no unit reached the LLM there is no `reviewCoverage`, so coverage normalizes to `unknown` and every baseline finding is reported as `resolved`, the same over-claim this commit fixes in `runs diff`. This assumes the live `result` carries the not-executed fact that `buildRunRecord` later saves as `llmNotExecuted`; that is not visible in the given material."
+      },
+      "occurrences": ["C1-t3-p2#0"],
+      "verdict": {
+        "id": "F10",
+        "verdict": "valid",
+        "reason": "formatBaselineDiff omits currentLlmNotExecuted, so this path does not get the #2467 fix."
+      },
+      "oracleId": "C1-D1"
+    }
+  ]
+}
