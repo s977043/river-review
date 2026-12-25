@@ -82,8 +82,8 @@ Starting with a blocking gate tends to slow development down via false positives
 **CLI (`river run`)**: Without flags the exit code is 0 even when there are findings. Add `--warn-on` / `--fail-on` to stop on severity.
 
 1. **No flags**: Just read the results. The exit code is always 0.
-2. **`--warn-on major`**: Returns exit code 2 for findings of `major` or above. CI treats 2 as a failure too, so if you want only a warning, add a branch that tolerates exit code 2.
-3. **`--fail-on critical`**: Returns exit code 1 for findings of `critical` or above. It combines with `--warn-on`, and adding `--gate` also maps the gate decision to the exit code (the stricter one wins).
+2. **`--warn-on major`**: Returns exit code 2 for `major` findings. When `--fail-on` is omitted, its default `critical` still applies, so a `critical` finding returns exit code 1. CI treats 2 as a failure too, so if you want `major` to be only a warning, add a branch that tolerates exit code 2 alone and still fails on 1.
+3. **`--fail-on critical`**: Returns exit code 1 for `critical` findings. When `--warn-on` is omitted, its default `major` still applies, so a `major` finding returns exit code 2 (the same result as `--warn-on major` alone in step 2). To stop only on `critical`, you need the branch that tolerates exit code 2 here as well. It combines with `--warn-on`, and adding `--gate` also maps the gate decision to the exit code (the stricter one wins).
 
 **Plugin**: The review is interactive, so there is nothing that fails a job. To stop merges in CI, add GitHub Actions or the CLI.
 
