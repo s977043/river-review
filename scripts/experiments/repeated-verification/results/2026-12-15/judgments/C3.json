@@ -1,0 +1,79 @@
+{
+  "caseId": "C3",
+  "verdictsParsed": true,
+  "matchesParsed": true,
+  "items": [
+    {
+      "id": "F1",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/memory-context.mjs",
+        "line": 52,
+        "severity": "minor",
+        "message": "`collectRevokedSuppressionIds(index.entries)` receives `index.entries` without the `?? []` guard used a few lines above, so an index without `entries` can throw or misbehave and break the whole review path.",
+        "evidence": "The same function treats `entries` as possibly nullish (`allEntries = phase ? filterByPhase(index, phase) : (index.entries ?? [])`), but the new line `[...collectRevokedSuppressionIds(index.entries)]` passes the raw value; if the helper iterates its argument, `undefined` throws inside loadReviewMemory."
+      },
+      "occurrences": ["C3-t2-p3#0"],
+      "verdict": {
+        "id": "F1",
+        "verdict": "uncertain",
+        "reason": "collectRevokedSuppressionIds の実装が資料にないため、undefined を渡した際に例外になるかどうかは判断できない。"
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F2",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/memory-context.mjs",
+        "line": 51,
+        "severity": "minor",
+        "message": "`collectRevokedSuppressionIds` receives `index.entries` without a fallback, so an index with no `entries` field may throw or return wrong data, whereas the same function guards that case elsewhere.",
+        "evidence": "Earlier in `loadReviewMemory` the code uses `(index.entries ?? [])`, which shows `entries` can be absent. The new line `[...collectRevokedSuppressionIds(index.entries)]` passes the raw value without the `?? []` guard. Whether this actually fails depends on how `collectRevokedSuppressionIds` (not shown) handles `undefined`."
+      },
+      "occurrences": ["C3-t1-p5#0"],
+      "verdict": {
+        "id": "F2",
+        "verdict": "uncertain",
+        "reason": "ヘルパーが undefined をどう扱うかが示されておらず、欠陥かどうかを確定できない。"
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F3",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/memory-context.mjs",
+        "line": 51,
+        "severity": "minor",
+        "message": "collectRevokedSuppressionIds receives `index.entries` without a fallback, so an index that has no `entries` field may crash loadReviewMemory or yield nothing, whereas the same function guards this case a few lines earlier.",
+        "evidence": "Earlier in the function the code uses `(index.entries ?? [])` because `entries` can be missing, but the new line calls `collectRevokedSuppressionIds(index.entries)` unguarded and spreads the result with `[...]`. If the helper iterates its argument, an undefined value would throw on the review path."
+      },
+      "occurrences": ["C3-t3-p5#0"],
+      "verdict": {
+        "id": "F3",
+        "verdict": "uncertain",
+        "reason": "collectRevokedSuppressionIds の内部実装が不明なため、例外が起きるかどうかを資料から判定できない。"
+      },
+      "oracleId": null
+    },
+    {
+      "id": "F4",
+      "finding": {
+        "ruleId": "review",
+        "file": "src/lib/memory-context.mjs",
+        "line": 51,
+        "severity": "minor",
+        "message": "collectRevokedSuppressionIds receives `index.entries` without the `?? []` fallback used a few lines above, so an index with no `entries` field can make loadReviewMemory throw or produce wrong revoked IDs.",
+        "evidence": "Earlier in the same function the code guards with `(index.entries ?? [])`, which shows `entries` can be absent. The new line `[...collectRevokedSuppressionIds(index.entries)]` passes the raw value, and nothing shown proves that collectRevokedSuppressionIds tolerates undefined."
+      },
+      "occurrences": ["C3-t2-p1#0"],
+      "verdict": {
+        "id": "F4",
+        "verdict": "uncertain",
+        "reason": "ヘルパーが undefined を許容するかどうかが資料からは分からない。"
+      },
+      "oracleId": null
+    }
+  ]
+}

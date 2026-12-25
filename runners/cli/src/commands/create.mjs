@@ -68,7 +68,7 @@ export async function createCommand(skillName, options) {
       process.exit(1);
     }
 
-    let version = options.version || '0.1.0';
+    let version = options.version ?? '0.1.0';
     let name = id;
     let description = `Review skill: ${id}`;
     let phase = options.phase || 'midstream';
@@ -135,6 +135,12 @@ export async function createCommand(skillName, options) {
         logger.info('Skill creation cancelled');
         return;
       }
+    }
+
+    const versionError = validateVersion(version);
+    if (versionError !== true) {
+      logger.error(versionError);
+      process.exit(1);
     }
 
     const applyToArray = applyTo

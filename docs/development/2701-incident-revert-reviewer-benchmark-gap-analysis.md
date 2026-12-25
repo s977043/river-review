@@ -212,3 +212,42 @@ Next proceed in this order:
 This protocol does not authorize new runtime behavior or a persistent schema.
 Background crawling and unattended model execution remain out of scope.
 Gate changes and auto-merge are not authorized.
+
+## Local scorecard for pilot feedback
+
+Use the same experiment spec as [paired replay](./1574-p2-paired-replay.md). After collecting both saved runs with the existing review workflow, generate a worksheet and score it locally.
+
+```bash
+node scripts/score-incident-review.mjs replay-spec.json > judgments.json
+# Fill judgments.json after independent evidence review.
+node scripts/score-incident-review.mjs replay-spec.json judgments.json > scorecard.json
+```
+
+Create the worksheet once per experiment. The scorecard checks the experiment key against the spec, so changing the run inputs requires a new worksheet. Use a non-sensitive explicit case ID and one labeled defect or one scoped control per case. Keep the worksheet and sources in operator-controlled storage, outside reviewer context.
+
+| Case kind  | Baseline and candidate values   | Evidence                                                                                                                                              |
+| ---------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `positive` | `detected`, `missed`, or `null` | Independent reference for the confirmed defect, its review-time visibility, and finding adjudication. Use `missed` for a material severity downgrade. |
+| `negative` | `harmful`, `clear`, or `null`   | Independent reference for the scoped control and finding adjudication.                                                                                |
+| `pending`  | `null` for both                 | Use while confirmation is outstanding.                                                                                                                |
+
+Store the reference in `evidenceRef`. A non-null outcome requires evidence that the relevant review finished and covered the case. Use `null` for timeouts, unavailable coverage, or unresolved adjudication. The script counts only cases with paired runs and both outcomes adjudicated in the rates, exposes the missing counts, and lists per-case regressions. It reports development and held-out partitions separately. Leave held-out case-level output with the independent evaluator and share only its aggregate metrics with the person tuning the candidate. The script checks worksheet consistency. Review execution, evidence authenticity, and adoption remain operator decisions.
+
+Generate aggregate feedback after independent adjudication:
+
+```bash
+node scripts/score-incident-review.mjs replay-spec.json judgments.json --summary > feedback.json
+```
+
+The summary keeps partition totals, rates, regression counts and the experiment key. It omits case IDs, individual outcomes, commit hashes and warning text. Inspect warnings in the private scorecard first. Keep stderr private. Small groups can reveal individual cases. Share held-out totals only after evaluation ends and the operator approves disclosure.
+
+For the [historical PR pilot](https://github.com/s977043/river-review/issues/3061), include:
+
+- Experiment key, the one configuration change under test, and the model and effort.
+- Detection and harmful false-positive numerators and denominators by partition, with the count excluded or unscored.
+- Any major or critical detection regression and the disposition, without private evidence or held-out case details.
+- Time spent setting up and judging cases, any friction, and what would make the next run easier.
+
+To try the workflow without a model call, substitute `tests/fixtures/incident-review/replay-spec.json` for `replay-spec.json` in both commands. In the worksheet, set `defect` to `positive`, with `detected` for baseline and `missed` for candidate. Set `control` to `negative`, with `clear` for baseline and `harmful` for candidate. Use `synthetic-demo` as both evidence references and keep the other cases pending. The report shows the detection regression in development and the new harmful finding in held-out.
+
+The [local smoke test](../../tests/score-incident-review.test.mjs) exercises the same fixture. Run it with `node --test tests/score-incident-review.test.mjs`.

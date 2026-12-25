@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { buildQaCompletionAssessment } from '../src/lib/qa-completion.mjs';
-import { deriveTaskJudge } from '../src/lib/qa-task-judge.mjs';
+import { deriveTaskJudge, taskAcIdsMissingFromEvidence } from '../src/lib/qa-task-judge.mjs';
 
 const claim = (ref) => ({ ref, claimSource: ['todo-checkbox'], missingEvidence: ['tests'] });
 
@@ -76,5 +76,31 @@ describe('deriveTaskJudge', () => {
     assert.equal(assessment.state, 'UNVERIFIED');
     assert.ok(assessment.reasonCodes.includes('UNSUPPORTED_COMPLETION_CLAIM'));
     assert.deepEqual(assessment.tasks, { total: 2, complete: 2, unsupportedClaims: 2 });
+  });
+});
+
+describe('taskAcIdsMissingFromEvidence (#3174)', () => {
+  const SIX = ['AC-1', 'AC-2', 'AC-3', 'AC-4', 'AC-5', 'AC-6'];
+
+  test('AC-7 in the tasks but not in a map of AC-1..AC-6 is listed', () => {
+    const tasks = [1, 2, 3, 4, 5, 6, 7].map((n) => `- [ ] TASK-${n}: AC-${n}`).join('\n');
+    assert.deepEqual(taskAcIdsMissingFromEvidence(tasks, SIX), ['AC-7']);
+  });
+
+  test('nothing is listed when the tasks and the map agree', () => {
+    const tasks = SIX.map((id, i) => `- [x] TASK-${i + 1}: ${id}`).join('\n');
+    assert.deepEqual(taskAcIdsMissingFromEvidence(tasks, SIX), []);
+  });
+
+  test('IDs with another prefix, non-task lines and fenced lines are not compared', () => {
+    const tasks = [
+      '- [ ] TASK-9 covers AC-1, AC-12',
+      'AC-20 in prose',
+      '```',
+      '- [ ] AC-30 inside a fence',
+      '```',
+      '- [ ] XAC-40 and AC-50x are not IDs',
+    ].join('\n');
+    assert.deepEqual(taskAcIdsMissingFromEvidence(tasks, ['AC-1']), ['AC-12']);
   });
 });

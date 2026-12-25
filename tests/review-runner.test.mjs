@@ -320,6 +320,10 @@ test('buildExecutionPlan escalates downstream test skills when flag on and risk 
       availableContexts: ['diff'],
     });
     assert.equal(plan.testImpact.riskLevel, 'high');
+    assert.deepEqual(
+      plan.selectionRequests,
+      ESCALATION_IDS.map((id) => ({ id, reason: 'test-impact' }))
+    );
     const selectedIds = plan.selected.map((s) => (s.metadata ?? s).id);
     for (const id of ESCALATION_IDS) {
       assert.ok(selectedIds.includes(id), `${id} should be escalated into the plan`);
@@ -332,6 +336,37 @@ test('buildExecutionPlan escalates downstream test skills when flag on and risk 
   } finally {
     delete process.env.RIVER_ESCALATE_TEST_SKILLS;
   }
+});
+
+test('test-impact cannot escalate a routing skill even when its ID supports heuristics', async (t) => {
+  const original = process.env.RIVER_ESCALATE_TEST_SKILLS;
+  t.after(() => {
+    if (original === undefined) delete process.env.RIVER_ESCALATE_TEST_SKILLS;
+    else process.env.RIVER_ESCALATE_TEST_SKILLS = original;
+  });
+  process.env.RIVER_ESCALATE_TEST_SKILLS = '1';
+  const plan = await buildExecutionPlan({
+    phase: 'midstream',
+    changedFiles: ['src/lib/review-engine.mjs'],
+    llmEnabled: false,
+    skills: [
+      { id: 'test-existence', tags: ['routing'], phase: ['downstream'] },
+      { id: 'coverage-gap', phase: ['downstream'] },
+    ],
+  });
+  assert.deepEqual(
+    plan.selectionRequests,
+    ESCALATION_IDS.map((id) => ({ id, reason: 'test-impact' }))
+  );
+  assert.deepEqual(
+    plan.selected.map((skill) => skill.id),
+    ['coverage-gap']
+  );
+  assert.deepEqual(
+    plan.skipped.map((entry) => entry.skill.id),
+    ['test-existence']
+  );
+  assert.match(plan.skipped[0].reasons[0], /^routing skill:/);
 });
 
 test('buildExecutionPlan does not escalate when flag on but risk not high', async () => {
@@ -349,6 +384,85 @@ test('buildExecutionPlan does not escalate when flag on but risk not high', asyn
     }
   } finally {
     delete process.env.RIVER_ESCALATE_TEST_SKILLS;
+  }
+});
+
+const STATE_TRANSITION_IDS = ['river-review-testing', 'unknown-coverage-review'];
+const STATE_TRANSITION_DIFF = [
+  'diff --git a/src/lib/job-runner.mjs b/src/lib/job-runner.mjs',
+  '--- a/src/lib/job-runner.mjs',
+  '+++ b/src/lib/job-runner.mjs',
+  '@@ -1,1 +1,12 @@',
+  ' export async function run(job) {',
+  '+  try {',
+  '+    job.status = "running";',
+  '+    await job.execute();',
+  '+    job.status = "done";',
+  '+  } catch (err) {',
+  '+    job.status = "failed";',
+  '+    await resumeFromCheckpoint(job);',
+  '+  } finally {',
+  '+    job.phase = "idle";',
+  '+  }',
+  '+  if (job.retryCount < 3) await retry(job);',
+  ' }',
+  '',
+].join('\n');
+
+for (const [mode, options, blocked] of [
+  ['enabled', { llmEnabled: true }, null],
+  ['disabled', { llmEnabled: false }, 'LLM disabled:'],
+  ['dry-run', { dryRun: true, llmEnabled: true }, 'dry-run:'],
+]) {
+  test(`state-transition respects execution restrictions: ${mode}`, async () => {
+    const plan = await buildExecutionPlan({
+      phase: 'midstream',
+      changedFiles: ['src/lib/job-runner.mjs'],
+      availableContexts: ['diff'],
+      skillIds: STATE_TRANSITION_IDS,
+      diffText: STATE_TRANSITION_DIFF,
+      ...options,
+    });
+    assert.deepEqual(
+      plan.selected.map((s) => s.metadata.id),
+      blocked ? [] : ['unknown-coverage-review']
+    );
+    const reasons = Object.fromEntries(
+      plan.skipped.map(({ skill, reasons }) => [skill.metadata.id, reasons[0]])
+    );
+    assert.match(reasons['river-review-testing'], /^routing skill:/);
+    if (blocked) assert.ok(reasons['unknown-coverage-review'].startsWith(blocked));
+    else assert.equal(reasons['unknown-coverage-review'], undefined);
+    assert.deepEqual(
+      plan.selectionRequests,
+      STATE_TRANSITION_IDS.map((id) => ({ id, reason: 'state-transition' }))
+    );
+  });
+}
+
+test('buildExecutionPlan selection is unchanged when the state-transition signal does not fire', async () => {
+  const sparseDiff = [
+    'diff --git a/src/lib/job-runner.mjs b/src/lib/job-runner.mjs',
+    '--- a/src/lib/job-runner.mjs',
+    '+++ b/src/lib/job-runner.mjs',
+    '@@ -1,1 +1,3 @@',
+    ' export function run(job) {',
+    '+  job.status = "running";',
+    '+  return job.execute();',
+    ' }',
+    '',
+  ].join('\n');
+  const options = {
+    phase: 'midstream',
+    changedFiles: ['src/lib/job-runner.mjs'],
+    availableContexts: ['diff'],
+  };
+  const baseline = await buildExecutionPlan(options);
+  const withDiff = await buildExecutionPlan({ ...options, diffText: sparseDiff });
+  const ids = (plan) => plan.selected.map((s) => (s.metadata ?? s).id);
+  assert.deepEqual(ids(withDiff), ids(baseline));
+  for (const id of STATE_TRANSITION_IDS) {
+    assert.ok(!ids(withDiff).includes(id), `${id} should not be force-selected`);
   }
 });
 

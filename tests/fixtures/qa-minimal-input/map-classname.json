@@ -1,0 +1,3 @@
+{
+  "AC-1": ["legacy.AuthTest > returns 200"]
+}

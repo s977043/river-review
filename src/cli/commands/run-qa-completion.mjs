@@ -17,7 +17,7 @@ import path from 'node:path';
 
 import { FlowLoaderError, resolveFlowEntry } from '../../lib/flow-loader.mjs';
 import { runQaCompletionFlow } from '../../lib/qa-flow-wiring.mjs';
-import { deriveTaskJudge } from '../../lib/qa-task-judge.mjs';
+import { deriveTaskJudge, taskAcIdsMissingFromEvidence } from '../../lib/qa-task-judge.mjs';
 import { resolveCreateOnlyOutput } from './qa-output-path.mjs';
 
 const completionOutput = (parsed, auditOutputPath) =>
@@ -138,6 +138,17 @@ export async function reportQaCompletion({
   const tasks = readTasks(parsed, targetPath);
   const derived =
     tasks.file === null ? { judge: null, reason: null } : deriveTaskJudge(tasks.content);
+  if (tasks.file !== null && Array.isArray(finalAudit?.criteria)) {
+    const missing = taskAcIdsMissingFromEvidence(
+      tasks.content,
+      finalAudit.criteria.map((criterion) => String(criterion.acId))
+    );
+    if (missing.length > 0) {
+      console.error(
+        `QA tasks: in the tasks file but not in the evidence (guidance only; not the AC population): ${missing.join(', ')}`
+      );
+    }
+  }
   let run;
   try {
     run = await runQaCompletionFlow({
@@ -167,6 +178,7 @@ export async function reportQaCompletion({
     `${label}: ${assessment.state} (scope ${assessment.scope}; ` +
       `${assessment.reasonCodes.join(', ') || 'no reason codes'})`
   );
+  console.error('QA evidence alone cannot establish COMPLETE, even when every AC is verified.');
   if (outputPath === null) return;
   try {
     // Checked again here: the review ran between the first check and this write.

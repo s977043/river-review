@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "description": "Calibration only (#3012). CONTROL is excluded from the detection denominator.",
+  "testSelection": {
+    "dir": "tests",
+    "suffix": "qa-evidence-junit.test.mjs",
+    "patterns": ["convertJunitToQaEvidence"]
+  },
+  "mutations": [
+    {
+      "id": "TZ",
+      "file": "src/lib/qa-evidence-junit.mjs",
+      "before": ".sort((a, b) => Date.parse(a) - Date.parse(b));",
+      "after": ".sort();",
+      "threat": "Sort timestamps as text instead of instants"
+    },
+    {
+      "id": "COUNT",
+      "file": "src/lib/qa-evidence-junit.mjs",
+      "before": "attemptsLeftOut += 1;",
+      "after": "attemptsLeftOut += matched.size - times.length;",
+      "threat": "Count missing timestamps instead of affected ACs"
+    },
+    {
+      "id": "PARTIAL",
+      "file": "src/lib/qa-evidence-junit.mjs",
+      "before": "if (times.length < matched.size) {",
+      "after": "if (times.length === 0) {",
+      "threat": "Record a partial attempt when some times are missing"
+    },
+    {
+      "id": "FALLBACK",
+      "file": "src/lib/qa-evidence-junit.mjs",
+      "before": "testcase.startedAt ?? startedAt ?? null",
+      "after": "startedAt ?? testcase.startedAt ?? null",
+      "threat": "Prefer caller time over suite time"
+    },
+    {
+      "id": "ORDER",
+      "file": "src/lib/qa-evidence-junit.mjs",
+      "before": "STATUS_SEVERITY[next] < STATUS_SEVERITY[worst] ? next : worst",
+      "after": "next",
+      "threat": "Use the last matched status instead of the worst"
+    },
+    {
+      "id": "ZERO",
+      "file": "src/lib/qa-evidence-junit.mjs",
+      "before": "exitCode: exitCode ?? null,",
+      "after": "exitCode: exitCode || null,",
+      "threat": "Drop an explicit zero exit code"
+    },
+    {
+      "id": "CONTROL",
+      "file": "src/lib/qa-evidence-junit.mjs",
+      "before": "const dropping = attemptsLeftOut > 0 ||",
+      "after": "const dropping = attemptsLeftOut >= 1 ||",
+      "threat": "Negative control: equivalent threshold for a nonnegative integer"
+    }
+  ]
+}

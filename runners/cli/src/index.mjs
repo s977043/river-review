@@ -13,11 +13,13 @@ const __dirname = dirname(__filename);
 const packageJson = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf-8'));
 
 const program = new Command();
+// Only create skill owns --version as a value. Keep -V global on every command.
+const creatingSkill = process.argv[2] === 'create' && process.argv[3] === 'skill';
 
 program
   .name('river')
   .description('River Review CLI - AI-powered code review tool')
-  .version(packageJson.version);
+  .version(packageJson.version, creatingSkill ? '-V' : '-V, --version');
 
 // river review command
 program

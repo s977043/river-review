@@ -12,7 +12,7 @@ import {
   qaAuditNextStep,
 } from '../src/lib/qa-audit-summary.mjs';
 import { printQaAuditSummary } from '../src/cli/commands/run.mjs';
-import { serializeQaArtifact } from '../src/lib/qa-completion.mjs';
+import { classifyQaAudit, serializeQaArtifact } from '../src/lib/qa-completion.mjs';
 import { QA_REASON_CODES, auditQaEvidence, evaluateQaEvidence } from '../src/lib/qa-evidence.mjs';
 import { runCliAsSubprocess } from './helpers/cli.mjs';
 import { cleanupTempDirAsync, createTempDir } from './helpers/temp-dir.mjs';
@@ -142,6 +142,7 @@ describe('river run --qa-audit-output stderr summary', () => {
       { cwd: dir }
     );
     assert.equal(run.code, 0, run.stderr);
+    assert.doesNotMatch(run.stderr, /Reported ACs:|Host limits:/);
     assert.deepEqual(linesAfter(run.stderr, 'QA evidence audit (rejected) written:').slice(0, 4), [
       'QA evidence audit findings (top 1 of 1 reason codes):',
       '  QA_EVIDENCE_MALFORMED [reject]: 1 violation',
@@ -194,13 +195,47 @@ describe('printQaAuditSummary', () => {
 });
 
 describe('formatQaAuditSummary', () => {
-  test('an audit without reason codes prints nothing', () => {
+  test('an accepted audit without findings reports only counts', () => {
     const audit = {
       accepted: true,
       globalReasonCodes: [],
-      criteria: [{ acId: 'AC-1', reasonCodes: [], records: [], subcases: [] }],
+      populationDetermined: true,
+      criteria: [
+        {
+          acId: 'AC-1',
+          status: 'PASS',
+          verified: true,
+          reasonCodes: [],
+          records: [],
+          subcases: [],
+        },
+      ],
     };
-    assert.deepEqual(formatQaAuditSummary(audit), []);
+    assert.deepEqual(formatQaAuditSummary(audit), [
+      'Reported ACs: 1, PASS: 1, verified: 1, AC population: confirmed',
+      'PASS: the tests mapped to the AC passed. It does not show that they cover the AC or that its expected value is right.',
+    ]);
+  });
+
+  test('without a PASS the summary does not explain what PASS means (#3174)', () => {
+    const audit = {
+      accepted: true,
+      globalReasonCodes: [],
+      populationDetermined: true,
+      criteria: [
+        {
+          acId: 'AC-1',
+          status: 'FAIL',
+          verified: false,
+          reasonCodes: [],
+          records: [],
+          subcases: [],
+        },
+      ],
+    };
+    assert.deepEqual(formatQaAuditSummary(audit), [
+      'Reported ACs: 1, PASS: 0, verified: 0, AC population: confirmed',
+    ]);
   });
 
   test('AC ids come from the audit, so a redacted id stays redacted', async () => {
@@ -280,4 +315,101 @@ describe('QA_AUDIT_NEXT_STEPS covers the contract', () => {
       'See QA_NOT_A_CODE in the reason code table (§12) of the QA evidence contract.'
     );
   });
+});
+
+describe('QA diagnostics after successful matching (#3089)', () => {
+  // No filesystem roots: log references are unresolved on every platform.
+  async function fivePasses(supplemented) {
+    const evidence = structuredClone(BASE.evidence);
+    const ids = Array.from({ length: 5 }, (_, i) => `AC-${i + 1}`);
+    evidence.target.acceptanceCriteria = ids.map((id) =>
+      supplemented ? { id, expected: { source: 'derived', value: 'PRIVATE_EXPECTATION' } } : { id }
+    );
+    evidence.verification = ids.map((acId) => {
+      const result = structuredClone(BASE.evidence.verification[0]);
+      result.acId = acId;
+      delete result.controls;
+      if (!supplemented) {
+        delete result.basis;
+        result.attempts[0].assertions = { total: 0, passed: 0 };
+      }
+      return result;
+    });
+    if (!supplemented) {
+      delete evidence.execution;
+      delete evidence.environment;
+    }
+    return auditQaEvidence({
+      evidence: JSON.stringify(evidence),
+      observed: { head: evidence.target.subjectRevision, dirty: false },
+    });
+  }
+
+  for (const [supplemented, count] of [
+    [false, 10],
+    [true, 5],
+  ]) {
+    test(`five PASS with ${count} reasons preserve the top five and expose host constraints`, async () => {
+      const audit = await fivePasses(supplemented);
+      assert.equal(audit.accepted, true, JSON.stringify(audit.violations));
+      const before = JSON.stringify(audit);
+      const lines = formatQaAuditSummary(audit);
+      assert.equal(lines[0], `QA evidence audit findings (top 5 of ${count} reason codes):`);
+      assert.equal(lines[6], 'QA evidence audit next steps:');
+      if (!supplemented)
+        assert.doesNotMatch(
+          lines.slice(1, 6).join(' '),
+          /QA_AC_POPULATION_UNKNOWN|QA_INDEPENDENCE_UNKNOWN/
+        );
+      const text = lines.join('\n');
+      assert.match(text, /Reported ACs: 5, PASS: 5, verified: 0, AC population: unknown/);
+      assert.match(text, /Host limits: .*QA_AC_POPULATION_UNKNOWN.*QA_INDEPENDENCE_UNKNOWN/);
+      assert.match(text, /Record only .*QA_CONTROL_MISSING/);
+      assert.match(text, /Artifact access: .*macOS/);
+      if (supplemented) assert.match(text, /sourced label alone cannot establish host trust/);
+      assert.doesNotMatch(text, /PRIVATE_EXPECTATION|logs\/pass.txt|verified: 0\/5|UNVERIFIED/);
+      assert.equal(JSON.stringify(audit), before);
+    });
+  }
+
+  test('record-only findings do not erase verification or imply completion', () => {
+    const text = formatQaAuditSummary({
+      accepted: true,
+      populationDetermined: true,
+      projection: { total: 1, verified: 1, unverified: 0 },
+      criteria: [{ acId: 'A', status: 'PASS', verified: true, records: ['QA_CONTROL_MISSING'] }],
+    }).join('\n');
+    assert.match(text, /PASS: 1, verified: 1, AC population: confirmed/);
+    assert.doesNotMatch(text, /Host limits|Artifact access|COMPLETE/);
+  });
+
+  for (const [outcome, extra] of [
+    ['failed-only', []],
+    ['unconfirmed-only', ['QA_TARGET_EXPECTED_SOURCE_UNTRUSTED']],
+  ]) {
+    test(`display preserves FAIL classification: ${outcome}`, () => {
+      const audit = {
+        accepted: true,
+        populationDetermined: true,
+        projection: { total: 1, verified: 0, unverified: 1 },
+        criteria: [
+          {
+            acId: 'A',
+            status: 'FAIL',
+            verified: false,
+            reasonCodes: ['QA_VERIFICATION_NOT_PASS', ...extra],
+          },
+        ],
+      };
+      const before = classifyQaAudit(audit);
+      assert.equal(before.outcome, outcome);
+      const text = formatQaAuditSummary(audit).join('\n');
+      assert.deepEqual(classifyQaAudit(audit), before);
+      assert.match(text, /PASS: 0, verified: 0, AC population: confirmed/);
+      if (extra.length) assert.match(text, /Host limits: .*QA_TARGET_EXPECTED_SOURCE_UNTRUSTED/);
+      else assert.doesNotMatch(text, /Host limits/);
+      assert.match(text, /QA_VERIFICATION_NOT_PASS/);
+      assert.doesNotMatch(text, /QA_INDEPENDENCE_UNKNOWN|QA_AC_POPULATION_UNKNOWN|UNVERIFIED/);
+    });
+  }
 });
