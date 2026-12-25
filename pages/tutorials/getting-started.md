@@ -8,12 +8,12 @@ River Review は、レビュー基準を versioned / repo-owned な Skill とし
 
 ### リポジトリシークレットの設定（AI レビューを使う場合）
 
-ヘッドレスの GitHub Action で **AI レビューまで動かす場合**は、LLM API キー（`OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GOOGLE_API_KEY` のいずれか）をリポジトリシークレットとして登録する。
+ヘッドレスの GitHub Action で **AI レビューまで動かす場合**は、OpenAI の API キー（`OPENAI_API_KEY` または `RIVER_OPENAI_API_KEY`）をリポジトリシークレットとして登録する。
 
 1. GitHub リポジトリの **Settings → Secrets and variables → Actions** を開く。
-2. **New repository secret** をクリックし、名前を `OPENAI_API_KEY`（または他のプロバイダのキー名）、値を取得済みの API キーに設定する。
+2. **New repository secret** をクリックし、名前を `OPENAI_API_KEY`、値を取得済みの API キーに設定する（`RIVER_OPENAI_API_KEY` を使う場合は、下のワークフローの `env` も同じ名前に変える）。
 
-> **注意:** サンプルワークフローの `dry_run: true` は LLM への実際の API 呼び出しをスキップする。実際のレビュー出力を得るには、シークレットを登録した上で `dry_run` を `false` に変更すること。
+> **注意:** サンプルワークフローの `dry_run: true` は LLM への実際の API 呼び出しをスキップする。実際のレビュー出力を得るには、シークレットを登録した上で `dry_run` を `false` に変更すること。Anthropic と Google のキーは、この経路では未対応である（ワークフローの設定は [GitHub Actions ガイド](../guides/github-actions.md)を参照）。
 >
 > **キーが無くても動くもの:** キー未設定でも、機械的チェック（secret 直書き・マージコンフリクト・`.only` 残しなどの決定論的な観点）はそのまま動く。また、Claude Code などの AI エージェントがスキルを直接適用する通常の使い方では、そもそもキーは不要である（[実行モデル](../explanation/what-is-river-review.md)を参照）。
 

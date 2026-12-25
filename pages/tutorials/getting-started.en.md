@@ -8,12 +8,12 @@ This tutorial helps you run your first review using the GitHub Action. For the f
 
 ### Repository secret (only for the AI review)
 
-To run the **AI review on this headless GitHub Action path**, register an LLM API key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GOOGLE_API_KEY`) as a repository secret.
+To run the **AI review on this headless GitHub Action path**, register an OpenAI API key (`OPENAI_API_KEY` or `RIVER_OPENAI_API_KEY`) as a repository secret.
 
 1. Open **Settings → Secrets and variables → Actions** in your GitHub repository.
-2. Click **New repository secret**, set the name to `OPENAI_API_KEY` (or another provider's key name), and paste your API key as the value.
+2. Click **New repository secret**, set the name to `OPENAI_API_KEY`, and paste your API key as the value (if you use `RIVER_OPENAI_API_KEY`, change `env` in the workflow below to the same name).
 
-> **Note:** `dry_run: true` in the sample workflow skips the actual LLM API calls. To get real review output, register the secret and change `dry_run` to `false`.
+> **Note:** `dry_run: true` in the sample workflow skips the actual LLM API calls. To get real review output, register the secret and change `dry_run` to `false`. Anthropic and Google keys are not supported on this path (see the [GitHub Actions guide](../guides/github-actions.en.md) for workflow settings).
 >
 > **What works without a key:** the mechanical checks (hard-coded secrets, merge conflict markers, leftover `.only`, and other deterministic checks) still run. In normal agent-driven use (Claude Code etc. applying the skills directly), no key is needed at all (see [the execution model](../explanation/what-is-river-review.en.md)).
 
