@@ -84,7 +84,7 @@ River Review increases the available evidence, but it is not a complete substitu
 - Personal data, payments, and data migration
 - Irreversible changes
 
-Avoid merging based solely on AI review results in these risk areas. River Review emits two kinds of decision output; both support human judgment and neither stands in for it.
+Avoid merging based solely on AI review results in these risk areas. `river run` and the GitHub Action emit two kinds of decision output; both support human judgment and neither stands in for it.
 
 | Kind            | Values                                                                | Meaning                                                                       |
 | --------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -92,6 +92,8 @@ Avoid merging based solely on AI review results in these risk areas. River Revie
 | Gate decision   | `GO` / `GO_WITH_OBSERVATION` / `NO_GO` / `ESCALATE`                   | Go/no-go material derived from the verdict and loop state (enforceable in CI) |
 
 `auto-approve` is only a recommendation label meaning the scores and finding severities met the default thresholds; it does not approve the pull request on GitHub. The GitHub Action only posts comments on the PR.
+
+Separately, the [W-check](../guides/w-check.en.md) gives a recommendation with one of three values: `merge-ready` / `human-review` / `block`. It is also material for human judgment.
 
 ## Related pages
 

@@ -157,7 +157,7 @@ Consistent with our [Known Limitations](../reference/known-limitations.en.md) re
 - Solo-maintained and early-stage; the OpenSSF Passing badge reflects basic OSS best practices, not a security guarantee.
 - Not a replacement for static analysis — deterministic syntax/type/style/known-security-pattern checks still belong to ESLint, type checkers, or SonarQube.
 
-River Review does **not** claim to fully automate review, and it never auto-approves or auto-merges. It outputs findings plus two kinds of decision output as material for a human: a scoring verdict (`auto-approve` / `human-review-recommended` / `human-review-required`) and a gate decision (`GO` / `GO_WITH_OBSERVATION` / `NO_GO` / `ESCALATE`). `auto-approve` is a recommendation label, not a GitHub pull-request approval.
+River Review does **not** claim to fully automate review, and it never auto-approves or auto-merges. `river run` and the GitHub Action output findings plus two kinds of decision output as material for a human: a scoring verdict (`auto-approve` / `human-review-recommended` / `human-review-required`) and a gate decision (`GO` / `GO_WITH_OBSERVATION` / `NO_GO` / `ESCALATE`). `auto-approve` is a recommendation label, not a GitHub pull-request approval.
 
 ## How to evaluate for yourself
 
