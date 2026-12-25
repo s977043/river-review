@@ -14,16 +14,16 @@ const NO_KEYS = {
   GOOGLE_API_KEY: undefined,
   RIVER_OFFLINE: undefined,
   RIVER_PLANNER_MODE: undefined,
-  RIVER_REVIEW_DISABLE_GLOBAL_CONFIG: '1',
 };
 
-async function createRepo(config) {
+async function createRepo(provider) {
   const repo = await createTempGitRepo({
     prefix: 'river-review-llm-availability-',
     initialFiles: { 'src/a.ts': 'export const a = 1;\n' },
     changedFiles: { 'src/a.ts': 'export const load = (id: any) => JSON.parse(id);\n' },
   });
-  if (config) writeFileSync(join(repo.dir, '.river-review.json'), JSON.stringify(config));
+  // Set explicitly so a developer's global config cannot change the provider.
+  writeFileSync(join(repo.dir, '.river-review.json'), JSON.stringify({ model: { provider } }));
   return repo;
 }
 
@@ -42,8 +42,8 @@ describe('skill selection follows whether the review can call the LLM', () => {
   let repo;
   let unsupportedProviderRepo;
   before(async () => {
-    repo = await createRepo();
-    unsupportedProviderRepo = await createRepo({ model: { provider: 'anthropic' } });
+    repo = await createRepo('openai');
+    unsupportedProviderRepo = await createRepo('anthropic');
   });
   after(async () => {
     await repo.cleanup();
