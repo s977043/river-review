@@ -83,15 +83,49 @@ function buildConsensusSummary(findings) {
  * Tech Lead 統合レポートを生成する。
  * LLM 呼び出しなし。全て deterministic な計算。
  *
- * @param {{ findings: object[], reviewerResults: object[] }} params
- * @returns {{ top3Findings: object[], blindSpots: object[], consensusSummary: object }}
+ * @param {{ findings: object[], reviewerResults: object[], fileTypes?: object }} params
+ * @returns {{ top3Findings: object[], highSeveritySingles?: object[], uncoveredAreas?: object[], blindSpots: object[], consensusSummary: object }}
  */
-export function synthesizeTeamLeadReport({ findings = [], reviewerResults = [] }) {
+export function synthesizeTeamLeadReport({ findings = [], reviewerResults = [], fileTypes }) {
   const executedRoles = reviewerResults.filter(isRoleCovered).map((r) => r.role);
   const sorted = sortFindingsByPriority(findings);
-  return {
-    top3Findings: sorted.slice(0, 3),
+  const top3Findings = sorted.slice(0, 3);
+  const report = {
+    top3Findings,
     blindSpots: detectBlindSpots(executedRoles),
     consensusSummary: buildConsensusSummary(findings),
   };
+  const buried = sorted.slice(3).filter(isHighSeveritySingle);
+  if (buried.length > 0) report.highSeveritySingles = buried;
+  const uncovered = detectUncoveredAreas(fileTypes);
+  if (uncovered.length > 0) report.uncoveredAreas = uncovered;
+  return report;
+}
+
+/**
+ * 変更に含まれるのに、専門に見るロールが REVIEWER_ROLES に無い領域を返す（#3173）。
+ * 判定は file-classifier の migration 分類だけを使う。security-scanner が
+ * 実行されても DB を専門に見るロールではないので、出す。
+ */
+function detectUncoveredAreas(fileTypes) {
+  const migrations = fileTypes?.migration ?? [];
+  if (migrations.length === 0) return [];
+  return [
+    {
+      area: 'database',
+      files: [...migrations],
+      reason: 'DB マイグレーションを専門に見るロールがありません',
+    },
+  ];
+}
+
+/**
+ * top3 に入らなかった critical / major の single を別枠で見せるための判定（#3173）。
+ * consensusLevel が severity より優先する top3 の順は変えない。
+ */
+function isHighSeveritySingle(f) {
+  return (
+    (f.consensusLevel ?? 'single') === 'single' &&
+    (f.severity === 'critical' || f.severity === 'major')
+  );
 }

@@ -1,0 +1,30 @@
+[
+  {
+    "A": [
+      ["", "I"],
+      ["rcssc", "D"],
+      ["scrcs", "P"],
+      ["sccsr", "I"]
+    ],
+    "B": [
+      ["rcssc", "D"],
+      ["sccsr", "I"],
+      ["csrsc", "D"],
+      ["csscr", "I"]
+    ]
+  },
+  {
+    "A": [
+      ["", "I"],
+      ["csscc", "D"],
+      ["scsrr", "I"],
+      ["rsrss", "P"]
+    ],
+    "B": [
+      ["csscr", "I"],
+      ["rscsc", "D"],
+      ["crssr", "I"],
+      ["rsscr", "I"]
+    ]
+  }
+]
