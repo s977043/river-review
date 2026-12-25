@@ -138,4 +138,26 @@ describe('taskAcIdsMissingFromEvidence (#3174)', () => {
     );
     assert.deepEqual(taskAcIdsMissingFromEvidence(tasks, ['AC-1']), ['AC-7', 'AC-8', 'AC-9']);
   });
+
+  test('reads two or more dots as a separator and drops surrounding punctuation', () => {
+    assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] AC-1..AC-7 を確認', ['AC-1']), ['AC-7']);
+    assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] AC-1...AC-7', ['AC-1', 'AC-7']), []);
+    assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] __AC-9__', ['AC-1']), ['AC-9']);
+  });
+
+  test('does not list an id joined to another by one separator', () => {
+    assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] AC-1-AC-7', ['AC-1']), []);
+  });
+
+  test('reads `.` and a letter after the number as a file extension', () => {
+    const tasks = '- [ ] AC-7.md を直す、tests/ac-1.test.mjs を足す';
+    assert.deepEqual(taskAcIdsMissingFromEvidence(tasks, ['AC-7']), []);
+    assert.deepEqual(taskAcIdsMissingFromEvidence(tasks, ['ac-1']), []);
+    assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] AC-8.md', ['AC-7']), ['AC-8']);
+  });
+
+  test('takes the prefix up to the id number, not up to the first digit', () => {
+    assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] S3 に保存する', ['S3-AC-1']), []);
+    assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] S3-AC-2', ['S3-AC-1']), ['S3-AC-2']);
+  });
 });

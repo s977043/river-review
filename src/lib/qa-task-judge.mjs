@@ -68,25 +68,49 @@ export function deriveTaskJudge(content) {
 }
 
 // A run of the evidence id characters (`[A-Za-z0-9._-]`, schemas/qa-evidence.schema.json
-// `$defs/id`). Trailing `.`, `_` and `-` are punctuation, not part of the id ("see AC-7.").
+// `$defs/id`). Two or more dots separate ids (`AC-1..AC-7`), and leading or trailing `.`, `_`
+// and `-` are punctuation, not part of the id ("see AC-7.", `__AC-9__`).
 const ID_RUN = /[A-Za-z0-9._-]+/g;
-// prefix (non-digits with at least one letter) + number + an optional part that starts with a
-// separator: `AC-7`, `AC-7.1`, `AC-7_a`, `AC-7-a`, `LOGIN-AC-7`, `ac-7`, `AC7`.
-const ID_SHAPE = /^([^0-9]*[A-Za-z][^0-9]*?)\d+(?:[._-][A-Za-z0-9._-]*)?$/;
+// prefix (ending in a letter, optionally followed by one separator) + number + optional parts
+// that each start with a separator: `AC-7`, `AC-7.1`, `AC-7_a`, `LOGIN-AC-7`, `ac-7`, `AC7`,
+// `S3-AC-1`. The prefix runs up to the number, so `AC-1-AC-7` has the prefix `AC-1-AC-`.
+const ID_SHAPE = /^(.*[A-Za-z][._-]?)(\d+)((?:[._-]+[A-Za-z0-9]+)*)$/;
+
+function parseId(token) {
+  const match = ID_SHAPE.exec(token);
+  return match ? { prefix: match[1], base: match[1] + match[2], rest: match[3] } : null;
+}
 
 function idPrefix(id) {
-  return ID_SHAPE.exec(id)?.[1] ?? null;
+  return parseId(id)?.prefix ?? null;
+}
+
+// Ids in one run of id characters. A part after the number that starts with `.` and a letter
+// (`AC-7.md`, `ac-1.test.mjs`) is a file extension, not part of the id, unless the evidence has
+// the whole token.
+function idsInRun(run, known) {
+  const ids = [];
+  for (const piece of run.split(/\.{2,}/)) {
+    const token = piece.replace(/^[._-]+|[._-]+$/g, '');
+    const parsed = parseId(token);
+    if (parsed === null) continue;
+    const extension = /^\.[A-Za-z]/.test(parsed.rest) && !known.has(token);
+    ids.push({ id: extension ? parsed.base : token, prefix: parsed.prefix });
+  }
+  return ids;
 }
 
 /**
  * IDs written in the task lines that the evidence has no criterion for. Only IDs with a prefix the
- * evidence itself uses are compared: the prefix is everything before the first digit, case
- * included (`AC-` for `AC-1` and `AC-7.1`, `LOGIN-AC-` for `LOGIN-AC-1`, `ac-` for `ac-1`, `AC`
- * for `AC1`), so `TASK-2` is never reported. Guidance only: the result says nothing about the AC
- * population and changes no judgement.
+ * evidence itself uses are compared: the prefix is everything before the id number, case
+ * included (`AC-` for `AC-1` and `AC-7.1`, `LOGIN-AC-` for `LOGIN-AC-1`, `S3-AC-` for `S3-AC-1`,
+ * `ac-` for `ac-1`, `AC` for `AC1`), so `TASK-2` and `S3` are never reported. Guidance only: the
+ * result says nothing about the AC population and changes no judgement.
  *
  * Forms this does not handle: an id whose prefix has no letter (`1.2`), an id with letters right
- * after the number (`AC-50x`), and a sub-id such as `AC-1-a` when the evidence has only `AC-1`
+ * after the number (`AC-50x`), a range written with one separator (`AC-1-AC-7` is one token with
+ * the prefix `AC-1-AC-`, so nothing is listed), a sub-id after `.` and a letter (`AC-7.a` is read
+ * as `AC-7` with an extension), and a sub-id such as `AC-1-a` when the evidence has only `AC-1`
  * (it is listed, as a different id).
  *
  * @param {string} content - the task record
@@ -99,10 +123,10 @@ export function taskAcIdsMissingFromEvidence(content, evidenceAcIds) {
   const missing = [];
   for (const { text } of taskLines(content)) {
     for (const [run] of text.matchAll(ID_RUN)) {
-      const id = run.replace(/[._-]+$/, '');
-      const prefix = idPrefix(id);
-      if (prefix === null || !prefixes.has(prefix) || known.has(id)) continue;
-      if (!missing.includes(id)) missing.push(id);
+      for (const { id, prefix } of idsInRun(run, known)) {
+        if (!prefixes.has(prefix) || known.has(id)) continue;
+        if (!missing.includes(id)) missing.push(id);
+      }
     }
   }
   return missing;
