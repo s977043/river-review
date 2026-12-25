@@ -175,10 +175,16 @@ describe('taskAcIdsMissingFromEvidence (#3174)', () => {
       ['ac-1-login.test.mjs', 'ac-1-login'],
       ['AC-7.a', 'AC-7.a'],
       ['AC-7.a.md', 'AC-7.a'],
+      ['AC-7_a-.md', 'AC-7_a'],
     ];
     for (const [name, id] of cases) {
       assert.deepEqual(taskAcIdsMissingFromEvidence(`- [ ] ${name}`, [id]), [], name);
     }
+  });
+
+  test('a file name is read with the longest prefix the evidence uses', () => {
+    const evidence = ['AC-1', 'AC-7-v1'];
+    assert.deepEqual(taskAcIdsMissingFromEvidence('- [ ] AC-7-v2.md', evidence), ['AC-7-v2']);
   });
 
   test('a word with an extension-like part and no evidence prefix is ignored', () => {
