@@ -211,7 +211,7 @@ A. なりません。構文・型・スタイル・既知パターンの検査�
 
 **Q. River Review は自動でマージまでしてくれますか。**
 
-A. しません。設計上、指摘と判定を判断材料として出すだけで、承認とマージは人間が決めます。判定はスコアリングの判定（`auto-approve`／`human-review-recommended`／`human-review-required`）とゲート判定（`GO`／`GO_WITH_OBSERVATION`／`NO_GO`／`ESCALATE`）の 2 系統です。`auto-approve` も推奨のラベルであり、GitHub 上で PR を承認する操作ではありません。
+A. しません。設計上、指摘と判定を判断材料として出すだけで、承認とマージは人間が決めます。`river run` と GitHub Action の判定は 2 系統です。スコアリングの判定（`auto-approve`／`human-review-recommended`／`human-review-required`）と、ゲート判定（`GO`／`GO_WITH_OBSERVATION`／`NO_GO`／`ESCALATE`）があります。`auto-approve` も推奨のラベルであり、GitHub 上で PR を承認する操作ではありません。
 
 **Q. どれか1つに絞るべきですか。**
 
