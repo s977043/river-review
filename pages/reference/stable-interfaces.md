@@ -176,12 +176,18 @@ usage error の終了コードはレビュー結果を含みません。表す�
 
 ## Claude Code プラグインの hook（Beta）
 
-`hooks/hooks.json` は 2 つの lifecycle hook を配布します。`PostToolUse`（Write / Edit 後に consumer 側の prettier を実行）と、#2054 PR-5 で加わった `Stop` です。`Stop` は `scripts/plugin-task-checkpoint-hook.sh` を呼び、`river review plan --plan-only --entry review-task` で Review Artifact を出力します。中立 trigger `task-checkpoint` の Claude Code adapter で、entry 名以外の判断を持ちません（ADR-009 D3）。
+`hooks/hooks.json` は 2 つの lifecycle hook を配布します。`PostToolUse`（Write / Edit / MultiEdit 後に consumer 側の prettier を実行）と、#2054 PR-5 で加わった `Stop` です。`Stop` は `scripts/plugin-task-checkpoint-hook.sh` を呼び、`river review plan --plan-only --entry review-task` で Review Artifact を出力します。中立 trigger `task-checkpoint` の Claude Code adapter で、entry 名以外の判断を持ちません（ADR-009 D3）。
 
 - LLM 呼び出しと課金はない（plan-only）
 - 所要は 1〜7 秒（river-review 本体 repo で 3 回実測 5.0〜5.4 秒、別環境で 6.7 秒。大規模 repo では `timeout: 60` を超えて打ち切られうる）
 - 成果物は `$TMPDIR/river-review-task-checkpoint/` に書き、作業ツリーには書かない。過去分を 20 件（`RIVER_TASK_CHECKPOINT_KEEP`）まで残して古いものを消す（保持は書き込み前に行うため、実行後は最大 21 件）
-- CLI が無い（npm 未導入かつ plugin に `node_modules` が無い）場合と失敗時は exit 0 で skip し、セッションを止めない。hook は `CLAUDE_PLUGIN_ROOT/node_modules` を要求するため、npm パッケージを導入するか plugin ディレクトリで `npm ci` を実行する
+- CLI は次の順に探し、最初に見つかったものを使う。2 と 3 は、環境変数 `CLAUDE_PLUGIN_ROOT` が設定されているときだけ探す
+  1. `npx --no-install river-review` で実行できる `river-review`。River Review は npm にパッケージを公開していないため、通常は該当しない
+  2. plugin のソース（`src/cli.mjs`。plugin のディレクトリに `node_modules` があるときだけ）
+  3. plugin に同梱した CLI（`scripts/plugin-river.mjs` と `runners/github-action/dist/index.mjs`）
+- インストールした plugin には `src/cli.mjs` と `node_modules` が無いため、通常は 3 の同梱 CLI が動く
+- どの CLI も見つからない場合と実行が失敗した場合は、exit 0 で skip してセッションを止めない。node が無い場合と git リポジトリでない場合も同じ
+- この hook が同梱 CLI を使うのは v1.143.0 からである。それより前の版では、plugin を更新する
 - 止め方: 環境変数 `RIVER_TASK_CHECKPOINT_HOOK=0`、または `/plugin disable river-review@river-review-marketplace`
 
 ## バージョニング（破壊的変更の扱い）
