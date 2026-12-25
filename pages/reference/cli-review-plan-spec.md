@@ -22,11 +22,11 @@ river review plan [options]
 ### 最小例
 
 ```bash
-# 入力 artifact をカレントディレクトリから自動検出してレビュー計画を実行
-river review plan
+# 入力 artifact をカレントディレクトリから自動検出してレビュー計画を生成
+river review plan --plan-only
 
 # 明示的に artifact を指定し、JSON 出力をファイルへ書き出す
-river review plan \
+river review plan --plan-only \
   --artifact pbi-input=./artifacts/pbi-input.md \
   --artifact plan=./artifacts/plan.md \
   --artifact diff=./artifacts/diff.patch \
@@ -36,6 +36,8 @@ river review plan \
 # 計画のみを生成（実行しない）
 river review plan --plan-only --output json
 ```
+
+現在の実装（Phase 3）は `--plan-only` を指定したときだけ動作します。指定しないと skill の実行が未配線であることを示すエラーになり、exit 3 で終了します（`src/lib/review-plan.mjs`）。
 
 ## 引数
 
@@ -168,7 +170,7 @@ severity の内部語彙（`blocker` / `warning` / `nit`）と JSON スキーマ
 ## 互換性ポリシー
 
 - `--artifact` で渡せる ID 集合は Artifact Input Contract に従い拡張される。
-- gate 判定の exit code の意味（`0` / `1` / `2` / `3`）は **Stable Contract** として扱い、変更には major bump を要する。利用者がこの意味へ到達するのは GitHub Action の step / job の終了コード経由であり、Action から到達するのは `0` / `1` / `3` である（`2` は CLI の `--warn-on` 経由のみ）。
+- gate 判定の exit code の意味（`0` / `1` / `2` / `3`）は **Stable Contract** として扱い、変更には major bump を要する。利用者がこの意味へ到達するのは GitHub Action の step / job の終了コード経由であり、Action から到達するのは `0` / `1` / `3` である（`2` は CLI で `--warn-on` か `--fail-on` を指定したときだけ）。
 - usage error（引数の解釈失敗）の exit code は Stable Contract に含めない。CLI サーフェス全体の Internal ラベルに従う。#1709 では引数エラーの検出層による粒度が変わった（parse 層は `1`、ハンドラ層の設定エラーは `3`）が、この変更は minor で入っている。用途別の裁定は [Stable Interfaces](./stable-interfaces.md) の「終了コードの安定性」が SSoT。
 - JSON 出力スキーマの破壊的変更は [Review Artifact](./review-artifact.md) のバージョニングに従う。
 
