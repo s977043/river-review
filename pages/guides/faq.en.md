@@ -35,7 +35,7 @@ In a clone of the repository with `npm ci` done, run the `river ...` commands on
 ## 3) Planner specified but skipped
 
 - Symptom:
-  - `Planner: order skipped (AI API key (OPENAI_API_KEY or RIVER_OPENAI_API_KEY) not set)` displayed.
+  - `Planner: order skipped (AI API key (ANTHROPIC_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY) not set)` displayed.
 - Cause:
   - `OPENAI_API_KEY` (or `RIVER_OPENAI_API_KEY`) not set.
   - `dry_run: true` (external call suppression).

@@ -35,7 +35,7 @@ title: FAQ（よくある失敗）
 ## 3) planner を指定したのにスキップされる
 
 - 症状:
-  - `Planner: order skipped (AI API key (OPENAI_API_KEY or RIVER_OPENAI_API_KEY) not set)` のように表示される
+  - `Planner: order skipped (AI API key (ANTHROPIC_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY) not set)` のように表示される
 - 原因:
   - `OPENAI_API_KEY`（または `RIVER_OPENAI_API_KEY`）が未設定
   - `dry_run: true`（外部呼び出し抑止）
