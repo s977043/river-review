@@ -62,7 +62,7 @@ describe('river run - dry-run outputs', () => {
     assert.match(result.stdout, /River Review/);
     assert.match(
       result.stdout,
-      /LLM: LLM API key \(ANTHROPIC_API_KEY \/ OPENAI_API_KEY \/ GOOGLE_API_KEY\) not set/i
+      /LLM: LLM API key \(OPENAI_API_KEY \/ RIVER_OPENAI_API_KEY\) not set/i
     );
     assert.match(result.stdout, /Planner: off/i);
     assert.match(result.stdout, /Review comments/);
@@ -280,6 +280,7 @@ describe('river doctor', () => {
     assert.match(result.stdout, /River Review doctor/);
     assert.match(result.stdout, /Skills loaded:/);
     assert.match(result.stdout, /Merge base:/);
+    assert.match(result.stderr, /Set `OPENAI_API_KEY` or `RIVER_OPENAI_API_KEY` to enable/);
     assert.match(result.stdout, /--- diff preview ---/);
   });
 
