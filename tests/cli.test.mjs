@@ -275,7 +275,16 @@ describe('river doctor', () => {
     const { dir, cleanup } = await createRepoWithSilentCatchChange();
     t.after(cleanup);
 
-    const result = await runCliInProcess(['doctor', '.', '--debug'], { cwd: dir });
+    const result = await runCliInProcess(['doctor', '.', '--debug'], {
+      cwd: dir,
+      env: {
+        OPENAI_API_KEY: undefined,
+        RIVER_OPENAI_API_KEY: undefined,
+        ANTHROPIC_API_KEY: undefined,
+        RIVER_ANTHROPIC_API_KEY: undefined,
+        GOOGLE_API_KEY: undefined,
+      },
+    });
     assert.strictEqual(result.code, 0, result.stderr);
     assert.match(result.stdout, /River Review doctor/);
     assert.match(result.stdout, /Skills loaded:/);
