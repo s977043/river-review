@@ -293,6 +293,39 @@ describe('river doctor', () => {
     assert.match(result.stdout, /--- diff preview ---/);
   });
 
+  for (const [name, env, status] of [
+    ['OPENAI_API_KEY', { OPENAI_API_KEY: 'dummy' }, 'configured'],
+    ['RIVER_OPENAI_API_KEY', { RIVER_OPENAI_API_KEY: 'dummy' }, 'configured'],
+    [
+      'OPENAI_API_KEY with RIVER_OFFLINE',
+      { OPENAI_API_KEY: 'dummy', RIVER_OFFLINE: '1' },
+      'not set',
+    ],
+    ['ANTHROPIC_API_KEY', { ANTHROPIC_API_KEY: 'dummy' }, 'not set'],
+    ['GOOGLE_API_KEY', { GOOGLE_API_KEY: 'dummy' }, 'not set'],
+  ]) {
+    test(`reports the LLM as ${status} with only ${name}`, async (t) => {
+      const { dir, cleanup } = await createRepoWithSilentCatchChange();
+      t.after(cleanup);
+
+      const result = await runCliInProcess(['doctor', '.'], {
+        cwd: dir,
+        env: {
+          OPENAI_API_KEY: undefined,
+          RIVER_OPENAI_API_KEY: undefined,
+          ANTHROPIC_API_KEY: undefined,
+          RIVER_ANTHROPIC_API_KEY: undefined,
+          GOOGLE_API_KEY: undefined,
+          RIVER_OFFLINE: undefined,
+          ...env,
+        },
+      });
+      assert.strictEqual(result.code, 0, result.stderr);
+      assert.ok(result.stdout.includes(`LLM (review): ${status}\nLLM (planner): ${status}\n`));
+      assert.equal(/to enable headless LLM reviews/.test(result.stderr), status === 'not set');
+    });
+  }
+
   test('fails gracefully outside git repos', async (t) => {
     const dir = createTempDir({ prefix: 'river-cli-empty-' });
     t.after(() => cleanupTempDirAsync(dir));

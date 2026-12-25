@@ -6,7 +6,8 @@
 // import depth differ from the original inline block. The shared render helpers
 // (printPlan / printExplain / printHintLines) live in src/cli/render.mjs.
 import { doctorLocalReview } from '../../lib/local-runner.mjs';
-import { isLlmEnabled } from '../../lib/utils.mjs';
+import { resolveOpenAIConfig } from '../../lib/openai-planner.mjs';
+import { isOfflineMode } from '../../lib/utils.mjs';
 import { MAX_DIFF_PREVIEW_LINES, printHintLines, printPlan, printExplain } from '../render.mjs';
 
 /**
@@ -26,7 +27,8 @@ export async function runDoctorCommand(parsed, targetPath) {
     availableDependencies: parsed.availableDependencies,
   });
 
-  const llmConfigured = isLlmEnabled();
+  // isLlmEnabled() also accepts Gemini / Anthropic keys, which the review path never reads.
+  const llmConfigured = !isOfflineMode() && Boolean(resolveOpenAIConfig().apiKey);
 
   console.log(`River Review doctor
 Repo: ${result.repoRoot}

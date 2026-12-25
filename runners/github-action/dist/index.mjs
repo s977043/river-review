@@ -117881,6 +117881,7 @@ var render = __nccwpck_require__(1250);
 
 
 
+
 /**
  * Handle the `doctor` command (setup check + hints).
  *
@@ -117898,7 +117899,8 @@ async function runDoctorCommand(parsed, targetPath) {
     availableDependencies: parsed.availableDependencies,
   });
 
-  const llmConfigured = (0,utils/* isLlmEnabled */.Rq)();
+  // isLlmEnabled() also accepts Gemini / Anthropic keys, which the review path never reads.
+  const llmConfigured = !(0,utils/* isOfflineMode */.hN)() && Boolean(resolveOpenAIConfig().apiKey);
 
   console.log(`River Review doctor
 Repo: ${result.repoRoot}
