@@ -21,6 +21,8 @@
 | GitHub Actions    | Automatic PR review             | `.river-review.json` |
 | CLI (`river run`) | Local or any CI                 | `.river-review.json` |
 
+The "Config file" column is the file you mainly edit for each mode. `.river/rules.md` is read not only by the Plugin but also by GitHub Actions and `river run`, from the repository root, and goes into the review prompt (`loadProjectRules` in `src/lib/local-runner.mjs`). Only `river skills` does not read it.
+
 ## What to write in `.river/rules.md`
 
 After creation, fill in project-specific rules. The command asks for architecture policy, forbidden patterns, and security requirements. Committing the file gives every team member's review the same premises.

@@ -156,6 +156,20 @@ test('a sidebar entry without a matching Japanese page is reported', async () =>
   assert.match(errors[0], /sidebars\.js が "guides\/phantom-page" を挙げているが/);
 });
 
+test('English sidebar entries (docsEn) are not reported as missing Japanese pages', async () => {
+  const sidebarIds = collectSidebarDocIds({
+    docs: ['guides/faq'],
+    docsEn: ['guides/faq.en', { type: 'ref', id: 'index-en' }],
+  });
+  const { errors } = await checkSidebarReachability({
+    pages: [{ relPath: 'guides/faq.md', docId: 'guides/faq' }],
+    pageErrors: [],
+    sidebarIds,
+    allowlist: {},
+  });
+  assert.deepEqual(errors, []);
+});
+
 test('duplicate doc IDs across pages are reported', async () => {
   const { pages } = await listPublishedJaPages();
   const duplicated = [...pages, { relPath: 'guides/faq-copy.md', docId: 'guides/faq' }];

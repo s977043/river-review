@@ -6,6 +6,18 @@ For normal plugin use, **no River Review-specific LLM API key is required**. The
 
 Sign in to Claude Code or Codex. In a Git repository, edit a tracked file and check the changes with `git diff`. Run slash commands inside Claude Code and `codex plugin` commands in your terminal.
 
+## Before you install {#before-install}
+
+The Claude Code plugin distributes two hooks in `hooks/hooks.json`.
+
+- **The PostToolUse hook rewrites your working tree**: after Write / Edit / MultiEdit, the adopting project's prettier formats changed files in place (`--write`). If prettier is not installed in the project, nothing is formatted.
+- **The Stop hook does not write to the working tree**: it writes a Review Artifact to `$TMPDIR/river-review-task-checkpoint/`. Set `RIVER_TASK_CHECKPOINT_HOOK=0` to stop it.
+- **Disable**: run `claude plugin disable river-review@river-review-marketplace`. There is no setting that stops only the PostToolUse hook.
+- **Uninstall**: run `claude plugin uninstall river-review@river-review-marketplace`.
+- **Files already formatted**: the hook keeps no copy of the content before formatting. Check them with `git diff` and revert them yourself if needed.
+
+For the target extensions and the conditions under which the hooks run, see [Update, disable, and uninstall](./update-and-uninstall.en.md).
+
 ## Claude Code
 
 ### 1. Add the marketplace
@@ -43,6 +55,13 @@ The default scope of `claude plugin install` is `user`. To install into another 
 ```text
 /river-review:review-local
 ```
+
+The review target is decided as follows.
+
+- Uncommitted changes to tracked files (`git diff` and `git diff --cached`) are the target. Untracked files are excluded until you `git add` them.
+- Only when there are no uncommitted changes, the diff of `origin/<default branch>...HEAD` becomes the target.
+- In that case the command looks up the default branch name with `gh repo view` and runs `git fetch origin <default branch>`, so it contacts the remote.
+- The first line of the output states which target was used.
 
 Check that the review covers your uncommitted changes. For a reported issue, compare the file, line and impact with `git diff` and the actual behavior.
 

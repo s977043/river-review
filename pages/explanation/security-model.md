@@ -15,9 +15,20 @@ River Review 自身が「なぜ設計上安全か」をまとめます。脆弱�
 
 ## スキルは実行コードではない
 
-River Review のスキルは、フロントマターとプロンプト本文からなる Markdown ファイルです。`skills/` 配下に `scripts/` ディレクトリは無く、スキルがシェルやコードを実行することはありません。
+River Review のスキルは、フロントマターとプロンプト本文からなる Markdown ファイルです。`skills/` 配下に `scripts/` ディレクトリは無く、既定の設定ではスキルがシェルやコードを実行することはありません。唯一の例外は、次節の opt-in の決定論的コマンド実行です。
 
 スキルの「実行」とは、そのプロンプトと差分を LLM に渡してレビュー文を得ることを指します。パイプラインは `eval` / `vm` / 動的 `require` を用いず、差分を受け取るコード実行の sink もありません。決定論的な検出器は正規表現の照合のみで、`git` / `rg` の呼び出しは配列引数の `execFile` でシェルを介しません。
+
+## opt-in の決定論的コマンド実行（deterministic_exec）
+
+v1.42.0 から、スキルのフロントマターに `deterministicGate` を宣言すると、その `command` をサンドボックスで実行してゲート判定に使えます。宣言の形は [`schemas/skill.schema.json`](https://github.com/s977043/river-review/blob/main/schemas/skill.schema.json) の `deterministicGate` で、項目は `command` / `args` / `selfContained` / `failSeverity` です。既定は off で、同梱スキルに `deterministicGate` を宣言したものはありません。
+
+- **二重の opt-in**: 実行されるのは、`RIVER_DETERMINISTIC_EXEC=1` と空でない `RIVER_TRUSTED_TREE` の両方がそろったときだけである。GitHub Action では `deterministic_exec: true` と `trusted_tree` 入力がこの 2 つを設定する。`trusted_tree` が空、存在しない、またはレビュー対象と同じパスのときは off のままである（`runners/github-action/action.yml`）。off のときは実行モジュールを読み込みもしない（`src/lib/deterministic-exec-gate.mjs`）。
+- **許可リストは信頼側からだけ読む**: 実行してよいコマンドは `trusted_tree`（PR head ではない base のチェックアウト）の `.river/deterministic-allowlist.yaml` からだけ読む。被レビュー側がスキルの `command` を書き換えても、自分のコマンドを許可リストに足すことはできない。
+- **実行の制限**: 起動は配列引数の `execFile` だけでシェルを介さない。子プロセスに渡す環境変数は `PATH` / `LANG` / `LC_ALL` / `TZ` だけで、`HOME` は空の一時ディレクトリである。作業ディレクトリは `.git` を含まず、シンボリックリンクをたどらずに対象ファイルを複製した場所である（`src/lib/deterministic-command-sandbox.mjs`）。既定のタイムアウトは 60 秒、出力の上限は 1 MiB である（`src/lib/deterministic-command-executor.mjs`）。
+- **判定は止める方向にだけ働く**: コマンドの失敗は `NO_GO`、実行できなかった場合は `ESCALATE` になり、GO 側へ判定を押し込まない。`gate: true` を併用しない限り、判定はレポートに出るだけでジョブは失敗しない。
+
+この機能を有効にすると、許可リストに載せたコマンドが CI 上で実行されます。許可リストの管理は、base ブランチへの変更を承認する人の責務です。
 
 ## レビューは読み取り専用
 
@@ -40,7 +51,7 @@ River Review のスキルは、フロントマターとプロンプト本文か�
 - 検証器は、差分に存在しないファイルを根拠にする指摘を棄却する（[verifier](https://github.com/s977043/river-review/blob/main/src/lib/verifier.mjs)）。
 - レビュー規約は、差分外への推測に基づく指摘を禁止している。
 - 入力と出力の両方でシークレットを秘匿化（redaction）する。
-- 動的なコード実行・デシリアライズを行わないため、RCE 型の「悪意あるペイロード」は成立しない。
+- 動的なコード実行・デシリアライズを行わないため、RCE 型の「悪意あるペイロード」は成立しない。opt-in の決定論的コマンド実行を有効にした場合も、実行されるのは信頼側の許可リストに載ったコマンドだけである。
 
 ## レビュー基準の出所
 

@@ -69,19 +69,19 @@
 3. 出力
    - サマリ（件数、exactMatch/top1/coverage/MRR）と各ケースの詳細を標準出力する。
 
-   出力例:
+   出力例（既定フィクスチャを評価した場合）:
 
    ```text
    Planner evaluation summary:
    - cases: 2
    - exactMatch: 50.0%
-   - top1Match: 100.0%
+   - top1Match: 50.0%
    - coverage: 100.0%
-   - MRR: 1.000
+   - MRR: 0.750
 
    Details:
-   * midstream diff heavy: expected=code-quality,tests planned=code-quality,tests top1=true coverage=1.00
-   * missing tests context fallback: expected=code-quality planned=code-quality,tests top1=true coverage=1.00
+   * midstream diff heavy: expected=code-quality,tests,summary planned=code-quality,tests,summary top1=1 coverage=1.00
+   * missing tests context fallback: expected=code-quality,tests planned=tests,code-quality top1=0 coverage=1.00
    ```
 
 ## 実装メモ
