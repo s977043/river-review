@@ -200,7 +200,7 @@ describe('taskAcIdsMissingFromEvidence (#3174)', () => {
     assert.equal(name.length, 255);
     assert.deepEqual(taskAcIdsMissingFromEvidence(`- [ ] ${name}`, ['AC-1']), ['AC-7']);
     assert.deepEqual(taskAcIdsMissingFromEvidence(`- [ ] ${name}x`, ['AC-1']), []);
-    // Long enough to overflow the stack of the id regex.
+    // Long enough to overflow the regex stack when a run is matched with `+`.
     const long = `- [ ] AC-7${'-a'.repeat(3_000_000)} AC-8`;
     assert.deepEqual(taskAcIdsMissingFromEvidence(long, ['AC-1']), ['AC-8']);
   });

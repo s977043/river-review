@@ -118891,10 +118891,12 @@ function deriveTaskJudge(content) {
   };
 }
 
-// A run of the evidence id characters (`[A-Za-z0-9._-]`, schemas/qa-evidence.schema.json
-// `$defs/id`). Two or more dots separate ids (`AC-1..AC-7`), and leading or trailing `.`, `_`
-// and `-` are punctuation, not part of the id ("see AC-7.", `__AC-9__`).
-const ID_RUN = /[A-Za-z0-9._-]+/g;
+// Task text is split at each character an evidence id cannot have (`[A-Za-z0-9._-]`,
+// schemas/qa-evidence.schema.json `$defs/id`), one at a time: matching a run of several million
+// id characters with `+` threw a RangeError on Node 22.24. Two or more dots separate ids
+// (`AC-1..AC-7`), and leading or trailing `.`, `_` and `-` are punctuation, not part of the id
+// ("see AC-7.", `__AC-9__`).
+const NOT_ID_CHARACTER = /[^A-Za-z0-9._-]/;
 // An id has at most 128 characters and a file name 255, so a longer token names neither.
 const TOKEN_MAX_LENGTH = 255;
 // prefix (ending in a letter, optionally followed by one separator) + number + optional parts
@@ -118992,8 +118994,8 @@ function taskAcIdsMissingFromEvidence(content, evidenceAcIds) {
   const prefixes = new Set(evidenceAcIds.map(idPrefix).filter((prefix) => prefix !== null));
   const missing = [];
   for (const { text } of taskLines(content)) {
-    for (const [run] of text.matchAll(ID_RUN)) {
-      for (const piece of run.split(/\.{2,}/)) {
+    for (const run of text.split(NOT_ID_CHARACTER)) {
+      for (const piece of run.split('..')) {
         const token = trimSeparators(piece);
         if (token.length > TOKEN_MAX_LENGTH) continue;
         const id = idOf(token, known, prefixes);
