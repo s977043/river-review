@@ -61,6 +61,16 @@ Normal plugin usage **does not need an additional River Review LLM API key**. He
 
 For installation options and pinning, see [Install the plugin](https://river-review.the3396.com/guides/plugin/install.en/); for GitHub Actions setup, see the [five-minute Quickstart](https://river-review.the3396.com/guides/quickstart.en/). River Review is distributed via plugins and GitHub Actions, not npm publication. Contributors can run the in-repo CLI with `npm run river -- ...`.
 
+Before you install (Claude Code plugin):
+
+- **A hook rewrites your working tree**: after Write / Edit / MultiEdit, the adopting project's prettier formats changed files in place (`--write`). The Stop hook writes a Review Artifact to `$TMPDIR/river-review-task-checkpoint/` and does not write to the working tree.
+- **Disable**: run `claude plugin disable river-review@river-review-marketplace`.
+- **Uninstall**: run `claude plugin uninstall river-review@river-review-marketplace`.
+- **Files already formatted**: the hook keeps no copy of the content before formatting. Check them with `git diff` and revert them yourself if needed.
+- **What `/river-review:review-local` reviews**: uncommitted changes to tracked files. Untracked files are excluded until you `git add` them. Only when nothing is uncommitted, it runs `git fetch` and then reviews the diff of `origin/<default branch>...HEAD`.
+
+For the conditions under which the hooks run, see [Update, disable, and uninstall](https://river-review.the3396.com/guides/plugin/update-and-uninstall.en/); for the review target, see [Install the plugin](https://river-review.the3396.com/guides/plugin/install.en/).
+
 <!-- x-release-please-start-version -->
 
 Latest release: [v1.150.0](https://github.com/s977043/river-review/releases/latest)

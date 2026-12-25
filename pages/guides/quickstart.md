@@ -8,6 +8,8 @@ Claude Code または Codex にログインします。Git リポジトリで追
 
 導入手順の詳細（ターミナルからの導入、Codex、版の固定）は [プラグインを導入する](./plugin/install.md) にまとめています。
 
+Claude Code 版を入れると、ファイル編集の後に導入先プロジェクトの prettier が変更ファイルを整形し、作業ツリーを書き換えます。hook の動作とやめ方は [導入前に知っておくこと](./plugin/install.md#before-install) で確認してください。無効化とアンインストールの手順は [更新・無効化・アンインストール](./plugin/update-and-uninstall.md) にあります。
+
 ### 1. Marketplace を追加
 
 ```text
@@ -28,6 +30,8 @@ Claude Code または Codex にログインします。Git リポジトリで追
 ```text
 /river-review:review-local
 ```
+
+対象は追跡中のファイルの未コミットの変更で、未追跡のファイルは `git add` するまで対象外です。未コミットの変更が無いときの動作と通信は、[プラグインを導入する](./plugin/install.md) の「動作を確認する」で説明しています。
 
 より専門的な観点が必要なら、`river-review-security` / `river-review-performance` / `river-review-architecture` / `river-review-testing` などの同梱 Skill を利用できます。
 
