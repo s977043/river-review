@@ -76,6 +76,8 @@ flowchart TD
 
 Skills with `agent` in `tags` are excluded at the load step and do not appear in any list.
 
+As an exception, some skills are force-selected even if they dropped out at the four-item step: `unknown-coverage-review` for diffs dense in exception handling, resume paths, and state rewrites, and `test-existence` and `coverage-gap` when `RIVER_ESCALATE_TEST_SKILLS=1` is set and the diff changes app code without any test changes. Force-selection does not bypass the load, routing tag, or LLM availability steps, so `unknown-coverage-review` is not selected with `--dry-run` or without an API key.
+
 ## Quick Test
 
 `skills resolve` shows which skills are selected for the given path and phase, and why the others were skipped. It uses neither git nor an LLM.

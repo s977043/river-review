@@ -76,6 +76,8 @@ flowchart TD
 
 `tags` に `agent` を持つスキルは読み込みの段で除外され、どの一覧にも出ません。
 
+ただし、例外処理・再開・状態変更が密な差分では `unknown-coverage-review` が、`RIVER_ESCALATE_TEST_SKILLS=1` でテスト変更の無いアプリコード差分では `test-existence` と `coverage-gap` が、4 項目で外れても強制選択されます。読み込み・routing タグ・LLM の有無の段は飛び越えないため、`unknown-coverage-review` は `--dry-run` や API キー無しでは選ばれません。
+
 ## クイックテスト
 
 `skills resolve` は、指定したパスとフェーズで選ばれるスキルと、外れたスキルの理由を表示します。git と LLM は使いません。
