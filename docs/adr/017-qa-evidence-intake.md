@@ -2,13 +2,13 @@
 
 ## Status
 
-Proposed.
+Accepted—対象はローカル CLI（`river run`）の経路に限る。GitHub Action は QA 証拠の入力を持たないので対象外とし、配線するときは §Rollout の検証の対を Action の成果物でも満たすことを条件とする。
 
-次の 3 つがそろうまで、Accepted にしません（詳細は §Rollout）。
+Accepted の条件とした次の 3 つは、この範囲でそろっています。
 
-- ADR-004 の再参入条件 1・2（`docs/adr/004-diff-based-static-review-boundary.md:31-36`）の CI 検証が、入力の配線まで含めてマージされている
-- 条件 1 に入力の配線を含めてよいという解釈（D2）を、承認者が明示的に認めている
-- 条件 2 の「`NO_REVIEW` へ退避」を既存の skip と読む解釈（D2）を、承認者が明示的に認めている
+- ADR-004 の再参入条件 1・2（`docs/adr/004-diff-based-static-review-boundary.md:31-36`）の CI 検証が、入力の配線まで含めてマージされている。テストとの対応は `docs/development/adr-004-reentry-verification.md` にある
+- 条件 1 に入力の配線を含めてよいという解釈（D2）を、承認者が明示的に認めている（2026-11-20、PR #2934 の本文に記録）
+- 条件 2 の「`NO_REVIEW` へ退避」を既存の skip と読む解釈（D2）を、承認者が明示的に認めている（同上）
 
 起点となる issue はまだありません。本文の行番号（`:NN`）は main `e78b5234` 時点のものです。
 
@@ -270,8 +270,7 @@ Claude Code と Codex の両方で使えるようにするため、手順 5 で�
 - completion-judge の入力を足すときは、`schemas/agent-contract.schema.json` の `inputKind`（閉じた enum、`:120-135`）も更新する
 - 両プラグインをインストールした状態で、QA 証拠の有無、差分 0 件、読み取りだけの環境の各場合に、同じ判定と理由が出ることを確かめる
 
-本 ADR を Accepted にするかは、§Status の 3 つがそろった時点で判断します。
-承認者が条件 1 または条件 2 の解釈を認めない場合は、ADR-004 の改訂を先に行います。
+2 つの検証は、ローカル CLI の経路では済んでいます。GitHub Action の経路は QA 証拠の入力が無く、未検証です（§Status）。
 
 ## Consequences
 
