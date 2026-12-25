@@ -54,8 +54,12 @@ describe('teamLeadReport after suppression', () => {
     const body = Array.from({ length: 60 }, (_, i) => `export const v${i} = ${i};`).join('\n');
     const { dir, cleanup } = await createTempGitRepo({
       prefix: 'river-suppressed-team-lead-',
-      initialFiles: { 'src/app.js': `${body}\n` },
-      changedFiles: { 'src/app.js': `${body.replaceAll('= ', '= 1 + ')}\n` },
+      initialFiles: { 'src/app.js': `${body}\n`, 'db/migrate/001_add.rb': 'add_column 1\n' },
+      changedFiles: {
+        'src/app.js': `${body.replaceAll('= ', '= 1 + ')}\n`,
+        // A migration no role covers, so uncoveredAreas is not empty before suppression.
+        'db/migrate/001_add.rb': 'add_column 2\n',
+      },
     });
     t.after(cleanup);
     await runGit(['add', '.'], dir);
@@ -92,6 +96,7 @@ describe('teamLeadReport after suppression', () => {
     assert.equal(report.consensusSummary.total, 5);
     assert.equal(report.top3Findings.length, 3);
     assert.equal(report.highSeveritySingles.length, 2);
+    assert.ok(report.uncoveredAreas?.length > 0, 'the migration is not listed as uncovered');
 
     const fromTop3 = report.top3Findings[0];
     const fromBuried = report.highSeveritySingles[0];
@@ -118,5 +123,6 @@ describe('teamLeadReport after suppression', () => {
     assert.equal(next.highSeveritySingles, undefined);
     assert.equal(next.consensusSummary.total, 3);
     assert.deepEqual(next.blindSpots, report.blindSpots);
+    assert.deepEqual(next.uncoveredAreas, report.uncoveredAreas);
   });
 });
