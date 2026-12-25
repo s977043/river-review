@@ -24,6 +24,8 @@ The PostToolUse hook formats changed files with the project's prettier. For the 
 
 ## CLI (`river run`)
 
+In a clone of the repository with `npm ci` done, run the `river ...` commands on this page as `npm run river -- ...` (for example, `npm run river -- doctor .`). No npm package is published.
+
 ### First Step (Pre-diagnosis)
 
 If isolation is difficult, run `river doctor .` first to check for "missing config" or "diff failure".
@@ -34,7 +36,7 @@ If isolation is difficult, run `river doctor .` first to check for "missing conf
   - `LLM: LLM API key (ANTHROPIC_API_KEY / OPENAI_API_KEY / GOOGLE_API_KEY) not set`
   - `River Review doctor` shows `LLM (review): not set`
 - Action:
-  - Set one of `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GOOGLE_API_KEY` in environment variables (the aliases `RIVER_ANTHROPIC_API_KEY` / `RIVER_OPENAI_API_KEY` also work).
+  - Set `OPENAI_API_KEY` or `RIVER_OPENAI_API_KEY` in environment variables.
   - Use `--dry-run` to avoid external requests.
 
 ### Not recognized as Git repository

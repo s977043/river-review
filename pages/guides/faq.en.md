@@ -4,6 +4,8 @@ title: FAQ (Common Pitfalls)
 
 Summarizing common fatal mistakes: Symptom -> Cause -> Fix -> Check Command.
 
+In a clone of the repository with `npm ci` done, run the `river ...` commands on this page as `npm run river -- ...` (for example, `npm run river -- doctor .`). No npm package is published.
+
 ## 1) Review not running in PR (fork PR secrets)
 
 - Symptom:
