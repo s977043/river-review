@@ -33,7 +33,7 @@ Summarizing common fatal mistakes: Symptom -> Cause -> Fix -> Check Command.
 ## 3) Planner specified but skipped
 
 - Symptom:
-  - `Planner: order skipped (OPENAI_API_KEY...)` displayed.
+  - `Planner: order skipped (AI API key (ANTHROPIC_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY) not set)` displayed.
 - Cause:
   - `OPENAI_API_KEY` (or `RIVER_OPENAI_API_KEY`) not set.
   - `dry_run: true` (external call suppression).

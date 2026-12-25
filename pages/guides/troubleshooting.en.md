@@ -31,10 +31,10 @@ If isolation is difficult, run `river doctor .` first to check for "missing conf
 ### OpenAI API key not found
 
 - Symptom (Example):
-  - `LLM: OPENAI_API_KEY (or RIVER_OPENAI_API_KEY) not set`
-  - `River Review doctor` shows `OpenAI (review): not set`
+  - `LLM: LLM API key (ANTHROPIC_API_KEY / OPENAI_API_KEY / GOOGLE_API_KEY) not set`
+  - `River Review doctor` shows `LLM (review): not set`
 - Action:
-  - Set `OPENAI_API_KEY` or `RIVER_OPENAI_API_KEY` in environment variables.
+  - Set one of `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GOOGLE_API_KEY` in environment variables (the aliases `RIVER_ANTHROPIC_API_KEY` / `RIVER_OPENAI_API_KEY` also work).
   - Use `--dry-run` to avoid external requests.
 
 ### Not recognized as Git repository

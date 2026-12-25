@@ -122,7 +122,7 @@ It does not go as far as rewriting existing tests wholesale or designing chaos e
 
 ### Example Fixture
 
-This skill detects through heuristics rather than fixture files. The typical signals are:
+This skill also has two fixtures under `fixtures/`, but this section shows its typical heuristics instead:
 
 - A new conditional or guard was added, but no corresponding test exists
 - No assertion is visible for exception handling or an error return

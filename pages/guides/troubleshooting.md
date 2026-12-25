@@ -31,10 +31,10 @@ PostToolUse hook がプロジェクトの prettier で変更ファイルを整�
 ### OpenAI API key が見つからない
 
 - 症状（例）:
-  - `LLM: OPENAI_API_KEY (or RIVER_OPENAI_API_KEY) not set`
-  - `River Review doctor` の `OpenAI (review): not set`
+  - `LLM: LLM API key (ANTHROPIC_API_KEY / OPENAI_API_KEY / GOOGLE_API_KEY) not set`
+  - `River Review doctor` の `LLM (review): not set`
 - 対応:
-  - `OPENAI_API_KEY` または `RIVER_OPENAI_API_KEY` を環境変数で設定すること
+  - `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GOOGLE_API_KEY` のいずれかを環境変数で設定すること（別名の `RIVER_ANTHROPIC_API_KEY` / `RIVER_OPENAI_API_KEY` も有効）
   - 外部送信を避けたい場合は `--dry-run` を利用すること
 
 ### Git リポジトリとして認識されない
