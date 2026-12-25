@@ -14,7 +14,7 @@
 | sidebar 掲載           | 104  |
 | allowlist 登録         | 11   |
 
-分子 2 つは `npm run check:sidebar-reachability` の OK 行が出力します（`104 page(s) in sidebar, 11 allowlisted`）。分母は次のコマンドで数えられます。
+分子 2 つは `npm run check:sidebar-reachability` の OK 行が出力します（`104 page(s) in sidebar, 11 allowlisted, 104 English page(s) in docsEn`）。分母は次のコマンドで数えられます。
 
 ```bash
 find pages -name '*.md' -not -name '*.en.md' | wc -l
@@ -32,7 +32,7 @@ issue #1727 の起票時の実測は「sidebar 掲載 50 / 未掲載 51」でし
 - frontmatter に `draft: true` または `unlisted: true` を持つページは除外する（Docusaurus 標準の非公開機構が既にあるため、sidebar 掲載を要求しない）
 - doc ID は「`pages/` からの相対パス（拡張子なし）」とし、frontmatter `id` があれば最後の segment を置き換える（Docusaurus の ID 解決と同じ規則）
 
-英語ページ（`*.en.md`）は対象外です。`sidebars.js` には日本語の `docs` と英語の `docsEn` がありますが、本 checker が見るのは `docs` だけです。`docsEn` への載せ忘れは検出しないため、英語ページを追加したときは手で `docsEn` に足してください。`docusaurus.config.js` の `i18n` は `defaultLocale: 'ja'` / `locales: ['ja']` という 1 ロケール構成です。英語ページは i18n の翻訳ではなく、同じ docs plugin 配下の別 doc（doc ID の末尾が `.en`）として build されます。そのため日本語ページを `docs` へ追加しても `docsEn` には反映されません。
+英語ページ（`*.en.md`）はこの分母に含めず、英語サイドバー `docsEn` と別に突き合わせます。載せるかどうかは日本語ページと揃えます。対応する日本語ページが `SIDEBAR_ALLOWLIST` にあれば載せず、それ以外は `docsEn` に載せます。`docusaurus.config.js` の `i18n` は `defaultLocale: 'ja'` / `locales: ['ja']` という 1 ロケール構成です。英語ページは i18n の翻訳ではなく、同じ docs plugin 配下の別 doc（doc ID の末尾が `.en`）として build されます。そのため日本語ページを `docs` へ追加しても `docsEn` には反映されません。
 
 ## 何をエラーにするか
 
@@ -40,8 +40,10 @@ issue #1727 の起票時の実測は「sidebar 掲載 50 / 未掲載 51」でし
 - allowlist エントリの理由が空、または文字列でない（理由なしの黙殺を作らない）
 - allowlist エントリのページが sidebar に掲載済み、または存在しない（期限切れの除外。放置するとページ復活後も検査されないままとなる）
 - `sidebars.js` の `docs` が実在しない doc ID を参照している（`docsEn` の場合は `npm run build` がエラーにする）
-- 複数ページが同じ doc ID に解決される
-- 日本語ページまたは sidebar の doc ID が 1 件も取れない（列挙・抽出の空振りを OK にしない）
+- 英語ページが `docsEn` に載っていない（対応する日本語ページが allowlist 登録済みの場合を除く）
+- 日本語ページが allowlist 登録済みなのに、英語ページが `docsEn` に載っている
+- 複数の日本語ページが同じ doc ID に解決される
+- 日本語ページ・英語ページ・sidebar の doc ID のどれかが 1 件も取れない（列挙・抽出の空振りを OK にしない）
 - `sidebars.js` に未知の item 形状がある（黙って読み飛ばすと配下の doc が誤検出されるため throw する）
 
 ## 未掲載を許可する手順（allowlist）
