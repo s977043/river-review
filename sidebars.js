@@ -44,6 +44,7 @@ module.exports = {
       label: 'ガイド',
       items: [
         'guides/quickstart',
+        'guides/plan-conformance-demo',
         'guides/faq',
         'guides/adopter-playbook',
         'guides/cost-estimation',

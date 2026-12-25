@@ -31,11 +31,14 @@ Issue テンプレートは `Issues → New issue` から利用できます（�
 - Feature/Enhancement: 新機能・改善提案（スキル追加、CLI/Action/Docs の改善など）
 - Task: 具体的な作業項目（ロードマップ/運用改善/リファクタ等）
 - Documentation: ドキュメントの追加・誤り修正
-- Question: 相談・質問（軽い内容でも`question`ラベルを使ってIssueに投稿）
 
 ### 💬 Discussions とコミュニティ導線
 
-質問・相談・アイデア出し・利用例の共有は Discussions を使ってください。まだ「やること」が固まっていない対話は Discussion から始め、対応方針が固まった段階で Issue 化します。Star のあとの次の一歩・Discussions カテゴリ・`good first issue` 候補は [docs/growth/community.md](../docs/growth/community.md) に整理しています。
+導入や使い方の質問・相談は [Discussions の Q&A](https://github.com/s977043/river-review/discussions/categories/q-a) に投稿してください。アイデアや利用例の共有にも Discussions を使い、対応方針が固まったら Issue を作成してください。
+
+Star のあとの次の一歩・Discussions カテゴリ・`good first issue` 候補は [docs/growth/community.md](../docs/growth/community.md) に整理しています。
+
+### 🐞 バグ報告
 
 もしバグを発見した場合は、Issueを作成して報告してください。良いバグ報告には以下の情報が含まれます。
 

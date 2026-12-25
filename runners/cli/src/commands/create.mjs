@@ -91,7 +91,7 @@ export async function createCommand(skillName, options) {
       process.exit(1);
     }
 
-    let version = options.version || '0.1.0';
+    let version = options.version ?? '0.1.0';
     let name = id;
     let description = `Review skill: ${id}`;
     let phase = options.phase || 'midstream';
@@ -160,6 +160,12 @@ export async function createCommand(skillName, options) {
       }
     }
 
+    const versionError = validateVersion(version);
+    if (versionError !== true) {
+      logger.error(versionError);
+      process.exit(1);
+    }
+
     const applyToArray = applyTo
       .split(',')
       .map((p) => p.trim())
@@ -173,7 +179,7 @@ export async function createCommand(skillName, options) {
       '<skill-id>': id,
       '<Skill Name>': name,
       '<What this skill does>': description,
-      '"0.1.0"': `"${version}"`,
+      "version: '0.1.0'": `version: '${version}'`,
       "  - 'src/**/*.ts'\n  - 'tests/**/*.test.ts'": applyToArray
         .map((p) => `  - '${p}'`)
         .join('\n'),
@@ -189,6 +195,7 @@ export async function createCommand(skillName, options) {
 
     const filesToProcess = [
       'skill.yaml',
+      'SKILL.md',
       'README.md',
       'prompt/system.md',
       'prompt/user.md',
@@ -198,7 +205,12 @@ export async function createCommand(skillName, options) {
     for (const file of filesToProcess) {
       const sourcePath = join(skillPath, file);
       if (existsSync(sourcePath)) {
-        processTemplateFile(sourcePath, sourcePath, replacements);
+        // SKILL.md leaves the description unquoted, including the default colon.
+        const values =
+          file === 'SKILL.md'
+            ? { ...replacements, '<What this skill does>': JSON.stringify(description) }
+            : replacements;
+        processTemplateFile(sourcePath, sourcePath, values);
       }
     }
 

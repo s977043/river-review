@@ -25,15 +25,16 @@ RR は既存のテスト、静的解析、アーキテクチャ検査を置き�
 
 ## コアモデルと実行経路
 
-RR のコアモデルは、Skills が判断を定義し、Gates が判断を実行し、Riverbed が過去の判断を保持する構造です。
+レビュー対象は要件・設計・計画・差分・テスト・報告です。Skills はチームの判断基準を定め、Gates がその基準を適用します。Riverbed は過去の判断や指摘の抑制ルールを保持します。
 
 ```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 18, "padding": 12}}}%%
 flowchart TD
-  A["要件・設計・Plan・Diff・テスト・報告"] --> G["Gates: 対象に応じて基準を実行"]
-  S["Skills: チームが所有する判断基準"] --> G
-  M["Riverbed: 過去の判断と抑制"] -.-> G
-  G --> E["Findings / Evidence / Verdict"]
-  E --> C["Caller / Human: 採否・反復・承認"]
+  A["対象"] --> G["Gates<br/>判断基準を適用"]
+  S["Skills"] --> G
+  M["Riverbed"] -.-> G
+  G --> E["Findings / Evidence<br/>Verdict"]
+  E --> C["Caller / Human<br/>採否・反復・承認"]
 ```
 
 図は責務を示す概念図であり、すべての実行経路が同じランタイムや記憶層を使うことを意味しません。実行面は次のように区別します。
@@ -59,7 +60,9 @@ Judgment Placement は、判断の性質に応じて、再現性、説明可能�
 
 ## レビューの流れと Skill の選択
 
-ソフトウェア開発ライフサイクル（SDLC）のレビューは、上流（要件・設計・計画）、中流（実装・差分）、下流（テスト・運用・報告）に分かれます。CLI の `review plan`、`review exec`、`review verify` はこれとは別の実行契約です。`verify` は既存のレビューを再監査する W チェックであり、QA 実行や下流レビューそのものではありません。
+ソフトウェア開発ライフサイクル（SDLC）のレビューは、上流（要件・設計・計画）、中流（実装・差分）、下流（テスト・運用・報告）に分かれます。CLI の `review plan`、`review exec`、`review verify` はこれとは別の実行契約です。
+
+`river review verify` は引数を受け付け、出力形式を検証します。既存のレビューを再監査する処理は未実装です。正しい引数を指定しても W チェックは実行されず、終了コード `3` を返します。
 
 ```mermaid
 flowchart TD
@@ -68,8 +71,9 @@ flowchart TD
   R --> X["除外された Skill と理由"]
   S --> P["Planner（任意）・Runner"]
   P --> F["Findings と実行記録"]
-  F --> W["必要に応じて W チェック"]
-  W --> C["Caller が採否を判断"]
+  F --> C["Caller が採否を判断"]
+  F -.-> W["任意の W チェック<br/>review verify の実行処理は未実装"]
+  W -.-> C
 ```
 
 CLI の Review Team では、`--reviewers auto` を指定すると、差分とリスク信号を基に観点別レビュアーが選ばれます。ロールをカンマ区切りで明示することもできます。選ばれたロールは並列に実行され、指摘が統合されます。詳細は [Review Team](./river-architecture.md#review-team観点別レビュアーの並列実行) を参照してください。各ロールは判断材料を出すものであり、独立した承認主体ではありません。部分的な失敗や未実行を合格に数えないことが重要です。

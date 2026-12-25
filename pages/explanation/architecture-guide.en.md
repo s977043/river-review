@@ -23,15 +23,16 @@ Faster implementation still leaves teams responsible for checking requirements a
 
 ## Core model and execution paths
 
-Skills define the criteria, Gates apply them, and Riverbed retains past decisions.
+Inputs include requirements, designs, plans, diffs, tests and reports. Skills define the team's criteria and Gates apply them. Riverbed can supply past decisions and suppression rules.
 
 ```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 18, "padding": 12}}}%%
 flowchart TD
-  A["Requirements, design, plans, diffs, tests, reports"] --> G["Gates: apply review criteria"]
-  S["Skills: team-owned review criteria"] --> G
-  M["Riverbed: past decisions and suppressions"] -.-> G
-  G --> E["Findings / Evidence / Verdict"]
-  E --> C["Caller / Human: decide, iterate, approve"]
+  A["Inputs"] --> G["Gates<br/>Apply review criteria"]
+  S["Skills"] --> G
+  M["Riverbed"] -.-> G
+  G --> E["Findings / Evidence<br/>Verdict"]
+  E --> C["Caller / Human<br/>decide, iterate, approve"]
 ```
 
 This diagram shows responsibilities. Runtime and memory usage vary by execution path.
@@ -55,7 +56,9 @@ When a recurring finding can be expressed as a reliable rule, consider moving it
 
 ## Review flow and skill selection
 
-The software development lifecycle spans upstream requirements and design, midstream implementation, and downstream QA and operations. The CLI commands `review plan`, `review exec`, and `review verify` define a separate execution contract. The `verify` command audits an existing review as a double-check.
+The software development lifecycle spans upstream requirements and design, midstream implementation, and downstream QA and operations. The CLI commands `review plan`, `review exec`, and `review verify` define a separate execution contract.
+
+`river review verify` accepts arguments and validates the output format. The audit of an existing review is not implemented. Even with valid arguments, the command exits with code `3` without performing a double-check.
 
 ```mermaid
 flowchart TD
@@ -64,8 +67,9 @@ flowchart TD
   R --> X["Excluded skills and reasons"]
   S --> P["Optional planner and runner"]
   P --> F["Findings and execution record"]
-  F --> W["Double-check when needed"]
-  W --> C["Caller decides how to act"]
+  F --> C["Caller decides how to act"]
+  F -.-> W["Optional double-check<br/>review verify execution is not implemented"]
+  W -.-> C
 ```
 
 Pass `--reviewers auto` to let CLI Review Team select roles from the diff and risk signals. You can also pass a comma-separated list of roles explicitly. The selected roles run in parallel and their findings are merged. A failed or skipped role provides no evidence of a pass, and the roles have no approval authority. See the [Review Team architecture](./river-architecture.en.md).
