@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.150.0](https://github.com/s977043/river-review/compare/v1.149.2...v1.150.0) (2026-12-24)
+
+
+### Features
+
+* **qa:** list AC IDs in the tasks file that the evidence lacks ([#3174](https://github.com/s977043/river-review/issues/3174)) ([#3178](https://github.com/s977043/river-review/issues/3178)) ([9783343](https://github.com/s977043/river-review/commit/978334379721f926fc067037ad7de4353ee4e1a2))
+* **qa:** say in the audit summary that PASS only means the mapped tests passed ([#3174](https://github.com/s977043/river-review/issues/3174)) ([#3179](https://github.com/s977043/river-review/issues/3179)) ([13cec0e](https://github.com/s977043/river-review/commit/13cec0ee7a78c239141bc4c5e78a2328221b9f0f))
+* **review-team:** list areas no reviewer role covers ([#3173](https://github.com/s977043/river-review/issues/3173)) ([#3196](https://github.com/s977043/river-review/issues/3196)) ([0ce8c69](https://github.com/s977043/river-review/commit/0ce8c698d8ffbd86512904240cb0ad3c448de62c))
+* **review-team:** list critical/major single findings left out of top3 ([#3173](https://github.com/s977043/river-review/issues/3173)) ([#3191](https://github.com/s977043/river-review/issues/3191)) ([24b2b0a](https://github.com/s977043/river-review/commit/24b2b0aa6739127062c0c0b7d87141a05cea8321))
+
+
+### Bug Fixes
+
+* **review-team:** サーバ側テンプレートと src 以外の配置でも frontend-reviewer を選ぶ ([#3080](https://github.com/s977043/river-review/issues/3080)) ([#3167](https://github.com/s977043/river-review/issues/3167)) ([0e82735](https://github.com/s977043/river-review/commit/0e82735a962550c0473fa6d65a7a4ca82c1bd1a3))
+
 ## [1.149.2](https://github.com/s977043/river-review/compare/v1.149.1...v1.149.2) (2026-12-23)
 
 
