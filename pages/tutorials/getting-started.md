@@ -8,10 +8,10 @@ River Review は、ソフトウェア開発ライフサイクルのためのフ�
 
 ### リポジトリシークレットの設定（AI レビューを使う場合）
 
-ヘッドレスの GitHub Action で **AI レビューまで動かす場合**は、LLM API キー（`OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GOOGLE_API_KEY` のいずれか）をリポジトリシークレットとして登録する。
+ヘッドレスの GitHub Action で **AI レビューまで動かす場合**は、OpenAI の API キーをリポジトリシークレットとして登録する。この経路が読むのは `OPENAI_API_KEY`（または `RIVER_OPENAI_API_KEY`）だけで、Anthropic や Google のキーは使われない。
 
 1. GitHub リポジトリの **Settings → Secrets and variables → Actions** を開く。
-2. **New repository secret** をクリックし、名前を `OPENAI_API_KEY`（または他のプロバイダのキー名）、値を取得済みの API キーに設定する。
+2. **New repository secret** をクリックし、名前を `OPENAI_API_KEY`、値を取得済みの API キーに設定する。
 
 > **注意:** サンプルワークフローの `dry_run: true` は LLM への実際の API 呼び出しをスキップする。実際のレビュー出力を得るには、シークレットを登録した上で `dry_run` を `false` に変更すること。
 >
@@ -51,9 +51,9 @@ jobs:
 
 ## スキルの準備
 
-River Review はスキルファイルを元にレビューを実行する。`skills/midstream/` 以下に少なくとも 1 つのスキルが存在しない場合、ワークフローはエラーなく完了するがレビュー出力は生成されない。
+この Action は River Review に同梱されたスキルでレビューするため、リポジトリに `skills/` を用意する必要はない。
 
-スキルをまだ作成していない場合は [最初のスキルを作成する](./creating-your-first-skill.md) を先に参照すること。
+チームのルールを加えたい場合は、リポジトリの `.river/rules.md` に書く。書く内容は [チームで使う準備](../guides/plugin/team-setup.md) を参照する。
 
 ---
 

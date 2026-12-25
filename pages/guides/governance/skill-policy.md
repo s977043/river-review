@@ -58,7 +58,7 @@
 
 ## Community → First-party 昇格（`recommended: true`）
 
-`community/` に置かれたスキルは以下の条件をすべて満たすと昇格候補になります。
+`tags` に `community` を付けたスキルは以下の条件をすべて満たすと昇格候補になります。
 
 ### 昇格条件
 

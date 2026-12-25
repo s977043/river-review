@@ -33,7 +33,7 @@ PostToolUse hook がプロジェクトの prettier で変更ファイルを整�
 ### OpenAI API key が見つからない
 
 - 症状（例）:
-  - `LLM: LLM API key (ANTHROPIC_API_KEY / OPENAI_API_KEY / GOOGLE_API_KEY) not set`
+  - `LLM: LLM API key (OPENAI_API_KEY / RIVER_OPENAI_API_KEY) not set`
   - `River Review doctor` の `LLM (review): not set`
 - 対応:
   - `OPENAI_API_KEY` または `RIVER_OPENAI_API_KEY` を環境変数で設定すること
