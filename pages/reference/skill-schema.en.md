@@ -2,7 +2,7 @@
 
 River Review skills use YAML frontmatter for metadata and Markdown for guidance. The metadata fields are validated by `schemas/skill.schema.json`.
 
-This page is the source of truth for a skill's required fields and for how they are normalized at load time. Other pages do not keep their own list of required fields; they link here.
+This page is the source of truth for a skill's required fields and for how they are normalized at load time. If another page disagrees with it, follow this page.
 
 ## Required fields {#required-fields}
 
