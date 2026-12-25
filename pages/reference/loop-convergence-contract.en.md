@@ -59,6 +59,20 @@ Above `suggestedLoopSignal` sits `gate`, a machine-readable signal that composes
 | `NO_GO`               | — (emitted as `field`; not a supervision tier, kept for enum totality) | Route to revise (`reasonCode` explains why; e.g. `NOT_EXECUTED` = review did not run, `UNDETERMINED` = verdict indeterminate — review-artifact.schema.json is the authoritative enum) |
 | `ESCALATE`            | cliff                                                                  | Stop until a human approves                                                                                                                                                           |
 
+The caller chooses to continue, continue under observation, revise, or stop according to the four values of `gate.decision`; after a revise, it reviews again and receives the next `gate`.
+
+```mermaid
+flowchart LR
+  R["river review / run"] --> G["gate.decision"]
+  G -->|GO| A["Continue autonomously"]
+  G -->|GO_WITH_OBSERVATION| O["Proceed with<br/>async review by deadline"]
+  G -->|NO_GO| V["revise"]
+  G -->|ESCALATE| E["Stop until human approval"]
+  V -->|re-review| R
+  classDef focal stroke-width:3px
+  class G focal
+```
+
 - **Fail-safe**: indeterminate or unknown inputs always map to `NO_GO`, never to the `GO` family
 - **Bootstrap cliff**: a diff touching `.river/**` (risk map and other gate config) escalates unconditionally (`GATE_CONFIG_CHANGED`) — changes that could unguard the gate itself, including deleting the risk map, always pass through human approval
 - **Trust boundary**: the risk map, config, and plan text live inside the reviewed repository and are writable by the agent under review. A gate block is trustworthy **only when derived outside that agent's write authority** (host / CI checkout). Protecting `.river/**` via CODEOWNERS / branch protection is recommended
@@ -81,7 +95,19 @@ Above `suggestedLoopSignal` sits `gate`, a machine-readable signal that composes
     - Today this takes effect on the `river run --gate` path only; on the `review exec` path it is a no-op
     - From GitHub Actions, set `gate: true` and `RIVER_GATE_REQUIRE_LLM: '1'` in the step's `env`
 
-`gate` is advisory. Enforcement (`--gate` mode, strict_block routing) lands in Epic #1347 S4.
+`gate` is advisory by default. Only a run with `--gate` (`gate: true` on the GitHub Action) maps the decision to the exit code.
+
+## Caller-side replan advice (Issue #2007)
+
+`consensusLevel` is the degree of agreement among multiple reviewers. It is not a stop condition. Do not treat high agreement alone as proof that a finding is correct or resolved.
+
+- The caller tracks the number of review rounds. If fixes are still needed after 3 rounds, it advises replanning.
+- The caller can change the threshold. Reaching 3 rounds does not auto-approve or force termination.
+- Check duplicate findings for identity and evidence. Suppress reposts that bring no new grounds. Do not hide unresolved critical/major findings.
+- Do not read an incomplete `reviewCoverage` as convergence. Combine it with oscillation detection and a maximum iteration cap.
+- Give precedence to stronger stop conditions such as human judgment or a cost cap. The authority to stop and approve stays with the existing host.
+
+The pure function in `examples/loop-reference-agent/reference-loop.mjs` returns `replanSuggested`. This is supplementary information attached only on `REVISE`. With the optional `onReplan` callback of `runReferenceLoop`, the caller can replan. It does not change the existing `signal`, `action`, or gate decision.
 
 ## Stop (convergence) conditions — composite formula
 
@@ -241,6 +267,38 @@ done
 echo "MAX ITERATIONS reached: escalate to human" >&2
 exit 4
 ```
+
+## Mapping to the Claude Code loop design (#1428)
+
+The concepts handled by the Claude Code loop design (goal-based loop / review-fix cycle / stop condition / finding classification) map onto River Review's existing mechanisms without new vocabulary. The correspondence is as follows.
+
+| Claude Code loop concept                        | Existing River Review counterpart                                                                                                            |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stop condition of a goal-based loop             | Defined by "Stop (convergence) conditions — composite formula" in this document (`critical + major == 0` and no oscillation)                 |
+| Maximum review-fix cycles                       | `STOP_MAX_ITERATIONS` (`iteration_count >= max_iterations`) in "Divergence guards" enforces the cap                                          |
+| pass / needs_review / fail                      | `gate.decision` (`GO` / `GO_WITH_OBSERVATION` are pass, `ESCALATE` is needs_review and requires a human, `NO_GO` is fail and requires a fix) |
+| Finding classes blocking / important / optional | Severity `critical` / `major` / `minor` (`info` is for reference)                                                                            |
+| Finding classes accepted-risk / deferred        | Riverbed Memory suppression / WontFix                                                                                                        |
+| Finding class out-of-scope                      | The Follow-up Issues section of the output format                                                                                            |
+
+The default number of review-fix cycles is held by `resolveIterationLimit` in the reference loop implementation (default 5), and the caller adjusts it. Fixing it at 3 is an operational tunable; as a contract, over-reviewing is curbed by combining the composite stop condition with the cap. Proactive loops (such as detecting new PRs as review candidates) are outside this contract, and the safety boundary is set by the Non-Goals of ADR-003 (no auto-merge without approval).
+
+### Mapping Unknown Coverage verdicts (#1470)
+
+The verdicts emitted by Unknown Coverage Review (#1470) also map onto existing signals under the same policy as the table above, without new vocabulary. Residual Unknowns map onto `gate.decision` and the finding `severity` as follows; the presence of an Unknown alone does not automatically mean `fail`. Missing evidence and the grounds for resolved Unknowns are expressed in §4 "Unverified / Residual Risk" (the Unknown Coverage substructure) of [output-format.md](https://github.com/s977043/river-review/blob/main/docs/review/output-format.md).
+
+| Unknown Coverage output                 | Existing River Review vocabulary                     | Concrete mapping                                                                                                                                                            |
+| --------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verdict: pass`                         | `GO` / `GO_WITH_OBSERVATION`                         | No Blocking Unknown and the required evidence is present. `GO_WITH_OBSERVATION` when only non-Blocking Unknowns remain whose resolution can wait for post-merge observation |
+| `verdict: needs_review`                 | `ESCALATE` (requires a human)                        | Non-Blocking Unknowns or missing evidence to resolve before merge → a `severity: major` finding, plus the remaining concern stated in the §4 residual-risk section          |
+| `verdict: fail`                         | `NO_GO` (requires a fix)                             | A serious Blocking Unknown in security / data loss / compatibility / irreversibility → a `severity: critical` finding                                                       |
+| `blocking: true / false`                | finding `severity` (critical / major) + `confidence` | Blocking with high confidence → critical. Non-blocking → the §4 residual-risk section (or the report section when it is hard to turn into a finding)                        |
+| `evidence_checked` / `evidence_missing` | finding `evidence[]` + §4 section body               | Express missing evidence through the §4 residual-risk text and `suggestion` (resolution steps)                                                                              |
+| `resolved` (resolved Unknown)           | Good Points section (§4) + file / test references    | Meets the acceptance criterion "link resolved Unknowns to their grounds" in §4. As a guide to volume, summarize one representative item per viewpoint in one line           |
+
+The boundary between `pass` and `needs_review` is decided by **when the resolution runs (before or after merge)**. A single remaining non-Blocking Unknown does not by itself mean `needs_review`. If its resolution can wait for post-merge observation (the next eval run, an operational review, and so on), the verdict is `pass` (`GO_WITH_OBSERVATION`); only when something must be resolved before merge does it fall to `needs_review` (`ESCALATE`) (observed after the #1470 P1 acceptance). When a non-Blocking Unknown mapped to `GO_WITH_OBSERVATION` is emitted as a finding, its severity is limited to `minor` / `info`, because a `verdict: pass` accompanied by a finding of `major` or above contradicts the `gate.decision` verdict.
+
+The fail-safe direction of `gate.decision` (indeterminate or undecided → `NO_GO` / `ESCALATE`) is handled by the deterministic pure function in `src/lib/gate-decision.mjs`. The three Unknown Coverage axes `severity` × `confidence` × `blocking` take effect when they are mapped onto the finding `severity` as in the table above, and the gate receives them as the count of critical / major findings (`blockingFindings`). The gate itself does not read `confidence`. The output schema (`severity: critical / major / minor / info`) is unchanged, preserving backward compatibility.
 
 ## Related documents
 
