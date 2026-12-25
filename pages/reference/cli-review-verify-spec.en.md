@@ -37,7 +37,7 @@ river review verify \
   --output json --output-file ./artifacts/review-audit-artifact.json
 
 # 2) Replay a plan computed in a separate step
-river review plan --phase upstream --output json --output-file ./artifacts/plan.json
+river review plan --plan-only --phase upstream --output json --output-file ./artifacts/plan.json
 river review verify --plan ./artifacts/plan.json \
   --artifact review-external=./artifacts/review-external.md
 

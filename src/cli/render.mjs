@@ -395,6 +395,11 @@ export function buildHumanDecisionSurface({ rendered, artifact, result }) {
   const blindSpots = Array.isArray(result?.teamLeadReport?.blindSpots)
     ? result.teamLeadReport.blindSpots
     : [];
+  // #3173: an area no role covers needs a person even when every role ran, so the
+  // "nothing needs attention" line must not sit above it. Display only.
+  const uncoveredAreas = Array.isArray(result?.teamLeadReport?.uncoveredAreas)
+    ? result.teamLeadReport.uncoveredAreas
+    : [];
 
   const actionRequiredCount = rendered?.expanded?.length ?? 0;
   const humanReviewRequired =
@@ -418,11 +423,13 @@ export function buildHumanDecisionSurface({ rendered, artifact, result }) {
     failedUnitCount: failedUnits.length,
     timedOutUnitCount: timedOutUnits.length,
     blindSpotCount: blindSpots.length,
+    uncoveredAreaCount: uncoveredAreas.length,
     hasAttentionRequired:
       actionRequiredCount > 0 ||
       humanReviewRequired ||
       coverageIncomplete ||
       blindSpots.length > 0 ||
+      uncoveredAreas.length > 0 ||
       llmNotExecuted,
   };
 }
@@ -468,6 +475,10 @@ export function formatHumanDecisionSurfaceMarkdown(surface) {
 
   if (surface.blindSpotCount > 0) {
     lines.push(`- 未実行のレビュー観点: **${surface.blindSpotCount} 件**`);
+  }
+
+  if (surface.uncoveredAreaCount > 0) {
+    lines.push(`- 担当ロールの無い領域: **${surface.uncoveredAreaCount} 件**`);
   }
 
   return `${lines.join('\n')}\n`;
@@ -664,7 +675,7 @@ export function printMarkdownReport(result, phase) {
 ## River Review
 
 - フェーズ: \`${phase}\`
-- LLM レビュー未設定（\`ANTHROPIC_API_KEY\` / \`OPENAI_API_KEY\` / \`GOOGLE_API_KEY\` のいずれも未設定）のため静的チェックのみ実行し、**指摘はありません**。いずれか 1 つを設定すると LLM レビューが有効になり、リポジトリ固有の規約・差分スコープ等の観点でレビューします。${surface}
+- LLM レビュー未設定（\`OPENAI_API_KEY\` / \`RIVER_OPENAI_API_KEY\` のどちらも未設定）のため静的チェックのみ実行し、**指摘はありません**。どちらか一方を設定すると LLM レビューが有効になり、リポジトリ固有の規約・差分スコープ等の観点でレビューします。${surface}
 
 ${wrapInDetails('比較範囲とファイル選択', formatComparisonScopeMarkdown(result))}`
     );

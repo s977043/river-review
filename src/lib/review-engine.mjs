@@ -586,7 +586,7 @@ export async function generateReview({
         ? `provider ${openAIConfig.provider} is not supported yet`
         : openAIConfig.apiKey
           ? null
-          : 'LLM API key (ANTHROPIC_API_KEY / OPENAI_API_KEY / GOOGLE_API_KEY) not set';
+          : 'LLM API key (OPENAI_API_KEY / RIVER_OPENAI_API_KEY) not set';
 
   if (!skipReason) {
     try {

@@ -1,57 +1,91 @@
 # Documentation Writing Guide
 
-> **Under Preparation**
-> This guide is currently being written. Please wait for completion.
+This guide defines the style standards for writing documentation for the River Review project.
 
-## Overview
+## Language Policy
 
-This guide provides standards and best practices for writing documentation for the River Review project.
+- The Japanese version (`.md`) is the source of truth.
+- When adding an English version, place a `.en.md` file with the same name in the same directory.
+- If the two versions diverge, the Japanese version takes precedence.
+- Give the English term alongside technical terms where helpful (for example, 重要度—severity).
 
-## Planned Content
+## Writing Style
 
-We plan to include the following:
+- In Japanese, write body text (paragraphs and explanations) in the polite **desu/masu** form.
+- In Japanese, write list items in the plain **de aru** form.
+- Avoid critical or aggressive wording.
 
-### Style and Formatting
+## Markdown Formatting
 
-- Markdown rules.
-- Heading and section structure.
-- Code block styling.
-- Link and reference formats.
+### Headings
 
-### Tone and Expression
+- Use a single `#` for the page title, then `##` / `###` according to the hierarchy.
+- When a heading contains a separating dash, use an em-dash (—) with no spaces around it (for example, `Overview—Background`).
 
-- Appropriate tone for technical documentation.
-- Guidelines for terminology.
-- Usage of Japanese and English.
-- Adjusting expression for the audience.
+### Lists
 
-### Document Structure
+- Use `-` for bullets (do not use `*` or `+`).
+- Nest at most two levels.
 
-- Templates for various document types.
-- Recommended section configuration.
-- Information hierarchy design.
-- Navigation considerations.
+### Code Blocks
 
-### Review and Quality Control
+- Always add a language tag to a code block.
 
-- Document review process.
-- Checklists.
-- Continuous improvement approach.
+```bash
+npm run fix:dashes
+```
 
-## Interim Recommendations
+```text
+(Use this form for output samples and fixed text)
+```
 
-Until the complete guide is ready, please follow these basic recommendations:
+- Wrap inline code in single backquotes (for example, `npm install`).
+- Do not use bare backquote fences (fences without a language tag).
 
-- **Clarity**: Aim for concise and clear sentences.
-- **Consistency**: Match the style of existing documents.
-- **Accuracy**: Verify technical content thoroughly.
-- **Accessibility**: Make content easy to understand for all readers.
-- **Language Policy**: Japanese version (`.md`) is primary. If adding an English version, create `.en.md` with the same name. Priority is given to the Japanese version if content diverges.
+### Links
+
+- Write internal links as relative paths (for example, `[CONTRIBUTING.md](CONTRIBUTING.md)`).
+- Always give external links display text.
+
+### Notes for MDX Files
+
+- Do not use `<` or `{` outside code blocks (the JSX parser fails on them).
+
+## Dashes
+
+The authoritative contribution and writing rules are in the GitHub repository's `.github/CONTRIBUTING.md`, section "ドキュメントスタイル（ダッシュ）" (documentation style: dashes). The key points are repeated below.
+
+- Use an em-dash (—) to separate parts of a sentence, with no spaces around it.
+- Use an en-dash (–) for numeric ranges (for example, `0.0–1.0`).
+- Automatic conversion does not apply to code blocks or YAML values.
+- To fix dashes locally, run `npm run fix:dashes`.
+
+## Accuracy
+
+- Check the code or the actual behavior before describing technical content.
+- Mark unimplemented or future features explicitly as "planned" or "to be supported".
+- Base screenshots and output samples on actual behavior.
+
+## Accessibility
+
+- Give images alternative text (the `alt` attribute).
+- Give tables a header row.
+- Explain an abbreviation at its first use.
+
+## Review and Quality Checks
+
+Before submitting a PR, check the following.
+
+- Japanese body text uses the desu/masu form and list items use the de aru form.
+- Code blocks have language tags.
+- Dash types are correct (you have run `npm run fix:dashes`).
+- Internal links point to the correct paths.
+- The Japanese and English versions (where both exist) match.
 
 ## Contribution
 
-Contributions to improve this guide are also welcome. If you have suggestions or feedback, please create an Issue or submit a Pull Request.
+Contributions to improve this guide are welcome. If you have suggestions or feedback, please create an Issue or submit a Pull Request.
 
 ---
 
-**Last Updated**: October 26, 2025.
+**Last Updated**: June 3, 2026.

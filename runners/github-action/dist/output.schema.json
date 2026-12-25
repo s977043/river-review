@@ -182,7 +182,7 @@
         "uncoveredAreas": {
           "type": "array",
           "minItems": 1,
-          "description": "Optional, present only when non-empty (#3173). Areas the diff touches that no reviewer role is dedicated to, with the matching files (detectUncoveredAreas in src/lib/team-lead-synthesizer.mjs). Only `database` exists today, derived from the file-classifier `migration` bucket. Unlike blindSpots it does not list roles that did not run: it lists areas no role covers even when every role runs.",
+          "description": "Optional, present only when non-empty (#3173). Areas the diff touches that no reviewer role is dedicated to, with the matching files (detectUncoveredAreas in src/lib/team-lead-synthesizer.mjs). Only `database` exists today: the files of the file-classifier `migration` bucket that sit under a `migrations/` directory, or under a `migrate/`, `migration/` or `<name>_migrate/` directory directly under `db/` or `database/`; files under `docs/` or `pages/` and `.md` / `.mdx` files are left out (so `src/commands/migrate.mjs`, `db/seeds.rb`, `resources/views/migrate/` and `docs/migrations/v2.md` are left out). Unlike blindSpots it does not list roles that did not run: it lists areas no role covers even when every role runs.",
           "items": {
             "type": "object",
             "required": ["area", "files", "reason"],

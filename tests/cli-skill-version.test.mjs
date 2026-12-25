@@ -16,9 +16,9 @@ test('create skill owns --version without changing CLI version output', (t) => {
   }
   symlinkSync(resolve(cli, '../../node_modules'), join(root, 'node_modules'), 'junction');
   symlinkSync(resolve(cli, '../core'), join(root, 'runners/core'), 'junction');
-  cpSync(resolve(cli, '../../scripts/templates/skill'), join(root, 'scripts/templates/skill'), {
-    recursive: true,
-  });
+  for (const file of ['templates/skill', 'create-skill.mjs', 'lib/is-direct-run.mjs']) {
+    cpSync(resolve(cli, '../../scripts', file), join(root, 'scripts', file), { recursive: true });
+  }
   const run = (...args) =>
     spawnSync(process.execPath, ['runners/cli/bin/river', ...args], {
       cwd: root,
@@ -37,12 +37,9 @@ test('create skill owns --version without changing CLI version output', (t) => {
   ]) {
     const result = run('create', 'skill', id, ...args);
     assert.equal(result.status, 0, result.stderr);
-    for (const file of ['SKILL.md', 'skill.yaml']) {
-      const content = readFileSync(join(root, 'skills', id, file), 'utf8');
-      const yaml = file === 'SKILL.md' ? content.split(/^---\r?$/m)[1] : content;
-      assert.equal(load(yaml).version, expected, file);
-    }
+    const content = readFileSync(join(root, 'skills/midstream', id, 'SKILL.md'), 'utf8');
+    assert.equal(load(content.split(/^---\r?$/m)[1]).version, expected);
   }
   assert.equal(run('create', 'skill', 'invalid', '--version', 'bad').status, 1);
-  assert.ok(!existsSync(join(root, 'skills', 'invalid')));
+  assert.ok(!existsSync(join(root, 'skills/midstream/invalid')));
 });

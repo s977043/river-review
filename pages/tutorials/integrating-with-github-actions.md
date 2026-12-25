@@ -33,6 +33,8 @@ jobs:
 
 > 安定性のために `@v1.22.0` のようなリリースタグを指定する。
 
+この例は `dry_run: true`（既定値）なので LLM を呼ばず、`OPENAI_API_KEY` も使われない。まず動線だけを確かめる。LLM によるレビューへ切り替えるときは `dry_run: false` を指定する。
+
 ## 2. クレデンシャルをフローから分離する
 
 - デフォルトでは、River Review はクレデンシャルや API キーを必要としない。
@@ -40,7 +42,7 @@ jobs:
 
 ## 3. フェーズごとの調整
 
-- スキルに `phase: upstream|midstream|downstream` タグを付ける。
+- スキルの frontmatter に `category: upstream|midstream|downstream` を指定する（`category` がルーティングの第一キーで、`phase` は後方互換のために残されている）。
 - 必要であれば、ワークフローのパスフィルタで実行タイミングを絞り込む。
 
 ## 4. プッシュごとの検証

@@ -21,6 +21,10 @@ Host / Harness -> Single | Cascade | Critique -> candidate
   -> Host / Human: revise / approve / merge / release
 ```
 
+- **Single**: generates a candidate in a single line of execution.
+- **Cascade**: passes an earlier execution's result to the next stage conditionally. Some cases do not run the additional stage.
+- **Critique**: passes the candidate to an independent critique stage, and the Builder considers its findings. The name alone does not prove the review's independence.
+
 A Critique strategy does not, by its label alone, prove independent model, provider, context, or tool isolation.
 
 ## Ownership across the five AI Software Factory stages

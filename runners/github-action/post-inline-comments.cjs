@@ -339,9 +339,20 @@ function formatUncoveredAreas(areas) {
   if (!(areas?.length > 0)) return [];
   const lines = ['', '### 担当ロールの無い領域'];
   for (const area of areas) {
-    lines.push(`- ${area.reason}: ${(area.files ?? []).join(', ')}`);
+    const files = (area.files ?? []).map(escapeMarkdown).join(', ');
+    lines.push(`- ${escapeMarkdown(area.reason)}: ${files}`);
   }
   return lines;
+}
+
+// Same escaping as sanitizeForMarkdown in src/cli/render.mjs, so a path such as
+// app/migrations/__init__.py reads the same in the CLI and the PR comment. This
+// file is loaded by action.yml as CommonJS and cannot import the ESM helper.
+function escapeMarkdown(text) {
+  if (!text) return '';
+  return String(text)
+    .replace(/[\\`*_{}[\]()#+\-.!|<>]/g, '\\$&')
+    .replace(/\n/g, ' ');
 }
 
 /**

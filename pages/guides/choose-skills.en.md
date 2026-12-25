@@ -60,7 +60,7 @@ When multiple skills match the same file, prefer enabling higher-severity skills
 
 `typescript-nullcheck` and `typescript-strict` target the same globs.
 
-- `strict-001` covers `any` types, unsafe assertions, and null handling broadly.
-- `nullcheck-001` specializes in null/undefined safety with deeper checks.
+- `typescript-strict` covers `any` types, unsafe assertions, and null handling broadly.
+- `typescript-nullcheck` specializes in null/undefined safety with deeper checks.
 
-For projects without `strictNullChecks` enabled, start with `nullcheck-001`. Once strict mode is in place, migrate to `strict-001` or enable both.
+For projects without `strictNullChecks` enabled, start with `typescript-nullcheck`. Once strict mode is in place, migrate to `typescript-strict` or enable both.

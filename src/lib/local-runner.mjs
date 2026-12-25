@@ -10,6 +10,7 @@ import {
 import { collectHeuristicDetections } from './heuristic-review.mjs';
 import { generateReview } from './review-engine.mjs';
 import { runReviewerOrchestration } from './reviewer-orchestrator.mjs';
+import { resynthesizeTeamLeadReport } from './team-lead-synthesizer.mjs';
 import { runReviewConcernAnalyzer } from './review-concern-analyzer.mjs';
 import { buildReviewConcernCoverageObservation } from './review-concern-coverage.mjs';
 import { buildReviewConcernInteractionObservation } from './review-concern-interaction.mjs';
@@ -447,7 +448,7 @@ export async function planLocalReview({
     } else if (!llmEnabled) {
       plannerSkipped = isOfflineMode()
         ? 'offline (rules-only) mode enabled'
-        : 'AI API key (ANTHROPIC_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY) not set';
+        : 'AI API key (OPENAI_API_KEY or RIVER_OPENAI_API_KEY) not set';
     } else {
       planner = createOpenAIPlanner();
     }
@@ -919,6 +920,7 @@ export async function runLocalReview({
     rulesText: context.projectRules,
     skillVersions,
   });
+  const keptIds = new Set(keptFindings.map((f) => f.id));
 
   // Epic #1347 S4 (#1351): deterministic strict_block gate. Computed over the
   // PRE-suppression finding set joined with the selected skills so a suppressed
@@ -998,7 +1000,13 @@ export async function runLocalReview({
     // #2212 Phase 1: observe-only execution coverage. Slice C adds the
     // deterministic file-selection ledger but still has no Gate authority.
     reviewCoverage,
-    teamLeadReport: review.teamLeadReport ?? null,
+    // Rebuilt from the kept findings so a suppressed finding does not stay in top3Findings
+    // or highSeveritySingles after it left `issues`. The original objects are kept (not the
+    // fingerprint-annotated copies), so an unsuppressed run reports the same entries as before.
+    teamLeadReport: resynthesizeTeamLeadReport(
+      review.teamLeadReport,
+      (review.findings ?? []).filter((f) => keptIds.has(f.id))
+    ),
     tokenEstimate: context.diff.tokenEstimate,
     rawTokenEstimate: context.diff.rawTokenEstimate,
     reduction: context.diff.reduction,

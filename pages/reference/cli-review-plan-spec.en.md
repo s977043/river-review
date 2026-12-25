@@ -22,11 +22,11 @@ river review plan [options]
 ### Minimal examples
 
 ```bash
-# Auto-detect input artifacts from the current directory and run
-river review plan
+# Auto-detect input artifacts from the current directory and generate the plan
+river review plan --plan-only
 
 # Specify artifacts explicitly and write JSON output to a file
-river review plan \
+river review plan --plan-only \
   --artifact pbi-input=./artifacts/pbi-input.md \
   --artifact plan=./artifacts/plan.md \
   --artifact diff=./artifacts/diff.patch \
@@ -36,6 +36,8 @@ river review plan \
 # Generate the plan only (do not execute skills)
 river review plan --plan-only --output json
 ```
+
+The current implementation (Phase 3) works only with `--plan-only`. Without it, the command fails with an error saying skill execution is not yet wired, and exits 3 (`src/lib/review-plan.mjs`).
 
 ## Arguments
 
@@ -168,7 +170,7 @@ When `--advisory-only` is set, fail/warn judgement is disabled and only internal
 ## Compatibility Policy
 
 - The set of `--artifact` IDs grows together with the Artifact Input Contract.
-- Gate-decision exit codes (`0` / `1` / `2` / `3`) are part of the **stable contract** and require a major bump to change. Users reach those meanings as the GitHub Action step / job exit code, and the codes reachable through the Action are `0` / `1` / `3` (`2` is reached only through the CLI's `--warn-on`).
+- Gate-decision exit codes (`0` / `1` / `2` / `3`) are part of the **stable contract** and require a major bump to change. Users reach those meanings as the GitHub Action step / job exit code, and the codes reachable through the Action are `0` / `1` / `3` (`2` is reached only when `--warn-on` or `--fail-on` is given on the CLI).
 - Usage-error exit codes (failure to interpret arguments) are not part of the stable contract; they follow the Internal label of the CLI surface as a whole. #1709 changed the granularity by detection layer (parse layer → `1`, handler-layer configuration errors → `3`) and shipped as a minor. The split by purpose is defined in "Exit Code Stability" in [Stable Interfaces](./stable-interfaces.en.md), which is the SSoT.
 - Breaking changes in JSON output follow the versioning rules of [Review Artifact](./review-artifact.en.md).
 

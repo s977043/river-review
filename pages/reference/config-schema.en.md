@@ -11,6 +11,7 @@ Place `.river-review.json` in the repository root to customize review model sett
     - On the review path (`river review` and the GitHub Action), `resolveOpenAIConfig` in `src/lib/review-engine.mjs` uses `model.provider` as-is. Any other value stops the run before the LLM call and records the skip reason `provider <value> is not supported yet`. There is no `modelName`-prefix client auto-selection on this path.
     - The multi-provider clients (OpenAI / Gemini / Anthropic) apply only to the `river skills <path>` route (`src/core/skill-dispatcher.mjs` → `src/ai/factory.mjs`). That route resolves the model name from each skill's own `model` / `modelHint` — not from `model.provider` — and picks the client by prefix (`gpt|o1` → OpenAI, `gemini` → Gemini, `claude` → Anthropic). Anthropic support was added in [#804](https://github.com/s977043/river-review/issues/804).
   - `modelName`: `gpt-4o-mini` (Default). The schema also accepts prefixes such as `claude-sonnet-4-6` or `gemini-2.0-flash`, but `provider` is what decides whether the review path runs; changing the model name alone still skips unless `provider` is `openai`.
+    - On the review path, the environment variable `RIVER_OPENAI_MODEL` (or `OPENAI_MODEL` when that is unset) takes precedence over `modelName` when set (`src/lib/review-engine.mjs`).
   - `temperature`: `0`
   - `maxTokens`: `600`. This is the value passed to the OpenAI call on the review path. The Anthropic client on the `river skills` route does not read this key; it uses the skill's own `maxTokens`, falling back to a per-model default (8192 for `claude-opus-4-7` and `claude-sonnet-4-6`, 4096 otherwise).
 - `review`
@@ -22,6 +23,8 @@ Place `.river-review.json` in the repository root to customize review model sett
   - `agentHandoff`: When `true`, asks the prompt to emit a provider-agnostic Agent Handoff section (goal / target files / constraints / steps / tests / done criteria) so another AI agent can act on blocking findings (default `false`).
   - `promptCompiler` ([#1859](https://github.com/s977043/river-review/issues/1859)): execution mode for the Prompt Compiler. The design source is ADR-006 (`docs/adr/006-model-aware-review-prompt-compiler.md`).
     - `mode`: `off` (default) / `observe` / `active`. `off` bypasses the Prompt Compiler entirely and behaves exactly as before it was introduced. `observe` builds the compiled prompt but does **not** send it to the LLM; it records only the hash, the estimated token count, and the profile provenance under `debug.execution.promptCompiler`. No additional LLM call is made. `active` actually sends the compiled prompt to the LLM ([#1861](https://github.com/s977043/river-review/issues/1861)). It is opt-in; the default stays `off`. A run in `active` records `debug.execution.promptCompiler.sentPrompt` as `compiled`, and `river evolve prompt-compare` rejects runs carrying that value; the two-sided A/B comparison is handled by `river evolve prompt-ab` instead ([#1880](https://github.com/s977043/river-review/issues/1880)). Note that `shadow` is deliberately not used as a value.
+  - `findingCritic` ([#2334](https://github.com/s977043/river-review/issues/2334)): runtime mode for the Finding Critic, the stage that checks LLM findings in a separate validation pass and decides whether to keep or drop each one.
+    - `mode`: `off` (default) / `active`. There is no `observe`. `off` never calls the stage, so behavior matches the pre-introduction state. Any value other than `off` or `active` is a configuration error. The environment variable `RIVER_FINDING_CRITIC` takes precedence over this setting: `1` enables and `0` disables (any other value defers to this setting).
   - `viewpoints` ([#2252](https://github.com/s977043/river-review/issues/2252)): runtime mode for Skill-owned Review Viewpoint Catalogs. This setting is independent from the Prompt Compiler.
     - `mode`: `off` (default) / `observe` / `active`. `off` performs no signal detection, catalog loading, or prompt changes. `observe` resolves signal → Viewpoint → Review Obligation for selected built-in Skills and records the result under `debug.execution.reviewViewpoints`, while leaving the prompt unchanged. `active` adds only matched Review Obligations to the prompt. A Review Obligation is a verification duty, not a Finding; the model is explicitly told to inspect required evidence and emit a Finding only when evidence supports a real issue. v1 reads only River Review distributed built-in Skill catalogs at `references/viewpoints.yaml`; custom catalogs from the reviewed repository are not loaded.
   - `orchestrator` ([#1689](https://github.com/s977043/river-review/issues/1689)): observability settings for the parallel role execution behind `--reviewers`. The key is named `orchestrator` rather than `reviewers` so it cannot be confused with the `--reviewers` CLI flag, which takes a list of role names.
@@ -75,6 +78,10 @@ Place `.river-review.json` in the repository root to customize review model sett
   - `skills.include` / `skills.exclude`: add or drop individual skills. Precedence: `exclude > include > union(packs, tags)`.
   - `minTier`: `official` / `community` / `experimental`. Explicitly listed `packs` below minTier still run (warning only).
   - When `--skill-set` is passed on the CLI it overrides the config selection. See [examples/selection/](https://github.com/s977043/river-review/tree/main/examples/selection) for samples.
+
+- `gate` ([#1349](https://github.com/s977043/river-review/issues/1349)): values used to derive the gate decision. They are advisory values recorded in the output `gate`; stopping on expiry and cutting off consecutive GOs are the calling host's job. Because this file lives inside the reviewed repository, the stricter value wins when the host has its own limits.
+  - `observation.expiresInHours`: observation deadline (hours) for `GO_WITH_OBSERVATION`. A positive number up to `720`; default `72`.
+  - `circuitBreaker.maxConsecutiveAutoGo`: maximum number of consecutive automatic GOs. A positive integer up to `1000`; default `5`.
 
 ### Configuration Example
 
@@ -177,7 +184,7 @@ When the Zod schema in `src/config/schema.mjs` rejects the config, errors like t
 ### Operational Tips
 
 - List labels to skip in CI in `prLabelsToIgnore` and ensure they can be read from `RIVER_PR_LABELS` (e.g., `RIVER_PR_LABELS=no-review,wip`) or GitHub event payload.
-- Verify schema integrity and behavior with `npm test` or `npm run lint` after changing settings.
+- After changing settings, run `river doctor .` to check them. If the config file does not match the schema, it prints the error and exits 1. To check behavior, `river run . --dry-run` shows the plan and selected skills without calling the LLM.
 
 ## JSON Schema (Skill / Output)
 
@@ -188,8 +195,10 @@ River Review defines skills and outputs using JSON Schema. Skills assume YAML fr
   - Optional: `tags` / `severity` / `inputContext` / `outputKind` / `modelHint` / `dependencies`
   - `category` is one of `core` / `upstream` / `midstream` / `downstream` and is the primary routing key. `phase` is kept for backward compatibility.
 
-- `schemas/output.schema.json`
-  - Required: `issue` / `rationale` / `impact` / `suggestion` / `priority` / `skill_id`
-  - `priority`: `P0` to `P3`
+- `schemas/output.schema.json` (the `--output json` output)
+  - Required at the top level: `issues` / `summary`
+  - Required on each `issues[]` item: `id` / `ruleId` / `title` / `message` / `severity` / `phase` / `file`
+  - `severity`: one of `info` / `minor` / `major` / `critical`
+  - For the scope of the output contract, see [Stable Interfaces](./stable-interfaces.en.md).
 
 Skills are placed as Markdown files in `skills/{category}/` and can be schema-validated with `npm run skills:validate`.

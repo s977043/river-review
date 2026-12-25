@@ -88,27 +88,64 @@ function buildConsensusSummary(findings) {
  */
 export function synthesizeTeamLeadReport({ findings = [], reviewerResults = [], fileTypes }) {
   const executedRoles = reviewerResults.filter(isRoleCovered).map((r) => r.role);
-  const sorted = sortFindingsByPriority(findings);
-  const top3Findings = sorted.slice(0, 3);
   const report = {
-    top3Findings,
+    ...rankFindings(findings),
     blindSpots: detectBlindSpots(executedRoles),
-    consensusSummary: buildConsensusSummary(findings),
   };
-  const buried = sorted.slice(3).filter(isHighSeveritySingle);
-  if (buried.length > 0) report.highSeveritySingles = buried;
   const uncovered = detectUncoveredAreas(fileTypes);
   if (uncovered.length > 0) report.uncoveredAreas = uncovered;
   return report;
 }
 
+// file-classifier の migration 分類は、`migrate` を名前に含むパスや db/ 配下を
+// 広く拾う（レビュー深度の判定に使うため、そちらは変えない）。この欄では DB
+// マイグレーションと言い切れるものだけに絞る: `migrations/` ディレクトリの下、
+// または db/・database/ 直下の `migrate/`・`migration/`（Flyway の既定）・
+// `<name>_migrate/`（Rails の複数 DB）の下。docs/・pages/ の下と .md/.mdx は
+// 文書なので出さない。
+const RE_DB_MIGRATION =
+  /(?:^|\/)(?:migrations\/|(?:db|database)\/(?:migrate|migration|[^/]+_migrate)\/)/i;
+const RE_DOCUMENT = /(?:(?:^|\/)(?:docs|pages)\/|\.mdx?$)/i;
+
+/**
+ * 抑制（`river suppression add`）を通した後の指摘で、指摘から決まる欄だけを作り直す。
+ * blindSpots と uncoveredAreas は実行したロールと変更ファイルから決まるので、元のまま残す。
+ *
+ * @param {object|null|undefined} report - synthesizeTeamLeadReport の結果
+ * @param {object[]} findings - 抑制後に残った指摘
+ * @returns {object|null}
+ */
+export function resynthesizeTeamLeadReport(report, findings = []) {
+  if (!report) return null;
+  const rebuilt = { ...rankFindings(findings), blindSpots: report.blindSpots };
+  if (report.uncoveredAreas) rebuilt.uncoveredAreas = report.uncoveredAreas;
+  return rebuilt;
+}
+
+function rankFindings(findings) {
+  const sorted = sortFindingsByPriority(findings);
+  const ranked = {
+    top3Findings: sorted.slice(0, 3),
+    consensusSummary: buildConsensusSummary(findings),
+  };
+  const buried = sorted.slice(3).filter(isHighSeveritySingle);
+  if (buried.length > 0) ranked.highSeveritySingles = buried;
+  return ranked;
+}
+
 /**
  * 変更に含まれるのに、専門に見るロールが REVIEWER_ROLES に無い領域を返す（#3173）。
- * 判定は file-classifier の migration 分類だけを使う。security-scanner が
- * 実行されても DB を専門に見るロールではないので、出す。
+ * file-classifier の migration 分類のうち、DB マイグレーションのディレクトリにある
+ * ファイルだけを使う（src/commands/migrate.mjs、db/seeds.rb、
+ * resources/views/migrate/ などは出さない）。security-scanner が実行されても
+ * DB を専門に見るロールではないので、出す。
  */
 function detectUncoveredAreas(fileTypes) {
-  const migrations = fileTypes?.migration ?? [];
+  const migrations = (fileTypes?.migration ?? []).filter((f) => {
+    if (typeof f !== 'string') return false;
+    const path = f.replaceAll('\\', '/');
+    return RE_DB_MIGRATION.test(path) && !RE_DOCUMENT.test(path);
+  });
   if (migrations.length === 0) return [];
   return [
     {
