@@ -68,7 +68,7 @@ export const SIDEBAR_ALLOWLIST = {
 false positive でメイン開発を止めないことを最優先とします。
 
 1. 列挙・抽出の規則（`listPublishedJaPages` / `collectSidebarDocIds`）を直して、正しく判定できるようにする
-2. すぐ直せないなら `SIDEBAR_ALLOWLIST` に理由付きで登録し、issue を立てる
+2. すぐ直せないなら `SIDEBAR_ALLOWLIST` に理由付きで登録し、issue を立てる。allowlist は日本語ページの doc ID だけを受け付けるので、英語ページだけを外すときは、そのページの frontmatter に `unlisted: true` を付ける
 
 ## 関連
 
