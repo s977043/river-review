@@ -33,7 +33,7 @@ If isolation is difficult, run `river doctor .` first to check for "missing conf
 ### OpenAI API key not found
 
 - Symptom (Example):
-  - `LLM: LLM API key (ANTHROPIC_API_KEY / OPENAI_API_KEY / GOOGLE_API_KEY) not set`
+  - `LLM: LLM API key (OPENAI_API_KEY / RIVER_OPENAI_API_KEY) not set`
   - `River Review doctor` shows `LLM (review): not set`
 - Action:
   - Set `OPENAI_API_KEY` or `RIVER_OPENAI_API_KEY` in environment variables.
