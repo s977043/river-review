@@ -6,7 +6,7 @@ This directory contains the template structure for creating new skills in the Sk
 
 ```text
 <skill-name>/
-├── skill.yaml              # Skill metadata and configuration
+├── SKILL.md                # Skill metadata (frontmatter) and instructions
 ├── prompt/                 # Prompt files (optional)
 │   ├── system.md          # System prompt
 │   └── user.md            # User prompt
@@ -19,13 +19,13 @@ This directory contains the template structure for creating new skills in the Sk
 
 ## Usage
 
-1. **Copy this template** to create a new skill:
+1. **Generate a new skill** from this template (creates `skills/<phase>/<skill-name>/`):
 
    ```bash
-   cp -r scripts/templates/skill skills/<phase>/<skill-name>
+   npm run create:skill
    ```
 
-2. **Edit `skill.yaml`**:
+2. **Edit the `SKILL.md` frontmatter**:
    - Update required fields: `id`, `version`, `name`, `description`
    - Set trigger conditions: `phase`, `applyTo`
    - Configure optional fields as needed

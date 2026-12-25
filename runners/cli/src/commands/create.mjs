@@ -1,22 +1,19 @@
-import { readFileSync, writeFileSync, mkdirSync, cpSync, existsSync } from 'fs';
+import { existsSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { input, select, confirm } from '@inquirer/prompts';
 import { Logger } from '../utils/logger.mjs';
+import {
+  createSkillFromTemplate,
+  findExistingSkillDir,
+  validateSkillId,
+} from '../../../../scripts/create-skill.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const repoRoot = join(__dirname, '..', '..', '..', '..');
 const templateDir = join(repoRoot, 'scripts/templates/skill');
 const skillsDir = join(repoRoot, 'skills');
-
-function validateSkillId(id) {
-  if (!id) return 'Skill ID is required';
-  if (!/^[a-z0-9-]+$/.test(id)) {
-    return 'Skill ID must contain only lowercase letters, numbers, and hyphens';
-  }
-  return true;
-}
 
 function validateVersion(version) {
   if (!version) return 'Version is required';
@@ -31,26 +28,6 @@ function validateRequired(value, fieldName) {
     return `${fieldName} is required`;
   }
   return true;
-}
-
-function replacePlaceholders(content, replacements) {
-  let result = content;
-  const sortedReplacements = Object.entries(replacements).sort((a, b) => b[0].length - a[0].length);
-
-  for (const [key, value] of sortedReplacements) {
-    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const regex = new RegExp(escapedKey, 'g');
-    result = result.replace(regex, value);
-  }
-
-  return result;
-}
-
-function processTemplateFile(sourcePath, targetPath, replacements) {
-  const content = readFileSync(sourcePath, 'utf-8');
-  const processed = replacePlaceholders(content, replacements);
-  mkdirSync(dirname(targetPath), { recursive: true });
-  writeFileSync(targetPath, processed, 'utf-8');
 }
 
 export async function createCommand(skillName, options) {
@@ -85,9 +62,9 @@ export async function createCommand(skillName, options) {
       }
     }
 
-    const skillPath = join(skillsDir, id);
-    if (existsSync(skillPath)) {
-      logger.error(`Skill already exists: ${skillPath}`);
+    const existing = findExistingSkillDir(skillsDir, id);
+    if (existing) {
+      logger.error(`Skill already exists: ${existing}`);
       process.exit(1);
     }
 
@@ -150,7 +127,7 @@ export async function createCommand(skillName, options) {
       });
 
       const shouldProceed = await confirm({
-        message: `Create skill at ${skillPath}?`,
+        message: `Create skill at ${join(skillsDir, phase, id)}?`,
         default: true,
       });
 
@@ -175,44 +152,21 @@ export async function createCommand(skillName, options) {
       .map((t) => t.trim())
       .filter(Boolean);
 
-    const replacements = {
-      '<skill-id>': id,
-      '<Skill Name>': name,
-      '<What this skill does>': description,
-      "version: '0.1.0'": `version: '${version}'`,
-      "  - 'src/**/*.ts'\n  - 'tests/**/*.test.ts'": applyToArray
-        .map((p) => `  - '${p}'`)
-        .join('\n'),
-      '  - example\n  - category':
-        tagsArray.length > 0 ? tagsArray.map((t) => `  - ${t}`).join('\n') : '  - example',
-      'phase: midstream': `phase: ${phase}`,
-      'severity: minor': `severity: ${severity}`,
-    };
-
     logger.startSpinner('Creating skill files...');
 
-    cpSync(templateDir, skillPath, { recursive: true });
-
-    const filesToProcess = [
-      'skill.yaml',
-      'SKILL.md',
-      'README.md',
-      'prompt/system.md',
-      'prompt/user.md',
-      'eval/promptfoo.yaml',
-    ];
-
-    for (const file of filesToProcess) {
-      const sourcePath = join(skillPath, file);
-      if (existsSync(sourcePath)) {
-        // SKILL.md leaves the description unquoted, including the default colon.
-        const values =
-          file === 'SKILL.md'
-            ? { ...replacements, '<What this skill does>': JSON.stringify(description) }
-            : replacements;
-        processTemplateFile(sourcePath, sourcePath, values);
-      }
-    }
+    const skillPath = createSkillFromTemplate(
+      {
+        id,
+        version,
+        name,
+        description,
+        phase,
+        applyTo: applyToArray,
+        tags: tagsArray,
+        severity,
+      },
+      { skillsDir, templateDir }
+    );
 
     logger.succeedSpinner('Skill created successfully');
 
@@ -222,8 +176,9 @@ export async function createCommand(skillName, options) {
     logger.info('  2. Edit prompt/system.md and prompt/user.md');
     logger.info('  3. Add test fixtures to fixtures/');
     logger.info('  4. Add expected output to golden/');
-    logger.info('  5. Validate: npm run validate:skill-yaml');
-    logger.info('  6. Test: npx promptfoo eval (if configured)\n');
+    logger.info('  5. Add an entry to skills/registry.yaml');
+    logger.info('  6. Validate: npm run skills:validate');
+    logger.info('  7. Test: npx promptfoo eval (if configured)\n');
   } catch (error) {
     logger.failSpinner('Skill creation failed');
     logger.error(`Error: ${error.message}`);
