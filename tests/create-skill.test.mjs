@@ -70,6 +70,32 @@ describe('createSkillFromTemplate', () => {
     assert.doesNotMatch(frontMatter, /<[A-Za-z -]+>/);
   });
 
+  test('keeps special characters in user input intact', async () => {
+    const input = {
+      ...answers,
+      id: 'special-chars',
+      name: "A $& B '0.1.0'",
+      description: "cost $' $` $$ phase: midstream #1",
+      applyTo: ["src/it's/*.js"],
+      tags: ['a: b', '#sec', '2026'],
+    };
+    const dir = createSkillFromTemplate(input, { skillsDir });
+    const { metadata } = await loadSkillFile(path.join(dir, 'SKILL.md'));
+    for (const key of ['name', 'description', 'applyTo', 'tags']) {
+      assert.deepEqual(metadata[key], input[key], key);
+    }
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('refuses values the loader would reject, without writing files', () => {
+    for (const bad of [{ severity: 'bogus' }, { applyTo: [] }, { phase: 'sideways' }]) {
+      assert.throws(() =>
+        createSkillFromTemplate({ ...answers, id: 'rejected', ...bad }, { skillsDir })
+      );
+    }
+    assert.ok(!existsSync(path.join(skillsDir, 'downstream', 'rejected')));
+  });
+
   test('refuses an id that already exists under another phase', () => {
     assert.throws(
       () => createSkillFromTemplate({ ...answers, phase: 'midstream' }, { skillsDir }),

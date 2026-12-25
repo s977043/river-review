@@ -16,7 +16,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(__dirname, '..');
 const defaultTemplateDir = join(repoRoot, 'scripts/templates/skill');
 const defaultSkillsDir = join(repoRoot, 'skills');
-const streamDirs = ['core', 'upstream', 'midstream', 'downstream'];
+const streamDirs = ['core', 'upstream', 'midstream', 'downstream', 'agent-skills'];
 // The loader reads skill.yaml instead of SKILL.md when both exist
 // (runners/core/skill-loader.mjs listSkillFiles), so the generated skill must not carry it.
 const excludedTemplateFiles = new Set(['skill.yaml']);
@@ -103,22 +103,15 @@ function validateSeverity(severity) {
 }
 
 /**
- * Replace placeholders in file content with safer strategy
+ * Replace placeholders in a single pass, so user input is never re-scanned as a placeholder
  */
 function replacePlaceholders(content, replacements) {
-  let result = content;
-
-  // Sort replacements by length (descending) to replace more specific patterns first
-  const sortedReplacements = Object.entries(replacements).sort((a, b) => b[0].length - a[0].length);
-
-  for (const [key, value] of sortedReplacements) {
-    // Escape special regex characters in the key
-    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const regex = new RegExp(escapedKey, 'g');
-    result = result.replace(regex, value);
-  }
-
-  return result;
+  // Longer keys first: more specific patterns win at the same position
+  const pattern = Object.keys(replacements)
+    .sort((a, b) => b.length - a.length)
+    .map((key) => key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|');
+  return content.replace(new RegExp(pattern, 'g'), (key) => replacements[key]);
 }
 
 /**
@@ -143,6 +136,9 @@ export function createSkillFromTemplate(
   if (idError !== true) throw new Error(idError);
   const phaseError = validatePhase(phase);
   if (phaseError !== true) throw new Error(phaseError);
+  const severityError = validateSeverity(severity);
+  if (severityError !== true) throw new Error(severityError);
+  if (applyTo.length === 0) throw new Error('ファイルパターンは 1 つ以上必要です');
   const existing = findExistingSkillDir(skillsDir, id);
   if (existing) throw new Error(`スキルは既に存在します: ${existing}`);
 
@@ -156,10 +152,12 @@ export function createSkillFromTemplate(
     '<What this skill does>': description,
     "'0.1.0'": `'${version}'`,
     // Multi-line patterns
-    "  - 'src/**/*.ts'\n  - 'tests/**/*.test.ts'": applyTo.map((p) => `  - '${p}'`).join('\n'),
+    "  - 'src/**/*.ts'\n  - 'tests/**/*.test.ts'": applyTo
+      .map((p) => `  - ${JSON.stringify(p)}`)
+      .join('\n'),
     // Tag patterns
     '  - example\n  - category':
-      tags.length > 0 ? tags.map((t) => `  - ${t}`).join('\n') : '  - example',
+      tags.length > 0 ? tags.map((t) => `  - ${JSON.stringify(t)}`).join('\n') : '  - example',
     // YAML value patterns (more specific)
     'category: midstream': `category: ${phase}`,
     'phase: midstream': `phase: ${phase}`,
