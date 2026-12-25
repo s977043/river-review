@@ -1,0 +1,30 @@
+[
+  {
+    "A": [
+      ["", "Z"],
+      ["ffpr", "Z"],
+      ["ffrfp", "L"],
+      ["rfpff", "H"]
+    ],
+    "B": [
+      ["ffrrp", "Z"],
+      ["frfpf", "H"],
+      ["pfprf", "L"],
+      ["fffpp", "H"]
+    ]
+  },
+  {
+    "A": [
+      ["", "Z"],
+      ["ffprp", "Z"],
+      ["ffrfp", "L"],
+      ["frfpf", "H"]
+    ],
+    "B": [
+      ["rrfpf", "H"],
+      ["fffrf", "L"],
+      ["ffprp", "Z"],
+      ["ppfpp", "L"]
+    ]
+  }
+]

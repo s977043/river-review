@@ -12,17 +12,18 @@ This page lists what the plugin distributes. The distribution manifests are `.cl
 
 ## Commands (Claude Code)
 
-The seven entries registered under `commands` in `.claude-plugin/plugin.json`. Descriptions summarize the frontmatter `description` of each `commands/*.md`.
+The eight entries registered under `commands` in `.claude-plugin/plugin.json`. Descriptions summarize the frontmatter `description` of each `commands/*.md`.
 
-| Command                      | What it does                                                                                          |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `/river-review:setup-team`   | Create `.river/rules.md`, confirm the plugin install, and check the integration mode                  |
-| `/river-review:review-local` | Review uncommitted changes, or the branch diff against the default branch when nothing is uncommitted |
-| `/river-review:review-team`  | Parallel multi-role review merged with consensusLevel and a Tech Lead report                          |
-| `/river-review:challenge`    | Pre-mortem, war-game, and logic-torturing analysis on current changes                                 |
-| `/river-review:skill`        | Load the best-matching skill doc from `skills/` and apply it to the current task                      |
-| `/river-review:check`        | Pre-review check: run lint/tests and summarize failures and risks                                     |
-| `/river-review:pr`           | Draft a review-ready PR description from a template                                                   |
+| Command                      | What it does                                                                                                                                   |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/river-review:setup-team`   | Create `.river/rules.md`, confirm the plugin install, and check the integration mode                                                           |
+| `/river-review:review-local` | Review uncommitted changes, or the branch diff against the default branch when nothing is uncommitted                                          |
+| `/river-review:review-team`  | Parallel multi-role review merged with consensusLevel and a Tech Lead report                                                                   |
+| `/river-review:challenge`    | Pre-mortem, war-game, and logic-torturing analysis on current changes                                                                          |
+| `/river-review:skill`        | Load the best-matching skill doc from `skills/` and apply it to the current task                                                               |
+| `/river-review:check`        | Pre-review check: run lint/tests and summarize failures and risks                                                                              |
+| `/river-review:pr`           | Draft a review-ready PR description from a template                                                                                            |
+| `/river-review:qa`           | Experimental. Build QA evidence from JUnit XML, run the audit and the completion assessment, and summarize them ([steps](./qa-evidence.en.md)) |
 
 ## Agent (Claude Code)
 
@@ -60,6 +61,7 @@ The agent, the skills, and some commands read bundled files through `${CLAUDE_PL
 | `river-review` agent / `river-review` skill | The `river-review` `SKILL.md` cannot be read                   | The review cannot run because the Skill Registry is unresolved       |
 | `/river-review:setup-team`                  | `.river/rules.template.md` cannot be read                      | The template was not found (`.river/rules.md` is not created)        |
 | `/river-review:review-team`                 | The `review-team` `SKILL.md` cannot be read                    | The skill definition was not found, with the paths tried and reason  |
+| `/river-review:qa`                          | The bundled launcher or JUnit converter is not found           | The paths tried, and a request to update the plugin                  |
 | `/river-review:skill`                       | A skill ID delegated from another skill cannot be resolved     | Recorded as unresolved; not filled in by keyword search or guesswork |
 | Reviews that target a PR                    | `gh` is unavailable and `git fetch` cannot get the diff either | Asks you to provide the PR diff                                      |
 

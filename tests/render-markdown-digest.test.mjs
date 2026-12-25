@@ -874,4 +874,84 @@ describe('#1713 Slice 2: teamLeadReport in markdown', () => {
 
     assert.ok(markdown.indexOf('### 優先確認の指摘') < markdown.indexOf('### 要対応'));
   });
+
+  it('lists high-severity single findings under their own heading (#3173)', () => {
+    const teamLeadReport = {
+      top3Findings: [{ ...findings[1], consensusLevel: 'consensus' }],
+      highSeveritySingles: [{ ...findings[0], consensusLevel: 'single' }],
+      blindSpots: [],
+      consensusSummary: { consensus: 1, multi: 0, single: 1, total: 2 },
+    };
+    const markdown = renderMarkdown(makeResult({ findings, teamLeadReport }));
+
+    assert.match(
+      markdown,
+      /### 単独だが重い指摘 \(1 件\)\n\n- 🔴 \*\*認可チェックが無い\*\* \(`src\/app\.js:5`\)/
+    );
+    assert.ok(markdown.indexOf('### 優先確認の指摘') < markdown.indexOf('### 単独だが重い指摘'));
+  });
+
+  it('omits the high-severity single heading when the field is absent', () => {
+    const teamLeadReport = {
+      top3Findings: [{ ...findings[0], consensusLevel: 'consensus' }],
+      blindSpots: [],
+      consensusSummary: { consensus: 1, multi: 0, single: 1, total: 2 },
+    };
+    assert.doesNotMatch(
+      renderMarkdown(makeResult({ findings, teamLeadReport })),
+      /単独だが重い指摘/
+    );
+  });
+
+  it('lists areas no role covers with their files (#3173)', () => {
+    const teamLeadReport = {
+      top3Findings: [{ ...findings[0], consensusLevel: 'consensus' }],
+      uncoveredAreas: [
+        {
+          area: 'database',
+          files: ['db/migrate/001_add.rb'],
+          reason: 'DB マイグレーションを専門に見るロールがありません',
+        },
+      ],
+      blindSpots: [],
+      consensusSummary: { consensus: 1, multi: 0, single: 1, total: 2 },
+    };
+    assert.match(
+      renderMarkdown(makeResult({ findings, teamLeadReport })),
+      /### 担当ロールの無い領域\n\n- DB マイグレーションを専門に見るロールがありません: db\/migrate\/001\\_add\\\.rb/
+    );
+  });
+
+  it('lists areas no role covers even with zero findings (#3173)', () => {
+    const teamLeadReport = {
+      top3Findings: [],
+      uncoveredAreas: [
+        {
+          area: 'database',
+          files: ['db/migrate/001_add.rb'],
+          reason: 'DB マイグレーションを専門に見るロールがありません',
+        },
+      ],
+      blindSpots: [],
+      consensusSummary: { consensus: 0, multi: 0, single: 0, total: 0 },
+    };
+    assert.match(
+      renderMarkdown(makeResult({ findings: [], teamLeadReport })),
+      /### 担当ロールの無い領域\n\n- DB マイグレーションを専門に見るロールがありません: /
+    );
+  });
+
+  it('renders the same markdown when uncoveredAreas is absent or empty', () => {
+    const teamLeadReport = {
+      top3Findings: [{ ...findings[0], consensusLevel: 'consensus' }],
+      blindSpots: [],
+      consensusSummary: { consensus: 1, multi: 0, single: 1, total: 2 },
+    };
+    const without = renderMarkdown(makeResult({ findings, teamLeadReport }));
+    const empty = renderMarkdown(
+      makeResult({ findings, teamLeadReport: { ...teamLeadReport, uncoveredAreas: [] } })
+    );
+    assert.doesNotMatch(without, /担当ロールの無い領域/);
+    assert.strictEqual(empty, without);
+  });
 });

@@ -1,0 +1,83 @@
+{
+  "executionId": "C2-t1-p3",
+  "caseId": "C2",
+  "trial": 1,
+  "pass": 3,
+  "commit": "2e6fbe3f9",
+  "instructionDigest": "126c1428e5953e309a2594840990873ce1eecb175196612504d072b065aed69f",
+  "status": "completed",
+  "findings": [
+    {
+      "ruleId": "review",
+      "file": "src/lib/review-engine.mjs",
+      "line": 826,
+      "severity": "major",
+      "message": "When the Critic drops a finding, it is removed from `findings` and `classified` but stays in the returned `comments`, so it is still emitted as a PR comment.",
+      "evidence": "Only `findings = criticStage.findings` is reassigned. The return value still carries `comments`, which the earlier comment calls 'the emitted PR comments AND the source of findings'. The orchestrator has the same gap: it returns `comments: allComments` but `findings: finalFindings`."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/reviewer-orchestrator.mjs",
+      "line": 918,
+      "severity": "major",
+      "message": "The orchestrator passes the Critic raw `apiKey`/`model` instead of the resolved OpenAI config, sets `llmAvailable` from `dryRun` alone, and omits `endpoint`. In offline mode, without an API key, or with an unsupported provider, the Critic still calls the LLM, possibly with an undefined key, model or endpoint.",
+      "evidence": "`llm: { apiKey, model }, llmAvailable: !dryRun` here, while review-engine passes `resolveOpenAIConfig(...)` values including `endpoint` and `llmAvailable: !skipReason`, which also covers `isOfflineMode()`, provider and missing key. The two call sites therefore treat the same environment differently."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/review-engine.mjs",
+      "line": 802,
+      "severity": "minor",
+      "message": "review-engine passes `diff.diffText` and the unfiltered `diff.files` to the Critic, while the orchestrator passes `renderDiffText(diff)` and the LLM-filtered `buildLlmDiffView(diff).files`. The Critic can receive an empty diff and build artifacts depending on the path.",
+      "evidence": "The orchestrator needs `renderDiffText(diff)`, which suggests the parsed diff object may not carry `diffText`. An undefined value silently falls to the stage default `diff = ''`. `llmDiff` is already computed in generateReview but is not used here."
+    },
+    {
+      "ruleId": "review",
+      "file": "src/lib/reviewer-orchestrator.mjs",
+      "line": 925,
+      "severity": "minor",
+      "message": "The orchestrator resolves the Critic language as `mergedConfig.review.language`, while review-engine uses `promptInfo.language ?? effectiveConfig.review.language`, so the two call sites can still disagree on language.",
+      "evidence": "review-engine passes the `language` derived from buildPrompt (`promptInfo.language`), but the orchestrator reads only the config value. The commit claims Minor 4 removed this divergence."
+    }
+  ],
+  "exitCode": 0,
+  "tokens": 39051,
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 1493,
+    "cache_read_input_tokens": 35692,
+    "output_tokens": 1864,
+    "output_tokens_details": {
+      "thinking_tokens": 946
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 1493,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 1864,
+        "cache_read_input_tokens": 35692,
+        "cache_creation_input_tokens": 1493,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 1493
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "ms": 17231,
+  "numTurns": 1,
+  "costUsd": 0.0563704,
+  "model": ["claude-opus-5-5"]
+}

@@ -8,6 +8,8 @@ slug: /
 
 River Review は、AI 支援開発のレビュー基準を **versioned / repo-owned な Skill** としてコード化する OSS フレームワークです。Claude Code / Codex のローカルレビューから GitHub Actions の PR 後レビューまで、同じ判断基準を使えます。
 
+**[レビュー例を見る](./guides/plan-conformance-demo.md)**（インストール・API キー不要）。入力エラー時に HTTP 400 を返す計画に対し、実装は 500 を返しています。計画・差分・指摘例を見比べられます。
+
 ## 30 秒でわかる River Review
 
 ```mermaid
@@ -31,6 +33,8 @@ AI は findings と判断材料を出し、GO / NO-GO や最終承認は人間�
 
 ## 最速で試す
 
+Claude Code または Codex にログインします。Git リポジトリで追跡中のファイルを編集し、`git diff` で差分を確認してください。スラッシュコマンドは Claude Code 内で、`codex plugin` はターミナルで実行します。
+
 ### Claude Code
 
 ```text
@@ -46,9 +50,11 @@ AI は findings と判断材料を出し、GO / NO-GO や最終承認は人間�
 
 ```text
 codex plugin marketplace add s977043/river-review
+codex plugin marketplace list
+codex plugin add river-review@river-review-marketplace
 ```
 
-Codex で使えるのは同梱スキルです。導入手順の正本は [プラグインを導入する](./guides/plugin/install.md) です。
+そのリポジトリで Codex の新しいセッションを開き、「`$river-review:river-review-code` で現在の差分をレビューして」と依頼します。 [詳しい導入手順](./guides/plugin/install.md)
 
 ## 何が変わるのか
 
@@ -75,6 +81,7 @@ River Review には、チーム導入で必要になる次の土台がありま�
 ## コンセプトを理解する
 
 - [コンセプト（レビューを、組織の判断資産へ）](./explanation/concept.md)
+- [アーキテクチャ解説と日本語リファレンス](./explanation/architecture-guide.md)
 - [River Review へようこそ](./explanation/intro.md)
 - [River Review とは](./explanation/what-is-river-review.md)
 - [Human Judgment Focus](./explanation/human-judgment-focus.md)

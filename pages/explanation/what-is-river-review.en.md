@@ -3,7 +3,9 @@ id: what-is-river-review-en
 title: What is River Review
 ---
 
-River Review is an **OSS framework that runs a team's own review judgment across requirements, design, plan, diff, and report**.
+**Codify your team’s review criteria.**
+
+River Review checks requirements, designs, plans, diffs, and reports against criteria your team versions as Skills in its repository. For example, if the plan calls for HTTP 400 on invalid input but the implementation returns 500, a review can point to the discrepancy and its evidence. People decide whether to approve the change.
 
 Its core idea is **Review Judgment as Code**. The current product is a **Review Judgment Platform / team-owned audit layer** for owning, executing, observing, and improving team review judgment.
 
