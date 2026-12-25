@@ -37,7 +37,7 @@ river review exec \
   --output json --output-file ./artifacts/review-artifact.json
 
 # 3) Replay a plan computed in a separate step
-river review plan --output json --output-file ./artifacts/plan.json
+river review plan --plan-only --output json --output-file ./artifacts/plan.json
 river review exec --plan ./artifacts/plan.json --output json --output-file ./artifacts/review-artifact.json
 
 # 4) Abort when the cost estimate exceeds the budget

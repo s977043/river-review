@@ -37,7 +37,7 @@ river review exec \
   --output json --output-file ./artifacts/review-artifact.json
 
 # 3) plan を別工程で算出し、それを再生する
-river review plan --output json --output-file ./artifacts/plan.json
+river review plan --plan-only --output json --output-file ./artifacts/plan.json
 river review exec --plan ./artifacts/plan.json --output json --output-file ./artifacts/review-artifact.json
 
 # 4) コスト見積もり超過時は実行しない
