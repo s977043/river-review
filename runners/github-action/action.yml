@@ -92,8 +92,8 @@ inputs:
       through verbatim — the Action holds no judgment about it (ADR-009 D3).
       Leave empty (default) to keep the `run` command path exactly as before.
       When set, gate / dry_run / estimate / max_cost / comment / inline_comments
-      do not apply (plan-only runs no review, so there is nothing to gate or
-      to post).
+      / reviewers / planner do not apply (plan-only runs no review, so there is
+      nothing to gate or to post).
     required: false
     default: ''
 outputs:
