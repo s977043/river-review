@@ -5,6 +5,7 @@ import test from 'node:test';
 
 import {
   SIDEBAR_ALLOWLIST,
+  checkEnglishSidebar,
   checkSidebarReachability,
   collectSidebarDocIds,
   docIdFromPage,
@@ -168,6 +169,46 @@ test('English sidebar entries (docsEn) are not reported as missing Japanese page
     allowlist: {},
   });
   assert.deepEqual(errors, []);
+});
+
+test('every published English page matches its Japanese counterpart in docsEn', async () => {
+  const { errors, reachable } = await checkEnglishSidebar();
+  assert.deepEqual(errors, []);
+  assert.ok(reachable > 0);
+});
+
+test('docsEn must list an English page exactly when its Japanese page is not allowlisted', async () => {
+  const jaPages = [
+    { relPath: 'guides/a.md', docId: 'guides/a' },
+    { relPath: 'guides/b.md', docId: 'guides/custom-b' },
+  ];
+  const enPages = [
+    { relPath: 'guides/a.en.md', docId: 'guides/a.en' },
+    { relPath: 'guides/b.en.md', docId: 'guides/b.en' },
+  ];
+  const check = (ids) =>
+    checkEnglishSidebar({
+      jaPages,
+      enPages,
+      sidebarIds: new Set(ids),
+      allowlist: { 'guides/custom-b': '開発者向け' },
+    });
+
+  assert.deepEqual(await check(['guides/a.en']), { errors: [], reachable: 1 });
+
+  const missing = await check([]);
+  assert.equal(missing.errors.length, 1);
+  assert.match(missing.errors[0], /guides\/a\.en\.md .* docsEn に載っていない/);
+
+  const excluded = await check(['guides/a.en', 'guides/b.en']);
+  assert.equal(excluded.errors.length, 1);
+  assert.match(excluded.errors[0], /guides\/b\.en\.md .* 日英の扱いを揃える/);
+});
+
+test('an empty English page listing is an error, not a vacuous pass', async () => {
+  const { errors } = await checkEnglishSidebar({ enPages: [] });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /英語ページが 1 件も無い/);
 });
 
 test('duplicate doc IDs across pages are reported', async () => {
