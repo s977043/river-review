@@ -34075,6 +34075,11 @@ function buildHumanDecisionSurface({ rendered, artifact, result }) {
   const blindSpots = Array.isArray(result?.teamLeadReport?.blindSpots)
     ? result.teamLeadReport.blindSpots
     : [];
+  // #3173: an area no role covers needs a person even when every role ran, so the
+  // "nothing needs attention" line must not sit above it. Display only.
+  const uncoveredAreas = Array.isArray(result?.teamLeadReport?.uncoveredAreas)
+    ? result.teamLeadReport.uncoveredAreas
+    : [];
 
   const actionRequiredCount = rendered?.expanded?.length ?? 0;
   const humanReviewRequired =
@@ -34098,11 +34103,13 @@ function buildHumanDecisionSurface({ rendered, artifact, result }) {
     failedUnitCount: failedUnits.length,
     timedOutUnitCount: timedOutUnits.length,
     blindSpotCount: blindSpots.length,
+    uncoveredAreaCount: uncoveredAreas.length,
     hasAttentionRequired:
       actionRequiredCount > 0 ||
       humanReviewRequired ||
       coverageIncomplete ||
       blindSpots.length > 0 ||
+      uncoveredAreas.length > 0 ||
       llmNotExecuted,
   };
 }
@@ -34148,6 +34155,10 @@ function formatHumanDecisionSurfaceMarkdown(surface) {
 
   if (surface.blindSpotCount > 0) {
     lines.push(`- 未実行のレビュー観点: **${surface.blindSpotCount} 件**`);
+  }
+
+  if (surface.uncoveredAreaCount > 0) {
+    lines.push(`- 担当ロールの無い領域: **${surface.uncoveredAreaCount} 件**`);
   }
 
   return `${lines.join('\n')}\n`;
@@ -113493,13 +113504,23 @@ function synthesizeTeamLeadReport({ findings = [], reviewerResults = [], fileTyp
   return report;
 }
 
+// file-classifier の migration 分類は、`migrate` を名前に含むパスや db/ 配下を
+// 広く拾う（レビュー深度の判定に使うため、そちらは変えない）。この欄では DB
+// マイグレーションと言い切れるものだけに絞る: `migrations/` ディレクトリの下、
+// または db/・database/ 直下の `migrate/` ディレクトリの下。
+const RE_DB_MIGRATION = /(?:^|\/)(?:migrations\/|(?:db|database)\/migrate\/)/i;
+
 /**
  * 変更に含まれるのに、専門に見るロールが REVIEWER_ROLES に無い領域を返す（#3173）。
- * 判定は file-classifier の migration 分類だけを使う。security-scanner が
- * 実行されても DB を専門に見るロールではないので、出す。
+ * file-classifier の migration 分類のうち、DB マイグレーションのディレクトリにある
+ * ファイルだけを使う（src/commands/migrate.mjs、db/seeds.rb、
+ * resources/views/migrate/ などは出さない）。security-scanner が実行されても
+ * DB を専門に見るロールではないので、出す。
  */
 function detectUncoveredAreas(fileTypes) {
-  const migrations = fileTypes?.migration ?? [];
+  const migrations = (fileTypes?.migration ?? []).filter(
+    (f) => typeof f === 'string' && RE_DB_MIGRATION.test(f.replaceAll('\\', '/'))
+  );
   if (migrations.length === 0) return [];
   return [
     {
@@ -113897,9 +113918,22 @@ function computeAutoSelection(fileTypes, riskAssessment, signals) {
   }
 
   // `app` covers only src/ and runners/, so other layouts (e.g. Laravel
-  // resources/views/) land in `unknown` (#3080).
-  const uiCandidates = [...(fileTypes?.app ?? []), ...(fileTypes?.unknown ?? [])];
-  if (uiCandidates.some((f) => RE_FRONTEND_FILE.test(normalizePath(f)))) {
+  // resources/views/) land in `unknown` (#3080). A path under a `migrate`
+  // directory lands in `migration` and pages/ in `docs`, so those buckets are
+  // read too; from `docs` only component files count, since docs/ and pages/
+  // also hold plain .html documents. `test` stays out.
+  const uiCandidates = [
+    ...(fileTypes?.app ?? []),
+    ...(fileTypes?.unknown ?? []),
+    ...(fileTypes?.migration ?? []),
+  ];
+  const docsComponents = (fileTypes?.docs ?? []).filter((f) =>
+    RE_COMPONENT_FILE.test(normalizePath(f))
+  );
+  if (
+    uiCandidates.some((f) => RE_FRONTEND_FILE.test(normalizePath(f))) ||
+    docsComponents.length > 0
+  ) {
     add('frontend-reviewer', 'files:ui-or-styling');
   }
 
@@ -113927,7 +113961,8 @@ function computeAutoSelection(fileTypes, riskAssessment, signals) {
 // Sub-classification patterns for auto role selection (#1196 S3). These refine
 // the coarse file-classifier buckets (config/app/infra) without changing them.
 const RE_FRONTEND_FILE =
-  /\.(?:tsx|jsx|css|scss|sass|less|vue|svelte|blade\.php|html|twig|erb|hbs|mjml)$/;
+  /\.(?:tsx|jsx|css|scss|sass|less|vue|svelte|blade\.php|html|twig|erb|hbs|mjml)$/i;
+const RE_COMPONENT_FILE = /\.(?:tsx|jsx|vue|svelte)$/i;
 
 // Null-safe path helpers: list elements may be non-strings in malformed input.
 function normalizePath(f) {

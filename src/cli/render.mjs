@@ -395,6 +395,11 @@ export function buildHumanDecisionSurface({ rendered, artifact, result }) {
   const blindSpots = Array.isArray(result?.teamLeadReport?.blindSpots)
     ? result.teamLeadReport.blindSpots
     : [];
+  // #3173: an area no role covers needs a person even when every role ran, so the
+  // "nothing needs attention" line must not sit above it. Display only.
+  const uncoveredAreas = Array.isArray(result?.teamLeadReport?.uncoveredAreas)
+    ? result.teamLeadReport.uncoveredAreas
+    : [];
 
   const actionRequiredCount = rendered?.expanded?.length ?? 0;
   const humanReviewRequired =
@@ -418,11 +423,13 @@ export function buildHumanDecisionSurface({ rendered, artifact, result }) {
     failedUnitCount: failedUnits.length,
     timedOutUnitCount: timedOutUnits.length,
     blindSpotCount: blindSpots.length,
+    uncoveredAreaCount: uncoveredAreas.length,
     hasAttentionRequired:
       actionRequiredCount > 0 ||
       humanReviewRequired ||
       coverageIncomplete ||
       blindSpots.length > 0 ||
+      uncoveredAreas.length > 0 ||
       llmNotExecuted,
   };
 }
@@ -468,6 +475,10 @@ export function formatHumanDecisionSurfaceMarkdown(surface) {
 
   if (surface.blindSpotCount > 0) {
     lines.push(`- 未実行のレビュー観点: **${surface.blindSpotCount} 件**`);
+  }
+
+  if (surface.uncoveredAreaCount > 0) {
+    lines.push(`- 担当ロールの無い領域: **${surface.uncoveredAreaCount} 件**`);
   }
 
   return `${lines.join('\n')}\n`;

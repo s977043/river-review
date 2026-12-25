@@ -378,9 +378,22 @@ function computeAutoSelection(fileTypes, riskAssessment, signals) {
   }
 
   // `app` covers only src/ and runners/, so other layouts (e.g. Laravel
-  // resources/views/) land in `unknown` (#3080).
-  const uiCandidates = [...(fileTypes?.app ?? []), ...(fileTypes?.unknown ?? [])];
-  if (uiCandidates.some((f) => RE_FRONTEND_FILE.test(normalizePath(f)))) {
+  // resources/views/) land in `unknown` (#3080). A path under a `migrate`
+  // directory lands in `migration` and pages/ in `docs`, so those buckets are
+  // read too; from `docs` only component files count, since docs/ and pages/
+  // also hold plain .html documents. `test` stays out.
+  const uiCandidates = [
+    ...(fileTypes?.app ?? []),
+    ...(fileTypes?.unknown ?? []),
+    ...(fileTypes?.migration ?? []),
+  ];
+  const docsComponents = (fileTypes?.docs ?? []).filter((f) =>
+    RE_COMPONENT_FILE.test(normalizePath(f))
+  );
+  if (
+    uiCandidates.some((f) => RE_FRONTEND_FILE.test(normalizePath(f))) ||
+    docsComponents.length > 0
+  ) {
     add('frontend-reviewer', 'files:ui-or-styling');
   }
 
@@ -408,7 +421,8 @@ function computeAutoSelection(fileTypes, riskAssessment, signals) {
 // Sub-classification patterns for auto role selection (#1196 S3). These refine
 // the coarse file-classifier buckets (config/app/infra) without changing them.
 const RE_FRONTEND_FILE =
-  /\.(?:tsx|jsx|css|scss|sass|less|vue|svelte|blade\.php|html|twig|erb|hbs|mjml)$/;
+  /\.(?:tsx|jsx|css|scss|sass|less|vue|svelte|blade\.php|html|twig|erb|hbs|mjml)$/i;
+const RE_COMPONENT_FILE = /\.(?:tsx|jsx|vue|svelte)$/i;
 
 // Null-safe path helpers: list elements may be non-strings in malformed input.
 function normalizePath(f) {
