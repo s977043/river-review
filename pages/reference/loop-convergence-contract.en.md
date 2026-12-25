@@ -95,7 +95,7 @@ flowchart LR
     - Today this takes effect on the `river run --gate` path only; on the `review exec` path it is a no-op
     - From GitHub Actions, set `gate: true` and `RIVER_GATE_REQUIRE_LLM: '1'` in the step's `env`
 
-`gate` is advisory. Enforcement (`--gate` mode, strict_block routing) lands in Epic #1347 S4.
+`gate` is advisory by default. Only a run with `--gate` (`gate: true` on the GitHub Action) maps the decision to the exit code.
 
 ## Caller-side replan advice (Issue #2007)
 

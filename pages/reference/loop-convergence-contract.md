@@ -95,7 +95,7 @@ flowchart LR
     - 実効があるのは現時点で `river run --gate` 経路のみであり、`review exec` 経路では no-op となる
     - GitHub Action では `gate: true` と step の `env` に `RIVER_GATE_REQUIRE_LLM: '1'` を設定する
 
-`gate` は advisory です。判定の執行（`--gate` モード、strict_block ルーティング）は Epic #1347 S4 で導入されます。
+`gate` は既定では advisory です。`--gate`（GitHub Action では `gate: true`）を付けた実行だけが、判定を終了コードに反映します。
 
 ## Caller側の再計画アドバイス（Issue #2007）
 
