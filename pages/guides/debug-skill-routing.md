@@ -74,7 +74,7 @@ flowchart TD
 | LLM の有無   | `dry-run: LLM必須スキル（ヒューリスティック未対応）` / `LLM disabled: LLM必須スキル（対応する API キーが無い、offline、または model.provider が未対応）`        |
 | 4 項目       | `phase mismatch: <スキルの phase> !== <実行の phase>`、`applyTo did not match any changed file`、`missing inputContext: <名前>`、`missing dependencies: <名前>` |
 
-`river run` が LLM を呼べるのは、`OPENAI_API_KEY` か `RIVER_OPENAI_API_KEY` があり、`model.provider` が `openai`（既定）で、`--offline` を付けていないときだけです。
+`river run` が LLM を呼べるのは、`OPENAI_API_KEY` か `RIVER_OPENAI_API_KEY` があり、`model.provider` が `openai`（既定）で、`--offline` を付けていないときだけです。例外として、[決定論的コマンド実行](../explanation/security-model.md)を有効にした実行では、`deterministicGate.command` を持つスキルは LLM を呼べなくてもこの段で外れません（`--dry-run` では外れます）。
 
 `tags` に `agent` を持つスキルは読み込みの段で除外され、どの一覧にも出ません。
 
