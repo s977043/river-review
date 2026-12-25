@@ -381,14 +381,17 @@ function computeAutoSelection(fileTypes, riskAssessment, signals) {
   // resources/views/) land in `unknown` (#3080). A path under a `migrate`
   // directory lands in `migration` and pages/ in `docs`, so those buckets are
   // read too; from `docs` only component files count, since docs/ and pages/
-  // also hold plain .html documents. `test` stays out.
+  // also hold plain .html documents. A `migration` path under docs/ or pages/
+  // (docs/migration/guide.html) is read like `docs`. `test` stays out.
+  const migrationList = fileTypes?.migration ?? [];
+  const isUnderDocs = (f) => RE_DOCS_DIR.test(normalizePath(f));
   const uiCandidates = [
     ...(fileTypes?.app ?? []),
     ...(fileTypes?.unknown ?? []),
-    ...(fileTypes?.migration ?? []),
+    ...migrationList.filter((f) => !isUnderDocs(f)),
   ];
-  const docsComponents = (fileTypes?.docs ?? []).filter((f) =>
-    RE_COMPONENT_FILE.test(normalizePath(f))
+  const docsComponents = [...(fileTypes?.docs ?? []), ...migrationList.filter(isUnderDocs)].filter(
+    (f) => RE_COMPONENT_FILE.test(normalizePath(f))
   );
   if (
     uiCandidates.some((f) => RE_FRONTEND_FILE.test(normalizePath(f))) ||
@@ -423,6 +426,7 @@ function computeAutoSelection(fileTypes, riskAssessment, signals) {
 const RE_FRONTEND_FILE =
   /\.(?:tsx|jsx|css|scss|sass|less|vue|svelte|blade\.php|html|twig|erb|hbs|mjml)$/i;
 const RE_COMPONENT_FILE = /\.(?:tsx|jsx|vue|svelte)$/i;
+const RE_DOCS_DIR = /(?:^|\/)(?:docs|pages)\//i;
 
 // Null-safe path helpers: list elements may be non-strings in malformed input.
 function normalizePath(f) {

@@ -64,7 +64,14 @@ describe('detectUncoveredAreas picks DB migration directories only', () => {
       ?.files ?? [];
 
   it('lists files under migrations/ and db/ or database/ migrate/', () => {
-    const shown = ['db/migrate/x.rb', 'database/migrations/x.php', 'app/migrations/0001_x.py'];
+    const shown = [
+      'db/migrate/x.rb',
+      'database/migrations/x.php',
+      'app/migrations/0001_x.py',
+      'src/main/resources/db/migration/V1__init.sql',
+      'database/migration/V2__add.sql',
+      'db/animals_migrate/20261225_x.rb',
+    ];
     assert.deepEqual(areaFiles(shown), shown);
   });
 
@@ -77,6 +84,10 @@ describe('detectUncoveredAreas picks DB migration directories only', () => {
       'db/client.ts',
       'db/seeds.rb',
       'resources/views/migrate/index.blade.php',
+      'docs/migrations/v2.md',
+      'pages/migrations/index.mdx',
+      'db/migrate/README.md',
+      'app/migration/x.py',
     ];
     // Every one of them is in the migration bucket, so the filter is what drops them.
     assert.deepEqual(classifyChangedFiles(hidden).migration, hidden);
@@ -88,13 +99,28 @@ describe('the documented frontend extensions match the selection', () => {
   const selects = (file) =>
     selectRolesAuto(classifyChangedFiles([file])).includes('frontend-reviewer');
 
+  const extsIn = (text) =>
+    [...text.matchAll(/(?<!\w)\.([a-z]+(?:\.[a-z]+)?)\b/g)]
+      .map((m) => m[1])
+      .filter((e) => !['md', 'mdx'].includes(e));
+
+  // The row lists every extension first, then the subset that counts under docs/ and pages/.
   const documented = (path, rowMarker) => {
     const row = readFileSync(new URL(path, import.meta.url), 'utf8')
       .split('\n')
       .find((line) => line.includes(rowMarker));
     assert.ok(row, `${path}: no row with ${rowMarker}`);
-    return [...row.matchAll(/(?<!\w)\.([a-z]+(?:\.[a-z]+)?)\b/g)].map((m) => m[1]);
+    const split = row.indexOf('docs/');
+    assert.ok(split > 0, `${path}: the row says nothing about docs/`);
+    return { all: new Set(extsIn(row.slice(0, split))), docs: new Set(extsIn(row.slice(split))) };
   };
+
+  // Extensions a frontend change could plausibly use, documented or not. One that selects
+  // without being documented, or the reverse, fails below.
+  const CANDIDATES = [
+    ...['astro', 'ejs', 'pug', 'njk', 'liquid', 'mustache', 'styl', 'htm', 'haml', 'slim'],
+    ...['js', 'ts', 'mjs', 'php', 'py', 'rb', 'json', 'txt'],
+  ];
 
   const sources = [
     ['../skills/agent-skills/review-team/SKILL.md', '`frontend-reviewer`'],
@@ -104,15 +130,17 @@ describe('the documented frontend extensions match the selection', () => {
 
   for (const [path, marker] of sources) {
     it(`${path} lists exactly the extensions that select frontend-reviewer`, () => {
-      const exts = new Set(documented(path, marker).filter((e) => !['md', 'mdx'].includes(e)));
+      const { all: exts, docs } = documented(path, marker);
       for (const ext of exts) {
         assert.ok(selects(`resources/views/x.${ext}`), ext);
         assert.ok(selects(`resources/views/x.${ext.toUpperCase()}`), `${ext} upper case`);
+        assert.equal(selects(`docs/x.${ext}`), docs.has(ext), `docs/x.${ext}`);
       }
-      for (const ext of ['js', 'ts', 'mjs', 'php', 'py', 'rb', 'json', 'txt']) {
+      for (const ext of CANDIDATES) {
         assert.equal(exts.has(ext), false, `${ext} is documented but does not select`);
-        assert.equal(selects(`resources/views/x.${ext}`), false, ext);
+        assert.equal(selects(`resources/views/x.${ext}`), false, `${ext} selects undocumented`);
       }
+      assert.deepEqual([...docs].sort(), ['jsx', 'svelte', 'tsx', 'vue']);
       assert.deepEqual([...exts].sort(), [
         'blade.php',
         'css',
@@ -136,5 +164,12 @@ describe('the documented frontend extensions match the selection', () => {
     for (const ext of ['tsx', 'jsx', 'vue', 'svelte']) assert.ok(selects(`pages/x.${ext}`), ext);
     for (const ext of ['html', 'css', 'mjml']) assert.equal(selects(`docs/x.${ext}`), false, ext);
     assert.equal(selects('tests/x.test.tsx'), false);
+  });
+
+  it('reads a migration path under docs/ or pages/ like docs', () => {
+    const paths = ['docs/migration/guide.html', 'pages/migration/style.css'];
+    assert.deepEqual(classifyChangedFiles(paths).migration, paths);
+    for (const path of paths) assert.equal(selects(path), false, path);
+    assert.ok(selects('docs/migration/Guide.tsx'));
   });
 });

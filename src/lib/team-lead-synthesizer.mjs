@@ -105,8 +105,12 @@ export function synthesizeTeamLeadReport({ findings = [], reviewerResults = [], 
 // file-classifier の migration 分類は、`migrate` を名前に含むパスや db/ 配下を
 // 広く拾う（レビュー深度の判定に使うため、そちらは変えない）。この欄では DB
 // マイグレーションと言い切れるものだけに絞る: `migrations/` ディレクトリの下、
-// または db/・database/ 直下の `migrate/` ディレクトリの下。
-const RE_DB_MIGRATION = /(?:^|\/)(?:migrations\/|(?:db|database)\/migrate\/)/i;
+// または db/・database/ 直下の `migrate/`・`migration/`（Flyway の既定）・
+// `<name>_migrate/`（Rails の複数 DB）の下。docs/・pages/ の下と .md/.mdx は
+// 文書なので出さない。
+const RE_DB_MIGRATION =
+  /(?:^|\/)(?:migrations\/|(?:db|database)\/(?:migrate|migration|[^/]+_migrate)\/)/i;
+const RE_DOCUMENT = /(?:(?:^|\/)(?:docs|pages)\/|\.mdx?$)/i;
 
 /**
  * 変更に含まれるのに、専門に見るロールが REVIEWER_ROLES に無い領域を返す（#3173）。
@@ -116,9 +120,11 @@ const RE_DB_MIGRATION = /(?:^|\/)(?:migrations\/|(?:db|database)\/migrate\/)/i;
  * DB を専門に見るロールではないので、出す。
  */
 function detectUncoveredAreas(fileTypes) {
-  const migrations = (fileTypes?.migration ?? []).filter(
-    (f) => typeof f === 'string' && RE_DB_MIGRATION.test(f.replaceAll('\\', '/'))
-  );
+  const migrations = (fileTypes?.migration ?? []).filter((f) => {
+    if (typeof f !== 'string') return false;
+    const path = f.replaceAll('\\', '/');
+    return RE_DB_MIGRATION.test(path) && !RE_DOCUMENT.test(path);
+  });
   if (migrations.length === 0) return [];
   return [
     {

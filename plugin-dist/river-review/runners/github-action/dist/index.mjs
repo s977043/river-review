@@ -113507,8 +113507,12 @@ function synthesizeTeamLeadReport({ findings = [], reviewerResults = [], fileTyp
 // file-classifier の migration 分類は、`migrate` を名前に含むパスや db/ 配下を
 // 広く拾う（レビュー深度の判定に使うため、そちらは変えない）。この欄では DB
 // マイグレーションと言い切れるものだけに絞る: `migrations/` ディレクトリの下、
-// または db/・database/ 直下の `migrate/` ディレクトリの下。
-const RE_DB_MIGRATION = /(?:^|\/)(?:migrations\/|(?:db|database)\/migrate\/)/i;
+// または db/・database/ 直下の `migrate/`・`migration/`（Flyway の既定）・
+// `<name>_migrate/`（Rails の複数 DB）の下。docs/・pages/ の下と .md/.mdx は
+// 文書なので出さない。
+const RE_DB_MIGRATION =
+  /(?:^|\/)(?:migrations\/|(?:db|database)\/(?:migrate|migration|[^/]+_migrate)\/)/i;
+const RE_DOCUMENT = /(?:(?:^|\/)(?:docs|pages)\/|\.mdx?$)/i;
 
 /**
  * 変更に含まれるのに、専門に見るロールが REVIEWER_ROLES に無い領域を返す（#3173）。
@@ -113518,9 +113522,11 @@ const RE_DB_MIGRATION = /(?:^|\/)(?:migrations\/|(?:db|database)\/migrate\/)/i;
  * DB を専門に見るロールではないので、出す。
  */
 function detectUncoveredAreas(fileTypes) {
-  const migrations = (fileTypes?.migration ?? []).filter(
-    (f) => typeof f === 'string' && RE_DB_MIGRATION.test(f.replaceAll('\\', '/'))
-  );
+  const migrations = (fileTypes?.migration ?? []).filter((f) => {
+    if (typeof f !== 'string') return false;
+    const path = f.replaceAll('\\', '/');
+    return RE_DB_MIGRATION.test(path) && !RE_DOCUMENT.test(path);
+  });
   if (migrations.length === 0) return [];
   return [
     {
@@ -113921,14 +113927,17 @@ function computeAutoSelection(fileTypes, riskAssessment, signals) {
   // resources/views/) land in `unknown` (#3080). A path under a `migrate`
   // directory lands in `migration` and pages/ in `docs`, so those buckets are
   // read too; from `docs` only component files count, since docs/ and pages/
-  // also hold plain .html documents. `test` stays out.
+  // also hold plain .html documents. A `migration` path under docs/ or pages/
+  // (docs/migration/guide.html) is read like `docs`. `test` stays out.
+  const migrationList = fileTypes?.migration ?? [];
+  const isUnderDocs = (f) => RE_DOCS_DIR.test(normalizePath(f));
   const uiCandidates = [
     ...(fileTypes?.app ?? []),
     ...(fileTypes?.unknown ?? []),
-    ...(fileTypes?.migration ?? []),
+    ...migrationList.filter((f) => !isUnderDocs(f)),
   ];
-  const docsComponents = (fileTypes?.docs ?? []).filter((f) =>
-    RE_COMPONENT_FILE.test(normalizePath(f))
+  const docsComponents = [...(fileTypes?.docs ?? []), ...migrationList.filter(isUnderDocs)].filter(
+    (f) => RE_COMPONENT_FILE.test(normalizePath(f))
   );
   if (
     uiCandidates.some((f) => RE_FRONTEND_FILE.test(normalizePath(f))) ||
@@ -113963,6 +113972,7 @@ function computeAutoSelection(fileTypes, riskAssessment, signals) {
 const RE_FRONTEND_FILE =
   /\.(?:tsx|jsx|css|scss|sass|less|vue|svelte|blade\.php|html|twig|erb|hbs|mjml)$/i;
 const RE_COMPONENT_FILE = /\.(?:tsx|jsx|vue|svelte)$/i;
+const RE_DOCS_DIR = /(?:^|\/)(?:docs|pages)\//i;
 
 // Null-safe path helpers: list elements may be non-strings in malformed input.
 function normalizePath(f) {
