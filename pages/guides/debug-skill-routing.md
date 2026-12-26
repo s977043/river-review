@@ -60,7 +60,7 @@ flowchart TD
   L[スキルファイルの読み込み] -->|スキーマ違反| X1["読み込まれない<br/>Failed to load skill"]
   L --> T{tags に routing}
   T -->|あり| X2["外れる<br/>routing skill"]
-  T -->|なし| D{"--dry-run または<br/>API キー無し"}
+  T -->|なし| D{"--dry-run または<br/>LLM を呼べない"}
   D -->|ヒューリスティック未対応| X3["外れる<br/>dry-run / LLM disabled"]
   D -->|それ以外| E["phase・applyTo・<br/>inputContext・dependencies"]
   E -->|不一致あり| X4[理由を併記して外れる]
@@ -71,12 +71,14 @@ flowchart TD
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 読み込み     | `⚠️  Failed to load skill <path>: <理由>`（スキップ一覧には出ない）                                                                                             |
 | routing タグ | `routing skill: not an executable review skill`                                                                                                                 |
-| LLM の有無   | `dry-run: LLM必須スキル（ヒューリスティック未対応）` / `LLM disabled: LLM必須スキル（APIキー未設定）`                                                           |
+| LLM の有無   | `dry-run: LLM必須スキル（ヒューリスティック未対応）` / `LLM disabled: LLM必須スキル（対応する API キーが無い、offline、または model.provider が未対応）`        |
 | 4 項目       | `phase mismatch: <スキルの phase> !== <実行の phase>`、`applyTo did not match any changed file`、`missing inputContext: <名前>`、`missing dependencies: <名前>` |
+
+`river run` が LLM を呼べるのは、`OPENAI_API_KEY` か `RIVER_OPENAI_API_KEY` があり、`model.provider` が `openai`（既定）で、`--offline` を付けていないときだけです。例外として、[決定論的コマンド実行](../explanation/security-model.md)を有効にした実行では、`deterministicGate.command` を持つスキルは LLM を呼べなくてもこの段で外れません（`--dry-run` では外れます）。
 
 `tags` に `agent` を持つスキルは読み込みの段で除外され、どの一覧にも出ません。
 
-ただし、例外処理・再開・状態変更が密な差分では `unknown-coverage-review` が、`RIVER_ESCALATE_TEST_SKILLS=1` でテスト変更の無いアプリコード差分では `test-existence` と `coverage-gap` が、4 項目で外れても強制選択されます。読み込み・routing タグ・LLM の有無の段は飛び越えないため、`unknown-coverage-review` は `--dry-run` や API キー無しでは選ばれません。
+ただし、例外処理・再開・状態変更が密な差分では `unknown-coverage-review` が、`RIVER_ESCALATE_TEST_SKILLS=1` でテスト変更の無いアプリコード差分では `test-existence` と `coverage-gap` が、4 項目で外れても強制選択されます。読み込み・routing タグ・LLM の有無の段は飛び越えないため、`unknown-coverage-review` は `--dry-run` のときや LLM を呼べないときは選ばれません。
 
 ## クイックテスト
 
