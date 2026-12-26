@@ -12469,7 +12469,7 @@ module.exports = function(str) {
 /***/ 7247:
 /***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
 
-module.exports = __nccwpck_require__.p + "6bb364933e6f39f82a51.json";
+module.exports = __nccwpck_require__.p + "ca443be20ae2699c5d29.json";
 
 /***/ }),
 
@@ -118074,7 +118074,8 @@ const QA_AUDIT_NEXT_STEPS = Object.freeze({
     "Make each attempt's status agree with its exitCode (0 for PASS, non-zero for FAIL).",
   QA_ENVIRONMENT_INCOMPLETE: 'Set environment.os.',
   QA_VERIFICATION_AC_MISSING: 'Add a verification[] result for the AC (it counts as NOT_RUN).',
-  QA_VERIFICATION_BASIS_MISSING: 'Set basis (verified or explore) on the result or subcase.',
+  QA_VERIFICATION_BASIS_MISSING:
+    'Set basis (verified or explore) on a PASS or FAIL result or subcase; remove it from a SKIP or NOT_RUN one.',
   QA_VERIFICATION_ATTEMPTS_EMPTY: 'Record at least one attempt for a PASS or FAIL result.',
   QA_VERIFICATION_REASON_MISSING: 'Set notRunReason on the SKIP or NOT_RUN result.',
   QA_CONTROL_MISSING: 'Run the check on the revision before the change and record it in controls.',

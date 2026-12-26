@@ -140,7 +140,7 @@
           "enum": ["PASS", "FAIL", "SKIP", "NOT_RUN"]
         },
         "basis": {
-          "description": "`verified` / `explore`. Missing or any other value counts the AC as unverified (`QA_VERIFICATION_BASIS_MISSING`), decided by the deterministic module. A `SKIP` / `NOT_RUN` result omits it.",
+          "description": "`verified` / `explore`. Required on a `PASS` / `FAIL` result; a `SKIP` / `NOT_RUN` result omits it. Missing where required, or any other value on any result, counts the AC as unverified (`QA_VERIFICATION_BASIS_MISSING`), decided by the deterministic module.",
           "type": "string",
           "maxLength": 32
         },

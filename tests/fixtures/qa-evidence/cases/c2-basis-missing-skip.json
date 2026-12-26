@@ -1,0 +1,38 @@
+{
+  "description": "A SKIP result has no basis to state either: only condition 1 is reported.",
+  "evidencePatch": [
+    {
+      "op": "set",
+      "path": "/verification/0/status",
+      "value": "SKIP"
+    },
+    {
+      "op": "set",
+      "path": "/verification/0/attempts",
+      "value": []
+    },
+    {
+      "op": "delete",
+      "path": "/verification/0/basis"
+    },
+    {
+      "op": "set",
+      "path": "/verification/0/notRunReason",
+      "value": "environment-unavailable"
+    }
+  ],
+  "expect": {
+    "globalReasonCodes": [],
+    "criteria": {
+      "AC-1": {
+        "reasonCodes": ["QA_VERIFICATION_NOT_PASS"],
+        "records": []
+      }
+    },
+    "projection": {
+      "total": 1,
+      "verified": 0,
+      "unverified": 1
+    }
+  }
+}

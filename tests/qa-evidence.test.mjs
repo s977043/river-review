@@ -44,7 +44,7 @@ import {
 const CAN_READ_ARTIFACTS = process.platform === 'darwin' && Number.parseInt(release(), 10) >= 20;
 
 const FIXTURES = new URL('./fixtures/qa-evidence/', import.meta.url);
-const CASE_COUNT = 83;
+const CASE_COUNT = 84;
 const VALID_CASE_COUNT = 7;
 const REASON_CODE_ROW_COUNT = 52;
 
