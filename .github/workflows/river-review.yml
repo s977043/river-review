@@ -28,6 +28,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-node-deps
+      - name: Check for pre-existing review records
+        id: phase_b_start
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        shell: bash
+        run: |
+          shopt -s dotglob nullglob
+          files=(.river/runs/*.json)
+          test "${#files[@]}" -eq 0
       - name: Run River Review (midstream)
         uses: ./runners/github-action
         with:
@@ -39,6 +48,7 @@ jobs:
           # record as observe-only telemetry; the coverage gate stays off.
           reviewers: auto
           max_cost: '0.50' # safety cap (OPENAI_MODEL とセットで有効)
+        id: midstream
         env:
           # GitHub Models は 2026-07-30 にretire済み。repository standardの
           # OpenAI secret + core default endpointへ戻す。secret未設定時は
@@ -56,6 +66,7 @@ jobs:
       # audit record (see docs/development/pipeline-params-checklist.md
       # trust-boundary note in result-store.mjs for why it is not tamper-evident).
       - name: Upload review run debug JSON
+        id: raw_record
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -63,3 +74,33 @@ jobs:
           path: .river/runs/*.json
           if-no-files-found: warn
           retention-days: 7
+      # Project only this PR's merge checkout. No extra model, token or job.
+      - name: Collect Phase B observation
+        id: phase_b
+        if: always() && github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          CAPTURE_OK: ${{ steps.phase_b_start.outcome == 'success' && steps.midstream.outcome == 'success' && steps.raw_record.outcome == 'success' }}
+          RAW_ID: ${{ steps.raw_record.outputs.artifact-id }}
+          RAW_DIGEST: ${{ steps.raw_record.outputs.artifact-digest }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$PR_BASE $PR_HEAD"
+          dir="$(mktemp -d "$RUNNER_TEMP/phase-b.XXXXXXXX")"
+          node scripts/phase-b-observation.mjs > "$dir/observation.json"
+          echo "file=$dir/observation.json" >> "$GITHUB_OUTPUT"
+      - name: Save Phase B observation
+        if: always() && steps.phase_b.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: phase-b-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.phase_b.outputs.file }}
+          if-no-files-found: error
+          retention-days: 30

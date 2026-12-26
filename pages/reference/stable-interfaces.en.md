@@ -162,7 +162,7 @@ See `runners/github-action/action.yml` for definition.
 
 ### inputs (Beta)
 
-- `entry`: a review Flow entry name (a key of `entries` in `flows/entry-map.json`). When set, the step runs `review plan --plan-only --entry <value>` and emits the Review Artifact (with `flow` and `evidenceRequirements`); left empty (default) the `run` path is unchanged. The value is forwarded verbatim and the Action holds no judgment about it (ADR-009 D3). When `entry` is set, `gate` / `dry_run` / `estimate` / `max_cost` / `comment` / `inline_comments` do not apply (plan-only runs no review, so there is nothing to gate or to post). #2054 PR-5; the [Runner CLI reference](./runner-cli-reference.en.md#entry-acceptance-scope) is the SSoT
+- `entry`: a review Flow entry name (a key of `entries` in `flows/entry-map.json`). When set, the step runs `review plan --plan-only --entry <value>` and emits the Review Artifact (with `flow` and `evidenceRequirements`); left empty (default) the `run` path is unchanged. The value is forwarded verbatim and the Action holds no judgment about it (ADR-009 D3). When `entry` is set, `gate` / `dry_run` / `estimate` / `max_cost` / `comment` / `inline_comments` / `reviewers` / `planner` do not apply (plan-only runs no review, so there is nothing to gate or to post). #2054 PR-5; the [Runner CLI reference](./runner-cli-reference.en.md#entry-acceptance-scope) is the SSoT
 
 ### outputs (Stable)
 

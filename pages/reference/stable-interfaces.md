@@ -174,7 +174,7 @@ usage error の終了コードはレビュー結果を含みません。表す�
 
 ### inputs（Beta）
 
-- `entry`: レビュー Flow の entry 名（`flows/entry-map.json` の `entries` キー）。指定時だけ `review plan --plan-only --entry <値>` を実行し、Review Artifact（`flow` と `evidenceRequirements` 付き）を出力する。未指定（既定）なら従来の `run` 経路のまま。値は書き換えず渡すだけで、Action 側に判断を置かない（ADR-009 D3）。`entry` 指定時は `gate` / `dry_run` / `estimate` / `max_cost` / `comment` / `inline_comments` を適用しない（plan-only はレビューを実行しないため、gate 対象と投稿対象のどちらも無い）。#2054 PR-5。SSoT は [Runner CLI リファレンス](./runner-cli-reference.md#entry-acceptance-scope)
+- `entry`: レビュー Flow の entry 名（`flows/entry-map.json` の `entries` キー）。指定時だけ `review plan --plan-only --entry <値>` を実行し、Review Artifact（`flow` と `evidenceRequirements` 付き）を出力する。未指定（既定）なら従来の `run` 経路のまま。値は書き換えず渡すだけで、Action 側に判断を置かない（ADR-009 D3）。`entry` 指定時は `gate` / `dry_run` / `estimate` / `max_cost` / `comment` / `inline_comments` / `reviewers` / `planner` を適用しない（plan-only はレビューを実行しないため、gate 対象と投稿対象のどちらも無い）。#2054 PR-5。SSoT は [Runner CLI リファレンス](./runner-cli-reference.md#entry-acceptance-scope)
 
 ### outputs（安定）
 

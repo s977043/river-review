@@ -108,17 +108,18 @@ node '<plugin root>/scripts/plugin-river.mjs' run . \
 
 - `--qa-artifacts` は、JUnit がリポジトリの外にある（手順 4 で `--artifact-root=artifacts` を付けた）ときだけ付ける。付けないと監査が JUnit を見つけられず、`QA_ARTIFACT_UNRESOLVED` になる
 - `--entry review-qa-only` のときに `--output json` を付けない（受け付けない）
-- 終了コードが 0 以外なら、stderr を示して止まる。0 でも、stderr の `QA evidence audit` と `QA completion` で始まる行は次の要約に使う
+- 終了コードが 0 以外なら、stderr を示して止まる。0 でも、stderr の `QA evidence audit`・`QA completion`・`QA tasks:`・`PASS:` で始まる行は次の要約に使う
 
 ## 6. 結果を要約する
 
 `qa-audit.json` と `qa-completion.json` を Read し、次の順に日本語で要約する。ファイルに無い値を補わない。
 
 1. **監査**: `accepted`。`false` なら `rejectReasons` と `violations` を挙げる
-2. **AC ごと**: 表（AC / `status` / `verified` / `reasonCodes` の上位 3 件）。`globalReasonCodes` があれば表の下に挙げる。`--exit-code` は実行全体の値なので、AC の `status` と食い違うと `QA_EXECUTION_EXIT_CODE_MISMATCH` が付く。この理由コードは、上位 3 件に入らなくても必ず挙げる
-3. **完了判定**: `state` と理由コード、`unsupportedClaims` の件数。stderr の `QA completion` 行も添える
-4. **次の行動**: stderr の `QA evidence audit next steps:` の各行を、理由コードごとに 1 行ずつ日本語にする
-5. **注記**: 初版では、どの AC も `verified: true` にならないのは設計どおりである（AC の母集団を渡す経路が無く、QA の実行者と監査の独立性が常に `unknown` のため）。完了判定が `COMPLETE` / `INCOMPLETE` ではなく `UNVERIFIED` などになるのも同じ理由である
-6. **出力の場所**: `.river/qa/<timestamp>/` の 3 ファイル
+2. **AC ごと**: 表（AC / `status` / `verified` / `reasonCodes` の上位 3 件）。`globalReasonCodes` があれば表の下に挙げる。`--exit-code` は実行全体の値なので、AC の `status` と食い違うと `QA_EXECUTION_EXIT_CODE_MISMATCH` が付く。この理由コードは、上位 3 件に入らなくても必ず挙げる。stderr に `PASS:` 行があれば、表の下に「PASS は対応づけたテストが成功したことだけを示す。テストが AC を確かめているか、期待値が正しいかは示さない」と添える
+3. **tasks との照合**: stderr に `QA tasks:` 行があれば、挙がった AC の ID を並べ、「tasks にあって証拠に無い ID の案内で、AC の母集団ではない」と添える。行が無ければ書かない
+4. **完了判定**: `state` と理由コード、`unsupportedClaims` の件数。stderr の `QA completion` 行も添える
+5. **次の行動**: stderr の `QA evidence audit next steps:` の各行を、理由コードごとに 1 行ずつ日本語にする
+6. **注記**: 初版では、どの AC も `verified: true` にならないのは設計どおりである（AC の母集団を渡す経路が無く、QA の実行者と監査の独立性が常に `unknown` のため）。完了判定が `COMPLETE` / `INCOMPLETE` ではなく `UNVERIFIED` などになるのも同じ理由である
+7. **出力の場所**: `.river/qa/<timestamp>/` の 3 ファイル
 
 最後に 1 行だけ、「試してうまくいかなかった点や分かりにくかった点があれば、短く教えてください」と尋ねる。答えはどこにも送らない。
