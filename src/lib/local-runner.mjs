@@ -33,7 +33,7 @@ import {
   normalizeBaseRef,
   resolveBaseMergeBase,
 } from './git.mjs';
-import { createOpenAIPlanner } from './openai-planner.mjs';
+import { createOpenAIPlanner, resolveOpenAIConfig } from './openai-planner.mjs';
 import { normalizePlannerMode, PHASES } from './planner-utils.mjs';
 import { buildExecutionPlan } from '../../runners/core/review-runner.mjs';
 import { loadProjectRules } from './rules.mjs';
@@ -43,7 +43,6 @@ import { collectRepoContext } from './repo-context.mjs';
 import { loadSkills } from '../../runners/core/skill-loader.mjs';
 import {
   QA_EVIDENCE_CONTEXT,
-  isLlmEnabled,
   isOfflineMode,
   readsQaEvidence,
   resolveAvailableContexts as resolveAvailableContextsShared,
@@ -68,6 +67,15 @@ function normalizePhase(phase) {
 }
 
 const configLoader = new ConfigLoader();
+
+/**
+ * Whether the planner and the review can call the LLM. Both read only the OpenAI keys, unlike
+ * isLlmEnabled(), and the review also skips on another `model.provider` (review-engine.mjs).
+ */
+function resolveLlmAvailability(config) {
+  const planner = !isOfflineMode() && Boolean(resolveOpenAIConfig().apiKey);
+  return { planner, review: planner && (config?.model?.provider ?? 'openai') === 'openai' };
+}
 
 function applyFileExclusions(diff, patterns = []) {
   if (!patterns.length) return diff;
@@ -440,12 +448,12 @@ export async function planLocalReview({
 
   let planner = null;
   let plannerSkipped = null;
-  const llmEnabled = isLlmEnabled();
+  const llmAvailability = resolveLlmAvailability(config);
 
   if (plannerRequested) {
     if (dryRun) {
       plannerSkipped = 'dry-run enabled';
-    } else if (!llmEnabled) {
+    } else if (!llmAvailability.planner) {
       plannerSkipped = isOfflineMode()
         ? 'offline (rules-only) mode enabled'
         : 'AI API key (OPENAI_API_KEY or RIVER_OPENAI_API_KEY) not set';
@@ -464,7 +472,7 @@ export async function planLocalReview({
     planner: planner ?? undefined,
     plannerMode: requestedPlannerMode,
     dryRun,
-    llmEnabled,
+    llmEnabled: llmAvailability.review,
     repoRoot,
     riskMap,
     skillIds: effectiveSkillIds,
@@ -1091,8 +1099,6 @@ export async function doctorLocalReview({
     availableDependencies: dependencies,
   } = base;
 
-  const llmEnabled = isLlmEnabled();
-
   const plan = reviewFiles.length
     ? await buildExecutionPlan({
         phase: normalizePhase(phase),
@@ -1102,7 +1108,7 @@ export async function doctorLocalReview({
         availableDependencies: dependencies,
         preferredModelHint,
         skills,
-        llmEnabled,
+        llmEnabled: resolveLlmAvailability(base.config).review,
         repoRoot,
       })
     : null;

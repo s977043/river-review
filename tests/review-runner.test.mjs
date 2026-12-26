@@ -252,6 +252,42 @@ test('selectSkills skips LLM-only skills when llmEnabled is false', () => {
   assert.ok(llmSkip.reasons[0].includes('LLM disabled'), 'Reason should be LLM disabled');
 });
 
+for (const [name, env, options, ids] of [
+  ['selected when command execution is on', { exec: '1', tree: '/trusted' }, {}, ['gate-skill']],
+  ['skipped when command execution is off', {}, {}, []],
+  ['skipped on dry-run', { exec: '1', tree: '/trusted' }, { dryRun: true }, []],
+]) {
+  test(`selectSkills with llmEnabled false: a deterministicGate skill is ${name}`, (t) => {
+    const saved = { ...process.env };
+    t.after(() => {
+      process.env = saved;
+    });
+    process.env = {
+      ...saved,
+      RIVER_DETERMINISTIC_EXEC: env.exec ?? '',
+      RIVER_TRUSTED_TREE: env.tree ?? '',
+    };
+    const metadata = { id: 'gate-skill', phase: 'midstream', applyTo: ['src/**'] };
+    const { selected } = selectSkills(
+      [
+        { metadata: { ...metadata, deterministicGate: { command: 'check' } } },
+        { metadata: { ...metadata, id: 'no-command', deterministicGate: {} } },
+      ],
+      {
+        phase: 'midstream',
+        changedFiles: ['src/app.ts'],
+        availableContexts: ['diff'],
+        llmEnabled: false,
+        ...options,
+      }
+    );
+    assert.deepEqual(
+      selected.map((s) => s.metadata.id),
+      ids
+    );
+  });
+}
+
 test('buildExecutionPlan includes fileTypes in result', async () => {
   const plan = await buildExecutionPlan({
     phase: 'midstream',

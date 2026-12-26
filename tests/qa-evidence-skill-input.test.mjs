@@ -775,23 +775,6 @@ describe('river run --qa-evidence with a reviewer that reaches the LLM', () => {
     assert.equal('skillFindings' in audit, false);
   });
 
-  // A key the planner accepts but the OpenAI reviewer cannot use: the QA skill is selected and
-  // the LLM call is skipped, so no skill read the evidence.
-  test('no skillFindings field when the selected QA skill never reached the LLM', async (t) => {
-    delete process.env.OPENAI_API_KEY;
-    const savedAnthropic = process.env.ANTHROPIC_API_KEY;
-    process.env.ANTHROPIC_API_KEY = 'test-key-not-a-real-credential';
-    t.after(() => {
-      if (savedAnthropic === undefined) delete process.env.ANTHROPIC_API_KEY;
-      else process.env.ANTHROPIC_API_KEY = savedAnthropic;
-    });
-    const run = await runWith(t, `${appLine}\n${qaLine}`);
-    assert.equal(run.artifact.llmNotExecuted, true);
-    const audit = JSON.parse(readFileSync(run.auditPath, 'utf8'));
-    assert.equal(audit.accepted, true);
-    assert.equal('skillFindings' in audit, false);
-  });
-
   // A provider failure is not a skip (llmNotExecuted stays false), so it must not read as a
   // completed read that found nothing (`skillFindings: []`).
   test('no skillFindings field when the LLM call fails', async (t) => {
