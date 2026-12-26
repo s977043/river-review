@@ -20,11 +20,17 @@ export function compare(pin, plan, change) {
     plan.kind !== change.kind ||
     typeof plan.exhaustive !== 'boolean' ||
     !Array.isArray(plan.items)
-  ) return 'unknown';
+  )
+    return 'unknown';
 
   const targets = new Map();
   for (const item of plan.items) {
-    if (!validTarget(item) || !validText(item.reason) || !validText(item.ref) || targets.has(item.id)) {
+    if (
+      !validTarget(item) ||
+      !validText(item.reason) ||
+      !validText(item.ref) ||
+      targets.has(item.id)
+    ) {
       return 'unknown';
     }
     targets.set(item.id, item.op);
