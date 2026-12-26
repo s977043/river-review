@@ -32751,15 +32751,15 @@ async function buildExecutionPlan(options) {
     });
     const ranked = fallback
       ? rankByImpactTags(selection.selected, impactTags, preferredModelHint)
-      : // Prune mode drops what the planner left out, but its choice must not decide whether a gate runs.
-        [
-          ...planned,
-          ...selection.selected.filter(
-            (skill) => runsDeterministicCommand(getMeta(skill)) && !planned.includes(skill)
-          ),
-        ];
+      : planned;
+    // The planner's choice must not decide whether a gate command runs. These stay out of
+    // `selected`, whose order and severities shape the review.
+    const prunedGateSkills = selection.selected.filter(
+      (skill) => runsDeterministicCommand(getMeta(skill)) && !ranked.includes(skill)
+    );
     return {
       selected: ranked,
+      ...(prunedGateSkills.length ? { prunedGateSkills } : {}),
       skipped: selection.skipped,
       selectionRequests: selection.selectionRequests,
       plannerMode: effectivePlannerMode,
@@ -117784,7 +117784,7 @@ async function runLocalReview({
   const { strictBlock: deterministicExecStrictBlock, deterministicUnrunnable } =
     await (0,deterministic_exec_gate/* runDeterministicExecGateIfEnabled */.K)({
       env: process.env,
-      selected: context.plan?.selected ?? [],
+      selected: [...(context.plan?.selected ?? []), ...(context.plan?.prunedGateSkills ?? [])],
       reviewSourceDir: external_node_path_.resolve(context.repoRoot),
       changedFiles: context.changedFiles ?? [],
     });

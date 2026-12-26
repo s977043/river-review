@@ -289,8 +289,12 @@ for (const [name, env, options, ids] of [
 }
 
 for (const [name, env, expected] of [
-  ['kept when command execution is on', { exec: '1', tree: '/trusted' }, ['picked', 'gate-skill']],
-  ['pruned when command execution is off', { exec: '', tree: '' }, ['picked']],
+  [
+    'kept for the gate when command execution is on',
+    { exec: '1', tree: '/trusted' },
+    ['gate-skill'],
+  ],
+  ['pruned when command execution is off', { exec: '', tree: '' }, []],
 ]) {
   test(`planner prune: a deterministicGate skill the planner left out is ${name}`, async (t) => {
     const saved = { ...process.env };
@@ -313,10 +317,9 @@ for (const [name, env, expected] of [
       plannerMode: 'prune',
       planner: async () => [{ id: 'picked' }],
     });
-    assert.deepEqual(
-      plan.selected.map((s) => s.metadata.id),
-      expected
-    );
+    const ids = (list) => (list ?? []).map((s) => s.metadata.id);
+    assert.deepEqual(ids(plan.selected), ['picked']);
+    assert.deepEqual(ids(plan.prunedGateSkills), expected);
   });
 }
 
