@@ -98,7 +98,7 @@ describe('QA minimal input fixtures', () => {
       assert.equal(evidence.verification[0].attempts[0].startedAt, '2026-12-18T10:00:00+09:00');
       assert.equal(evidence.verification[0].attempts[0].command, run.command);
       assert.equal(evidence.verification[0].attempts[0].exitCode, 0);
-      assert.deepEqual(evidence.verification[0].attempts[0].assertions, { total: 0, passed: 0 });
+      assert.equal(evidence.verification[0].attempts[0].assertions, null);
       assert.equal(evidence.artifacts.refs[0].sha256, sha(Buffer.from(xml)));
       assert.equal(evidence.execution, undefined);
       assert.equal(evidence.environment, undefined);
@@ -194,7 +194,6 @@ describe('QA minimal input fixtures', () => {
         [
           hostOnly[0],
           'QA_VERIFICATION_NOT_PASS',
-          'QA_VERIFICATION_BASIS_MISSING',
           'QA_TARGET_EXPECTED_SOURCE_MISSING',
           'QA_EXECUTION_RUNNER_MISSING',
           'QA_ENVIRONMENT_INCOMPLETE',

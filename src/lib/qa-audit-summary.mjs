@@ -52,7 +52,7 @@ export const QA_AUDIT_NEXT_STEPS = Object.freeze({
   QA_VERIFICATION_EXPLORE_ONLY:
     'Replace the observation with an assertion-backed check (basis: verified).',
   QA_VERIFICATION_ASSERTIONS_MISSING:
-    'Record assertions with total >= 1 and passed = total on every attempt.',
+    'Record assertions with total >= 1 and passed = total on every attempt; keep null if the runner reports no count.',
   QA_VERIFICATION_FLAKY:
     'An attempt failed before a later pass: fix the flake and re-run until every attempt passes.',
   QA_ARTIFACT_HASH_MISMATCH:

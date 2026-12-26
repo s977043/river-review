@@ -624,21 +624,21 @@ function judgeResult(result, refsById, resolutions) {
   const records = new Set();
   const attempts = asArray(result.attempts);
   if (result.status !== 'PASS') codes.add('QA_VERIFICATION_NOT_PASS');
-  if (!BASIS_VALUES.has(result.basis)) codes.add('QA_VERIFICATION_BASIS_MISSING');
-  else if (result.basis === 'explore') codes.add('QA_VERIFICATION_EXPLORE_ONLY');
+  const notRun = result.status === 'SKIP' || result.status === 'NOT_RUN';
+  if (!BASIS_VALUES.has(result.basis)) {
+    // A check that did not run has no basis to state; NOT_PASS already keeps it uncounted.
+    if (!notRun || result.basis !== undefined) codes.add('QA_VERIFICATION_BASIS_MISSING');
+  } else if (result.basis === 'explore') codes.add('QA_VERIFICATION_EXPLORE_ONLY');
   if ((result.status === 'PASS' || result.status === 'FAIL') && attempts.length === 0) {
     codes.add('QA_VERIFICATION_ATTEMPTS_EMPTY');
   }
-  if (
-    (result.status === 'SKIP' || result.status === 'NOT_RUN') &&
-    !NOT_RUN_REASONS.has(result.notRunReason)
-  ) {
+  if (notRun && !NOT_RUN_REASONS.has(result.notRunReason)) {
     records.add('QA_VERIFICATION_REASON_MISSING');
   }
   const statuses = new Set(attempts.map((attempt) => attempt.status));
   if (statuses.has('PASS') && statuses.has('FAIL')) codes.add('QA_VERIFICATION_FLAKY');
   for (const attempt of attempts) {
-    const { total, passed } = attempt.assertions;
+    const { total, passed } = attempt.assertions ?? {};
     if (!(total >= 1 && passed === total)) codes.add('QA_VERIFICATION_ASSERTIONS_MISSING');
     const logCode = artifactCode(normalizeQaId(attempt.logRef), refsById, resolutions);
     if (logCode) codes.add(logCode);
