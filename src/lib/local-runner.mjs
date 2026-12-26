@@ -953,7 +953,7 @@ export async function runLocalReview({
   const { strictBlock: deterministicExecStrictBlock, deterministicUnrunnable } =
     await runDeterministicExecGateIfEnabled({
       env: process.env,
-      selected: context.plan?.selected ?? [],
+      selected: [...(context.plan?.selected ?? []), ...(context.plan?.prunedGateSkills ?? [])],
       reviewSourceDir: path.resolve(context.repoRoot),
       changedFiles: context.changedFiles ?? [],
     });

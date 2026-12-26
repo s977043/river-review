@@ -23,7 +23,7 @@ River Review のスキルは、フロントマターとプロンプト本文か�
 
 v1.42.0 から、スキルのフロントマターに `deterministicGate` を宣言すると、その `command` をサンドボックスで実行してゲート判定に使えます。宣言の形は [`schemas/skill.schema.json`](https://github.com/s977043/river-review/blob/main/schemas/skill.schema.json) の `deterministicGate` で、項目は `command` / `args` / `selfContained` / `failSeverity` です。既定は off で、同梱スキルに `deterministicGate` を宣言したものはありません。
 
-- **二重の opt-in**: 実行されるのは、`RIVER_DETERMINISTIC_EXEC=1` と空でない `RIVER_TRUSTED_TREE` の両方がそろったときだけである。GitHub Action では `deterministic_exec: true` と `trusted_tree` 入力がこの 2 つを設定する。`trusted_tree` が空、存在しない、またはレビュー対象と同じパスのときは off のままである（`runners/github-action/action.yml`）。off のときは実行モジュールを読み込みもしない（`src/lib/deterministic-exec-gate.mjs`）。
+- **二重の opt-in**: 実行されるのは、`RIVER_DETERMINISTIC_EXEC=1` と空でない `RIVER_TRUSTED_TREE` の両方がそろったときだけである。GitHub Action では `deterministic_exec: true` と `trusted_tree` 入力がこの 2 つを設定する。`trusted_tree` が空、存在しない、またはレビュー対象と同じパスのときは off のままである（`runners/github-action/action.yml`）。off のときは実行モジュールを読み込みもしない（`src/lib/deterministic-exec-gate.mjs`）。有効なときは、`--planner prune` で planner が選ばなかったスキルの `command` も実行する。
 - **許可リストは信頼側からだけ読む**: 実行してよいコマンドは `trusted_tree`（PR head ではない base のチェックアウト）の `.river/deterministic-allowlist.yaml` からだけ読む。被レビュー側がスキルの `command` を書き換えても、自分のコマンドを許可リストに足すことはできない。
 - **実行の制限**: 起動は配列引数の `execFile` だけでシェルを介さない。子プロセスに渡す環境変数は `PATH` / `LANG` / `LC_ALL` / `TZ` だけで、`HOME` は空の一時ディレクトリである。作業ディレクトリは `.git` を含まず、シンボリックリンクをたどらずに対象ファイルを複製した場所である（`src/lib/deterministic-command-sandbox.mjs`）。既定のタイムアウトは 60 秒、出力の上限は 1 MiB である（`src/lib/deterministic-command-executor.mjs`）。
 - **判定は止める方向にだけ働く**: コマンドの失敗は `NO_GO`、実行できなかった場合は `ESCALATE` になり、GO 側へ判定を押し込まない。`gate: true` を併用しない限り、判定はレポートに出るだけでジョブは失敗しない。
