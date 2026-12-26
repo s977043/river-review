@@ -97,14 +97,14 @@ node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map map.json --j
 
 For real QA, pass the recorded test command, exit code, and target revision. Supply tasks when running QA Flow. After conversion, fill only fields supported by the original execution records.
 
-| Field                                                                   | Reason that can be cleared                                                                                                        |
-| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `expected.value`                                                        | `QA_TARGET_EXPECTED_MISSING`                                                                                                      |
-| `expected.source`, `sourceRef`, and the actual source artifact and hash | `QA_TARGET_EXPECTED_SOURCE_MISSING`; unresolved or untrusted sources still produce reasons                                        |
-| `verification[].basis`                                                  | `QA_VERIFICATION_BASIS_MISSING`                                                                                                   |
-| `attempts[].assertions`                                                 | `QA_VERIFICATION_ASSERTIONS_MISSING`; do not substitute the testcase count for actual assertions                                  |
-| `execution.runner`, `environment.os`                                    | `QA_EXECUTION_RUNNER_MISSING`, `QA_ENVIRONMENT_INCOMPLETE`; use the test execution environment, not the conversion host           |
-| `attempts[].command`, `exitCode`                                        | `QA_EXECUTION_COMMAND_MISSING`, `QA_EXECUTION_EXIT_CODE_UNKNOWN`; missing run time must be addressed first if there is no attempt |
+| Field                                                                   | Reason that can be cleared                                                                                                           |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `expected.value`                                                        | `QA_TARGET_EXPECTED_MISSING`                                                                                                         |
+| `expected.source`, `sourceRef`, and the actual source artifact and hash | `QA_TARGET_EXPECTED_SOURCE_MISSING`; unresolved or untrusted sources still produce reasons                                           |
+| `verification[].basis`                                                  | `QA_VERIFICATION_BASIS_MISSING`                                                                                                      |
+| `attempts[].assertions`                                                 | `QA_VERIFICATION_ASSERTIONS_MISSING`; record the actual count, or keep `null` if it is unknown. Never use the testcase count instead |
+| `execution.runner`, `environment.os`                                    | `QA_EXECUTION_RUNNER_MISSING`, `QA_ENVIRONMENT_INCOMPLETE`; use the test execution environment, not the conversion host              |
+| `attempts[].command`, `exitCode`                                        | `QA_EXECUTION_COMMAND_MISSING`, `QA_EXECUTION_EXIT_CODE_UNKNOWN`; missing run time must be addressed first if there is no attempt    |
 
 Artifact resolution and matching hashes, as well as a matching observed clean HEAD, are also needed. `QA_CONTROL_MISSING` is record-only; do not invent a control run.
 
@@ -197,6 +197,90 @@ In a repository checkout, `node --test tests/qa-minimal-input.test.mjs` audits t
 
 All have `accepted: true` and `verified: false`. `QA_CONTROL_MISSING` is record-only. Do not self-report trust or independence to reduce the count to two. Actual environments or revisions may add reasons.
 
+### Choose field values
+
+Use these criteria for the fields you fill in by hand after conversion. When unsure, write only what your records support.
+
+| Field                          | Value                     | When to choose it                                                                                                           |
+| ------------------------------ | ------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `expected.source`              | `sourced`                 | A requirement or specification that existed before the change states the expected value. Put its artifact id in `sourceRef` |
+|                                | `reproduced`              | You got the value by reproducing the claimed behavior. Reference only; never counted as verified                            |
+|                                | `derived`                 | The verifier worked the value out. Reference only; never counted as verified                                                |
+| `basis`                        | `verified`                | Assertions decided pass or fail                                                                                             |
+|                                | `explore`                 | You ran and observed it, with no assertion deciding the result                                                              |
+| `notRunReason`                 | `criteria-ambiguous`      | The AC is too ambiguous to decide pass or fail                                                                              |
+|                                | `environment-unavailable` | The required environment was not available                                                                                  |
+|                                | `out-of-scope`            | It is outside the permitted scope of work                                                                                   |
+|                                | `execution-failed`        | It ran but gave no conclusive result                                                                                        |
+|                                | `requires-human-judgment` | A person must decide the expected value                                                                                     |
+| `artifacts.refs[].sensitivity` | `restricted` (default)    | The audit result shows only the id, not the path or size                                                                    |
+|                                | `public`                  | The audit result may also show the path and size                                                                            |
+
+- When `status` is `SKIP` or `NOT_RUN`, omit `basis` and write `notRunReason`.
+- `environment.runtimes` can record the runtimes and versions used, as in `[{ "name": "python", "version": "3.14.7" }]` (optional).
+
+**An AC with no test**: map it to an empty array, `"AC-9": []`, and it stays in the evidence as `NOT_RUN`. If you leave the key out, the AC is missing from the evidence.
+
+**Assertion counts**: the converter reads no count from the JUnit XML and writes `null` (unknown). If your runner reports a count, as PHPUnit does, write it as `{ "total": 12, "passed": 12 }`. The standard pytest output has no count, so keep `null`; the AC then keeps `QA_VERIFICATION_ASSERTIONS_MISSING`. `{ "total": 0, "passed": 0 }` means that zero assertions ran, so do not use it for an unknown count.
+
+**An AC you checked only in part**: split it into `subcases`. Record a run of the same test on the code before the change in `controls`. This synthetic example uses both.
+
+```json
+{
+  "verification": [
+    {
+      "acId": "AC-3",
+      "status": "NOT_RUN",
+      "subcases": [
+        {
+          "id": "macos",
+          "status": "PASS",
+          "basis": "verified",
+          "attempts": [
+            {
+              "startedAt": "2026-12-18T10:00:00+09:00",
+              "status": "PASS",
+              "logRef": "junit",
+              "assertions": null,
+              "command": "pytest tests/test_install.py",
+              "exitCode": 0
+            }
+          ]
+        },
+        { "id": "linux", "status": "NOT_RUN", "notRunReason": "environment-unavailable" }
+      ],
+      "controls": [
+        {
+          "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "status": "FAIL",
+          "logRef": "control-log"
+        }
+      ]
+    }
+  ]
+}
+```
+
+- An AC with `subcases` must not have its own `basis`, `attempts`, or `notRunReason`; the whole document is rejected if it does.
+- The AC's `status` must equal the worst subcase result. From worst to best: `FAIL`, `NOT_RUN`, `SKIP`, `PASS`.
+- `controls` records that the same check gives `FAIL` on a commit before the change. It applies to the whole AC and is not a condition for verified.
+- A `FAIL` that stops before the check itself, such as an import error, does not show that the test can detect the change. Use a run that failed on the assertion you care about.
+- `junit` and `control-log` in the example are ids in `artifacts.refs[]`. A reference to a missing id rejects the whole document.
+
+**An AC you checked by hand**: record visual or manual checks in the same form. If you only observed the behavior, set `basis` to `explore`, save the steps and the result to a file, and reference that artifact from `logRef`. With no exit code, set `exitCode` to `null` and give the reason in `exitCodeSource`. If you kept no record of a check, do not write an attempt; note it in `gaps.items`.
+
+### Match pytest results
+
+By default, every `testsuite` in a pytest JUnit report is named `pytest`, and the file and class names appear only in `classname`. The converter ignores `classname`, so match with `test_login` or `pytest > test_login`.
+
+If several files or classes have a test with the same name, the entry matches all of them, and one failure makes the AC `FAIL`. To tell them apart, give the tests unique names. If you cannot rename them, run each file separately to get separate reports.
+
+```bash
+pytest tests/test_login.py -o junit_suite_name=test_login --junit-xml=junit-login.xml
+```
+
+The matching key is then `test_login > <test name>`. One conversion reads one report, so you get one evidence file per report.
+
 ## Run it all with `/river-review:qa` (Claude Code)
 
 In Claude Code one command builds the evidence, runs the audit and the completion assessment, and summarizes them. Run your tests first and keep the JUnit XML; the command does not run tests.
@@ -230,8 +314,8 @@ node "<plugin root>/scripts/plugin-river.mjs" run . \
 ```
 
 - `--entry review-qa` reviews the change and judges the QA. `--entry review-qa-only` runs no code review and refuses `--output json`.
-- Without `--artifact tasks=<file>`, the QA Flow stops on a missing required input and produces no completion assessment (stderr says why). Write the tasks file as GFM task lines (`- [ ]` / `- [x]`).
-- If you built the evidence with `--artifact-root artifacts`, pass the directory that holds the JUnit XML as `--qa-artifacts <dir>`. Without it the reference stays unresolved (`QA_ARTIFACT_UNRESOLVED`).
+- Without `--artifact tasks=<file>`, the QA Flow stops on a missing required input and produces no completion assessment (stderr says why). In the tasks file, list the work items of this change with their AC ids as GFM task lines (`- [ ] AC-1 …` / `- [x] AC-1 …`).
+- If you built the evidence with `--artifact-root artifacts`, pass the directory that holds the JUnit XML as `--qa-artifacts <dir>`. Without it the reference stays unresolved (`QA_ARTIFACT_UNRESOLVED`). Output files cannot go under `--qa-artifacts`, so use a directory that holds only artifacts.
 - `--qa-audit-output` and `--qa-completion-output` must name paths that do not exist yet.
 - The launcher only runs the bundled CLI with the plugin root as `RIVER_REPO_ROOT`.
 
@@ -243,6 +327,7 @@ node "<plugin root>/scripts/plugin-river.mjs" run . \
 - `criteria[]`: each AC's `status`, `verified` (always `false` in the first version), and `reasonCodes` (why it counts as unverified).
 - `globalReasonCodes`: reasons that apply to the whole evidence (such as `QA_AC_POPULATION_UNKNOWN`).
 - `skillFindings`: added only when a skill that reads `qaEvidence` finished reading the evidence. A run that calls no LLM, such as `--dry-run`, has no such field.
+- The audit result can replace a long path or similar text with `<REDACTED:highEntropy>` because it looks like a secret. Your own evidence file is not rewritten.
 
 ### Completion assessment (stderr and `--qa-completion-output`)
 
