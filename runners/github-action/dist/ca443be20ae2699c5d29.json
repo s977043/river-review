@@ -140,7 +140,7 @@
           "enum": ["PASS", "FAIL", "SKIP", "NOT_RUN"]
         },
         "basis": {
-          "description": "`verified` / `explore`. Missing or any other value counts the AC as unverified (`QA_VERIFICATION_BASIS_MISSING`), decided by the deterministic module.",
+          "description": "`verified` / `explore`. Required on a `PASS` / `FAIL` result; a `SKIP` / `NOT_RUN` result omits it. Missing where required, or any other value on any result, counts the AC as unverified (`QA_VERIFICATION_BASIS_MISSING`), decided by the deterministic module.",
           "type": "string",
           "maxLength": 32
         },
@@ -225,8 +225,8 @@
           "$ref": "#/$defs/id"
         },
         "assertions": {
-          "description": "`passed <= total` is checked by the deterministic module (`QA_VERIFICATION_ATTEMPT_INVALID`).",
-          "type": "object",
+          "description": "`null` when the number of assertions is unknown, for example because the test runner does not report it; `null` counts the AC as unverified (`QA_VERIFICATION_ASSERTIONS_MISSING`), as `total: 0` does. `passed <= total` is checked by the deterministic module (`QA_VERIFICATION_ATTEMPT_INVALID`).",
+          "type": ["object", "null"],
           "additionalProperties": false,
           "required": ["total", "passed"],
           "properties": {

@@ -12469,7 +12469,7 @@ module.exports = function(str) {
 /***/ 7247:
 /***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
 
-module.exports = __nccwpck_require__.p + "7b3d7adc22124578235f.json";
+module.exports = __nccwpck_require__.p + "ca443be20ae2699c5d29.json";
 
 /***/ }),
 
@@ -46133,21 +46133,21 @@ function judgeResult(result, refsById, resolutions) {
   const records = new Set();
   const attempts = asArray(result.attempts);
   if (result.status !== 'PASS') codes.add('QA_VERIFICATION_NOT_PASS');
-  if (!BASIS_VALUES.has(result.basis)) codes.add('QA_VERIFICATION_BASIS_MISSING');
-  else if (result.basis === 'explore') codes.add('QA_VERIFICATION_EXPLORE_ONLY');
+  const notRun = result.status === 'SKIP' || result.status === 'NOT_RUN';
+  if (!BASIS_VALUES.has(result.basis)) {
+    // A check that did not run has no basis to state; NOT_PASS already keeps it uncounted.
+    if (!notRun || result.basis !== undefined) codes.add('QA_VERIFICATION_BASIS_MISSING');
+  } else if (result.basis === 'explore') codes.add('QA_VERIFICATION_EXPLORE_ONLY');
   if ((result.status === 'PASS' || result.status === 'FAIL') && attempts.length === 0) {
     codes.add('QA_VERIFICATION_ATTEMPTS_EMPTY');
   }
-  if (
-    (result.status === 'SKIP' || result.status === 'NOT_RUN') &&
-    !NOT_RUN_REASONS.has(result.notRunReason)
-  ) {
+  if (notRun && !NOT_RUN_REASONS.has(result.notRunReason)) {
     records.add('QA_VERIFICATION_REASON_MISSING');
   }
   const statuses = new Set(attempts.map((attempt) => attempt.status));
   if (statuses.has('PASS') && statuses.has('FAIL')) codes.add('QA_VERIFICATION_FLAKY');
   for (const attempt of attempts) {
-    const { total, passed } = attempt.assertions;
+    const { total, passed } = attempt.assertions ?? {};
     if (!(total >= 1 && passed === total)) codes.add('QA_VERIFICATION_ASSERTIONS_MISSING');
     const logCode = artifactCode(normalizeQaId(attempt.logRef), refsById, resolutions);
     if (logCode) codes.add(logCode);
@@ -118097,7 +118097,8 @@ const QA_AUDIT_NEXT_STEPS = Object.freeze({
     "Make each attempt's status agree with its exitCode (0 for PASS, non-zero for FAIL).",
   QA_ENVIRONMENT_INCOMPLETE: 'Set environment.os.',
   QA_VERIFICATION_AC_MISSING: 'Add a verification[] result for the AC (it counts as NOT_RUN).',
-  QA_VERIFICATION_BASIS_MISSING: 'Set basis (verified or explore) on the result or subcase.',
+  QA_VERIFICATION_BASIS_MISSING:
+    'Set basis (verified or explore) on a PASS or FAIL result or subcase; remove it from a SKIP or NOT_RUN one.',
   QA_VERIFICATION_ATTEMPTS_EMPTY: 'Record at least one attempt for a PASS or FAIL result.',
   QA_VERIFICATION_REASON_MISSING: 'Set notRunReason on the SKIP or NOT_RUN result.',
   QA_CONTROL_MISSING: 'Run the check on the revision before the change and record it in controls.',
@@ -118112,7 +118113,7 @@ const QA_AUDIT_NEXT_STEPS = Object.freeze({
   QA_VERIFICATION_EXPLORE_ONLY:
     'Replace the observation with an assertion-backed check (basis: verified).',
   QA_VERIFICATION_ASSERTIONS_MISSING:
-    'Record assertions with total >= 1 and passed = total on every attempt.',
+    'Record assertions with total >= 1 and passed = total on every attempt; keep null if the runner reports no count.',
   QA_VERIFICATION_FLAKY:
     'An attempt failed before a later pass: fix the flake and re-run until every attempt passes.',
   QA_ARTIFACT_HASH_MISMATCH:

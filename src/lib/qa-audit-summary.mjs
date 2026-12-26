@@ -37,7 +37,8 @@ export const QA_AUDIT_NEXT_STEPS = Object.freeze({
     "Make each attempt's status agree with its exitCode (0 for PASS, non-zero for FAIL).",
   QA_ENVIRONMENT_INCOMPLETE: 'Set environment.os.',
   QA_VERIFICATION_AC_MISSING: 'Add a verification[] result for the AC (it counts as NOT_RUN).',
-  QA_VERIFICATION_BASIS_MISSING: 'Set basis (verified or explore) on the result or subcase.',
+  QA_VERIFICATION_BASIS_MISSING:
+    'Set basis (verified or explore) on a PASS or FAIL result or subcase; remove it from a SKIP or NOT_RUN one.',
   QA_VERIFICATION_ATTEMPTS_EMPTY: 'Record at least one attempt for a PASS or FAIL result.',
   QA_VERIFICATION_REASON_MISSING: 'Set notRunReason on the SKIP or NOT_RUN result.',
   QA_CONTROL_MISSING: 'Run the check on the revision before the change and record it in controls.',
@@ -52,7 +53,7 @@ export const QA_AUDIT_NEXT_STEPS = Object.freeze({
   QA_VERIFICATION_EXPLORE_ONLY:
     'Replace the observation with an assertion-backed check (basis: verified).',
   QA_VERIFICATION_ASSERTIONS_MISSING:
-    'Record assertions with total >= 1 and passed = total on every attempt.',
+    'Record assertions with total >= 1 and passed = total on every attempt; keep null if the runner reports no count.',
   QA_VERIFICATION_FLAKY:
     'An attempt failed before a later pass: fix the flake and re-run until every attempt passes.',
   QA_ARTIFACT_HASH_MISMATCH:
