@@ -32751,7 +32751,13 @@ async function buildExecutionPlan(options) {
     });
     const ranked = fallback
       ? rankByImpactTags(selection.selected, impactTags, preferredModelHint)
-      : planned;
+      : // Prune mode drops what the planner left out, but its choice must not decide whether a gate runs.
+        [
+          ...planned,
+          ...selection.selected.filter(
+            (skill) => runsDeterministicCommand(getMeta(skill)) && !planned.includes(skill)
+          ),
+        ];
     return {
       selected: ranked,
       skipped: selection.skipped,

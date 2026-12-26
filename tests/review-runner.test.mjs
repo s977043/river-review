@@ -288,6 +288,38 @@ for (const [name, env, options, ids] of [
   });
 }
 
+for (const [name, env, expected] of [
+  ['kept when command execution is on', { exec: '1', tree: '/trusted' }, ['picked', 'gate-skill']],
+  ['pruned when command execution is off', { exec: '', tree: '' }, ['picked']],
+]) {
+  test(`planner prune: a deterministicGate skill the planner left out is ${name}`, async (t) => {
+    const saved = { ...process.env };
+    t.after(() => {
+      process.env = saved;
+    });
+    process.env = { ...saved, RIVER_DETERMINISTIC_EXEC: env.exec, RIVER_TRUSTED_TREE: env.tree };
+    const skill = (id, extra) => ({
+      metadata: { id, name: id, phase: 'midstream', applyTo: ['src/**'], ...extra },
+    });
+    const plan = await buildExecutionPlan({
+      phase: 'midstream',
+      changedFiles: ['src/app.ts'],
+      availableContexts: ['diff'],
+      skills: [
+        skill('gate-skill', { deterministicGate: { command: 'check' } }),
+        skill('left-out'),
+        skill('picked'),
+      ],
+      plannerMode: 'prune',
+      planner: async () => [{ id: 'picked' }],
+    });
+    assert.deepEqual(
+      plan.selected.map((s) => s.metadata.id),
+      expected
+    );
+  });
+}
+
 test('buildExecutionPlan includes fileTypes in result', async () => {
   const plan = await buildExecutionPlan({
     phase: 'midstream',
