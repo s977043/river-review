@@ -4,11 +4,13 @@ slug: /
 
 # River Review
 
-**レビューを、組織の判断資産へ。**
+**チームの判断基準を、コードに。**
 
-River Review は、AI 支援開発のレビュー基準を **versioned / repo-owned な Skill** としてコード化する OSS フレームワークです。Claude Code / Codex のローカルレビューから GitHub Actions の PR 後レビューまで、同じ判断基準を使えます。
+River Review は、チームのレビュー基準を **リポジトリでバージョン管理できる Skill** として記述する OSS です。Claude Code・Codex のローカルレビューと GitHub Actions の PR レビューで同じ基準を適用できます。計画と実装のずれを根拠とともに示し、人間の判断を支援します。承認や自動マージは行いません。
 
 **[レビュー例を見る](./guides/plan-conformance-demo.md)**（インストール・API キー不要）。入力エラー時に HTTP 400 を返す計画に対し、実装は 500 を返しています。計画・差分・指摘例を見比べられます。
+
+[GitHub でコードを見る](https://github.com/s977043/river-review)
 
 ## 30 秒でわかる River Review
 
@@ -80,7 +82,7 @@ River Review には、チーム導入で必要になる次の土台がありま�
 
 ## コンセプトを理解する
 
-- [コンセプト（レビューを、組織の判断資産へ）](./explanation/concept.md)
+- [コンセプト（チームの判断基準を、コードに）](./explanation/concept.md)
 - [アーキテクチャ解説と日本語リファレンス](./explanation/architecture-guide.md)
 - [River Review へようこそ](./explanation/intro.md)
 - [River Review とは](./explanation/what-is-river-review.md)

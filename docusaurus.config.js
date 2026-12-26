@@ -32,7 +32,7 @@ const structuredData = {
   applicationCategory: 'DeveloperApplication',
   operatingSystem: 'Cross-platform',
   description:
-    "River Review turns review into an organizational judgment asset. It is an open-source 'Review Judgment as Code' framework for AI-assisted code review: teams codify their review standards as versioned, repo-owned skills and run them across plans, diffs, tests, JUnit, and prior review artifacts. Human-in-the-loop, not auto-merge.",
+    "River Review codifies your team’s review criteria. It is an open-source 'Review Judgment as Code' framework for AI-assisted code review: teams codify their review standards as versioned, repo-owned skills and run them across plans, diffs, tests, JUnit, and prior review artifacts. Human-in-the-loop, not auto-merge.",
   url: 'https://river-review.the3396.com/',
   codeRepository: 'https://github.com/s977043/river-review',
   license: 'https://opensource.org/licenses/MIT',
@@ -51,7 +51,7 @@ module.exports = {
   title: 'River Review',
   // Tagline (Concept 4-layer vocabulary). The Core Mechanism wording
   // ("Review Judgment as Code") stays in the schema.org description above.
-  tagline: 'レビューを、組織の判断資産へ。',
+  tagline: 'チームの判断基準を、コードに。',
   url: siteUrl,
   baseUrl: baseUrl,
   organizationName,

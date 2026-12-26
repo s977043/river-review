@@ -3,7 +3,7 @@ id: index-en
 title: River Review
 ---
 
-**Turn review into an organizational judgment asset.**
+**Codify your team’s review criteria.**
 
 River Review is an OSS framework that codifies review standards as **versioned, repo-owned Skills** and applies the same team judgment from local Claude Code / Codex reviews through post-PR GitHub Actions checks.
 
@@ -78,7 +78,7 @@ Start with existing Skills and measurement. Codify new team-specific judgment on
 
 ## Understand the concept
 
-- [Concept: turning review into an organizational judgment asset](./explanation/concept.en.md)
+- [Concept: codifying your team’s review criteria](./explanation/concept.en.md)
 - [Architecture guide and reference](./explanation/architecture-guide.en.md)
 - [Welcome to River Review](./explanation/intro.en.md)
 - [What is River Review](./explanation/what-is-river-review.en.md)
