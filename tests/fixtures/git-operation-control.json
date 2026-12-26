@@ -1,0 +1,123 @@
+[
+  {
+    "pr": 2518,
+    "base": "fb541e81904b8598dd8cdbb45b0493377a601203",
+    "head": "a8aa3f61302a2c4f092034846fdcbd849cf67116",
+    "files": [
+      ["modified", "pages/reference/loop-convergence-contract.en.md", "docs"],
+      ["modified", "pages/reference/loop-convergence-contract.md", "docs"],
+      ["modified", "runners/github-action/dist/744.index.mjs", "bundle"],
+      ["modified", "runners/github-action/dist/744.index.mjs.map", "bundle"],
+      ["modified", "runners/github-action/dist/index.mjs", "bundle"],
+      ["modified", "runners/github-action/dist/index.mjs.map", "bundle"],
+      ["modified", "src/cli/commands/runs.mjs", "code"],
+      ["modified", "src/lib/review-coverage.mjs", "code"],
+      ["modified", "src/lib/review-differ.mjs", "code"],
+      ["modified", "tests/review-coverage.test.mjs", "test"],
+      ["modified", "tests/review-differ-coverage-wiring.test.mjs", "test"]
+    ]
+  },
+  {
+    "pr": 2339,
+    "base": "70d1b44bdb7cefd2d6fa87739be0bea1ae984f2f",
+    "head": "f2dfd92149d8d21028306cacb2e260027ffadabc",
+    "files": [
+      ["modified", "docs/development/pipeline-params-checklist.md", "docs"],
+      ["added", "runners/github-action/dist/18.index.mjs", "bundle"],
+      ["added", "runners/github-action/dist/18.index.mjs.map", "bundle"],
+      ["modified", "runners/github-action/dist/209.index.mjs", "bundle"],
+      ["modified", "runners/github-action/dist/209.index.mjs.map", "bundle"],
+      ["modified", "runners/github-action/dist/213.index.mjs", "bundle"],
+      ["modified", "runners/github-action/dist/index.mjs", "bundle"],
+      ["modified", "runners/github-action/dist/index.mjs.map", "bundle"],
+      ["modified", "schemas/review-artifact.schema.json", "other"],
+      ["modified", "src/config/default.mjs", "code"],
+      ["modified", "src/config/schema.mjs", "code"],
+      ["added", "src/lib/finding-critic-stage.mjs", "code"],
+      ["modified", "src/lib/review-engine.mjs", "code"],
+      ["modified", "src/lib/review-plan.mjs", "code"],
+      ["modified", "src/lib/reviewer-orchestrator.mjs", "code"],
+      ["added", "tests/finding-critic-stage.test.mjs", "test"]
+    ]
+  },
+  {
+    "pr": 2428,
+    "base": "b49af443170bad45139e7ef10d1a16f9da18afa2",
+    "head": "3d0f8164e3d8af8e0d4d55e5fd9b98fce125b447",
+    "files": [
+      ["modified", "runners/github-action/dist/index.mjs", "bundle"],
+      ["modified", "runners/github-action/dist/index.mjs.map", "bundle"],
+      ["modified", "src/lib/memory-context.mjs", "code"],
+      ["modified", "src/lib/suppression-apply.mjs", "code"],
+      ["added", "tests/suppression-active-revoke.test.mjs", "test"]
+    ]
+  },
+  {
+    "pr": 2678,
+    "base": "e0a0decadd972dab1232d964af2d9e9fd654fa3e",
+    "head": "b29457eeba233b78b29503b4a72ea0a65e59a70a",
+    "files": [
+      ["modified", "docs/development/improvement-flow.md", "docs"],
+      ["modified", "scripts/harness/permission-prompt-report.mjs", "code"],
+      ["modified", "tests/harness-permission-prompt-report.test.mjs", "test"]
+    ]
+  },
+  {
+    "pr": 2435,
+    "base": "2f7eec3b37f8807a657f5018684c239f14f187da",
+    "head": "590c10229b6e32f2e5992b154075b5de8ffa92cc",
+    "files": [
+      ["modified", "pages/reference/stable-interfaces.en.md", "docs"],
+      ["modified", "pages/reference/stable-interfaces.md", "docs"],
+      ["modified", "runners/github-action/dist/index.mjs", "bundle"],
+      ["modified", "runners/github-action/dist/index.mjs.map", "bundle"],
+      ["modified", "src/cli/render.mjs", "code"],
+      ["modified", "src/lib/review-coverage.mjs", "code"],
+      ["modified", "src/lib/reviewer-orchestrator.mjs", "code"],
+      ["modified", "tests/render-markdown-digest.test.mjs", "test"],
+      ["modified", "tests/review-coverage-surface.test.mjs", "test"],
+      ["modified", "tests/review-coverage.test.mjs", "test"]
+    ]
+  },
+  {
+    "pr": 2561,
+    "base": "b8981236c04d55fec7ef0de3fd9adcdc1e3d6934",
+    "head": "b2ba93a2d8eb73c8a09c5e7b0866b1dfdfb5595d",
+    "files": [
+      ["modified", "scripts/lib/llm-call-guard.mjs", "code"],
+      ["modified", "scripts/measure-after-change-checkpoint.mjs", "code"],
+      ["modified", "tests/after-change-dogfood.test.mjs", "test"],
+      ["modified", "tests/check-skill-version-bump.test.mjs", "test"]
+    ]
+  },
+  {
+    "pr": 2863,
+    "base": "9fbc6f4db335eed21b8f1e345a5b74bea2a32607",
+    "head": "50763f3571670348dbf64ab5f2176218cac36ebd",
+    "files": [
+      ["modified", "scripts/evaluate-convergence-efficiency.mjs", "code"],
+      ["modified", "tests/convergence-efficiency.test.mjs", "test"]
+    ]
+  },
+  {
+    "pr": 2602,
+    "base": "d9ff6b49c1ce5a9ccbb3c1bc1ef6166140587860",
+    "head": "66478881a6e29ffa3d79a31ef54a58ddcad1f641",
+    "files": [
+      ["modified", "runners/github-action/dist/index.mjs", "bundle"],
+      ["modified", "runners/github-action/dist/index.mjs.map", "bundle"],
+      ["modified", "src/lib/execution-strategy-shadow.mjs", "code"],
+      ["modified", "tests/execution-strategy-shadow.test.mjs", "test"]
+    ]
+  },
+  {
+    "pr": 2290,
+    "base": "09d3c23f496bd88cfd21f9fc854edf834798e08a",
+    "head": "205dba35d0836bc06b5b1362eb43e421a24f434b",
+    "files": [
+      ["added", "docs/development/2267-phase5a-reviewer-independence.md", "docs"],
+      ["added", "src/lib/reviewer-independence.mjs", "code"],
+      ["added", "tests/reviewer-independence.test.mjs", "test"]
+    ]
+  }
+]

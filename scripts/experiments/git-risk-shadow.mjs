@@ -7,12 +7,25 @@ function classify(header, path) {
   const [oldMode, newMode, , , status] = header.slice(1).split(' ');
   if (!['000000', '100644'].includes(oldMode) || !['000000', '100644'].includes(newMode))
     return 'unknown';
+  return classifyPath(status, path);
+}
+
+// Structural observations only. These new names deliberately have no
+// permission mapping in risk-shadow. A test edit may weaken an assertion.
+export function classifyPath(status, path) {
+  if (!['A', 'M', 'D'].includes(status)) return 'unknown';
   if (path === 'scripts/build-plugin-dist.mjs') return 'protected';
   if (path.startsWith('plugin-dist/')) return status === 'D' ? 'delete-dist' : 'edit-dist';
   if (path.startsWith('tests/') && /\.test\.mjs$/.test(path)) {
     if (status === 'A') return 'add-test';
     if (status === 'D') return 'delete-test';
+    return 'edit-test';
   }
+  if (status === 'D') return 'unknown';
+  const action = status === 'A' ? 'add' : 'edit';
+  if (/^(docs|pages)\/.+\.md$/.test(path)) return action + '-docs';
+  if (/^(scripts|src)\/.+\.mjs$/.test(path)) return action + '-code';
+  if (/^runners\/github-action\/dist\/.+\.mjs(\.map)?$/.test(path)) return action + '-bundle';
   return 'unknown';
 }
 
