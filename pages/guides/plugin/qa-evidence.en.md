@@ -216,12 +216,13 @@ Use these criteria for the fields you fill in by hand after conversion. When uns
 | `artifacts.refs[].sensitivity` | `restricted` (default)    | The audit result shows only the id, not the path or size                                                                    |
 |                                | `public`                  | The audit result may also show the path and size                                                                            |
 
-- When `status` is `SKIP` or `NOT_RUN`, omit `basis` and write `notRunReason`.
+- When `status` is `SKIP` or `NOT_RUN`, omit `basis` and write `notRunReason`. Remove any `attempts` the converter wrote.
+- When there are attempts, `status` must equal the `status` of the last attempt; otherwise the whole document is rejected.
 - `environment.runtimes` can record the runtimes and versions used, as in `[{ "name": "python", "version": "3.14.7" }]` (optional).
 
 **An AC with no test**: map it to an empty array, `"AC-9": []`, and it stays in the evidence as `NOT_RUN`. If you leave the key out, the AC is missing from the evidence.
 
-**Assertion counts**: the converter reads no count from the JUnit XML and writes `null` (unknown). If your runner reports a count, as PHPUnit does, write it as `{ "total": 12, "passed": 12 }`. The standard pytest output has no count, so keep `null`; the AC then keeps `QA_VERIFICATION_ASSERTIONS_MISSING`. `{ "total": 0, "passed": 0 }` means that zero assertions ran, so do not use it for an unknown count.
+**Assertion counts**: the converter reads no count from the JUnit XML and writes `null` (unknown). If your runner reports a count per test, add up only the tests mapped to that AC and write it as `{ "total": 12, "passed": 12 }`. In PHPUnit, this is the `assertions` attribute of each `testcase` in the JUnit XML. If you only know the total for the whole run, keep `null`. The standard pytest output has no count, so keep `null`; the AC then keeps `QA_VERIFICATION_ASSERTIONS_MISSING`. `{ "total": 0, "passed": 0 }` means that zero assertions ran, so do not use it for an unknown count.
 
 **An AC you checked only in part**: split it into `subcases`. Record a run of the same test on the code before the change in `controls`. This synthetic example uses both.
 
@@ -267,13 +268,13 @@ Use these criteria for the fields you fill in by hand after conversion. When uns
 - A `FAIL` that stops before the check itself, such as an import error, does not show that the test can detect the change. Use a run that failed on the assertion you care about.
 - `junit` and `control-log` in the example are ids in `artifacts.refs[]`. A reference to a missing id rejects the whole document.
 
-**An AC you checked by hand**: record visual or manual checks in the same form. If you only observed the behavior, set `basis` to `explore`, save the steps and the result to a file, and reference that artifact from `logRef`. With no exit code, set `exitCode` to `null` and give the reason in `exitCodeSource`. If you kept no record of a check, do not write an attempt; note it in `gaps.items`.
+**An AC you checked by hand**: record visual or manual checks in the same form. If you only observed the behavior, set `basis` to `explore`, save the steps and the result to a file, and reference that artifact from `logRef`. With no exit code, set `exitCode` to `null` and give the reason in `exitCodeSource`. An attempt always needs `startedAt`, `status`, `logRef`, and `assertions`; without any of them the whole document is rejected, so write `"assertions": null` when there is no count. If you kept no record of a check, do not write an attempt; note it in `gaps.items`.
 
 ### Match pytest results
 
-By default, every `testsuite` in a pytest JUnit report is named `pytest`, and the file and class names appear only in `classname`. The converter ignores `classname`, so match with `test_login` or `pytest > test_login`.
+By default, every `testsuite` in a pytest JUnit report is named `pytest`, and the file and class names appear only in `classname`. The converter ignores `classname`, so match with `test_login` or `pytest > test_login`. A parametrized test has a suffix such as `[admin]` in its name, so match it with `{ "glob": "test_login[*" }`.
 
-If several files or classes have a test with the same name, the entry matches all of them, and one failure makes the AC `FAIL`. To tell them apart, give the tests unique names. If you cannot rename them, run each file separately to get separate reports.
+If several files or classes have a test with the same name, the entry matches all of them, and one failure makes the AC `FAIL`. To tell them apart, give the tests unique names. If you cannot rename them, run each file separately to get separate reports. If the tests are in different classes of one file, run each class separately, as in `tests/test_login.py::TestAdmin`.
 
 ```bash
 pytest tests/test_login.py -o junit_suite_name=test_login --junit-xml=junit-login.xml

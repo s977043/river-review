@@ -221,12 +221,13 @@ SYNTHETIC pre-change specification: a valid token returns HTTP 200.
 | `artifacts.refs[].sensitivity` | `restricted`（省略時）    | 監査結果に id だけを出し、パスとサイズを出さない                                             |
 |                                | `public`                  | 監査結果にパスとサイズも出してよい                                                           |
 
-- `status` が `SKIP` か `NOT_RUN` のときは、`basis` を書かず `notRunReason` を書く
+- `status` が `SKIP` か `NOT_RUN` のときは、`basis` を書かず `notRunReason` を書く。変換器の書いた `attempts` は消す
+- 試行があるときの `status` は、最後の試行の `status` と一致させる。違うと証拠全体が拒否される
 - `environment.runtimes` には、使った処理系と版を `[{ "name": "python", "version": "3.14.7" }]` の形で書ける（任意）
 
 **テストの無い AC**: `map.json` に `"AC-9": []` と空の配列で書くと、`NOT_RUN` として証拠に残ります。キーごと省くと、その AC は証拠に入りません。
 
-**assertion の件数**: 変換器は、JUnit XML から件数を読まず `null`（不明）と書きます。PHPUnit のように runner が件数を報告する場合は、その値を `{ "total": 12, "passed": 12 }` の形で書きます。pytest の標準の出力には件数が無いので、`null` のままにします。その AC には `QA_VERIFICATION_ASSERTIONS_MISSING` が残ります。`{ "total": 0, "passed": 0 }` は「assertion が 0 件だった」ことを表すので、不明なときには使いません。
+**assertion の件数**: 変換器は、JUnit XML から件数を読まず `null`（不明）と書きます。runner がテストごとの件数を報告する場合は、その AC に対応づけたテストの分だけを合計し、`{ "total": 12, "passed": 12 }` の形で書きます。PHPUnit では、JUnit XML の `testcase` の `assertions` 属性がその件数です。実行全体の合計しか分からなければ `null` のままにします。pytest の標準の出力には件数が無いので、`null` のままにします。その AC には `QA_VERIFICATION_ASSERTIONS_MISSING` が残ります。`{ "total": 0, "passed": 0 }` は「assertion が 0 件だった」ことを表すので、不明なときには使いません。
 
 **AC の一部だけを確かめたとき**: `subcases` に分けて書きます。変更前のコードで同じテストを実行した記録は `controls` に書きます。次は両方を使う例です（合成データ）。
 
@@ -272,13 +273,13 @@ SYNTHETIC pre-change specification: a valid token returns HTTP 200.
 - import エラーのように、確かめたい検証の前で落ちた `FAIL` は、テストが変更を検出できることを示さない。対照には、確かめたい assertion で落ちた実行を使う
 - 例の `junit` と `control-log` は `artifacts.refs[]` の id である。無い id を参照すると、証拠全体が拒否される
 
-**手で確かめた AC**: 目視や手動操作の結果も同じ形で書けます。観測だけなら `basis` を `explore` とし、手順と結果を残したファイルを artifact にして `logRef` で参照します。終了コードが無ければ `exitCode` を `null` とし、理由を `exitCodeSource` に書きます。記録を残していない確認は試行にせず、`gaps.items` に書きます。
+**手で確かめた AC**: 目視や手動操作の結果も同じ形で書けます。観測だけなら `basis` を `explore` とし、手順と結果を残したファイルを artifact にして `logRef` で参照します。終了コードが無ければ `exitCode` を `null` とし、理由を `exitCodeSource` に書きます。試行の `startedAt`・`status`・`logRef`・`assertions` は省けません。省くと証拠全体が拒否されるので、件数が無ければ `assertions` を `null` と書きます。記録を残していない確認は試行にせず、`gaps.items` に書きます。
 
 ### pytest の結果を照合する
 
-pytest の JUnit XML では、既定の `testsuite` 名がすべて `pytest` で、ファイル名とクラス名は `classname` にだけ入ります。変換器は `classname` を使わないので、照合には `test_login` か `pytest > test_login` を書きます。
+pytest の JUnit XML では、既定の `testsuite` 名がすべて `pytest` で、ファイル名とクラス名は `classname` にだけ入ります。変換器は `classname` を使わないので、照合には `test_login` か `pytest > test_login` を書きます。`parametrize` したテストは名前に `[admin]` のような部分が付くので、`{ "glob": "test_login[*" }` と書きます。
 
-別のファイルやクラスに同じ名前のテストがあると、その全部に一致します。1 つでも失敗すれば AC は `FAIL` になります。区別が要るときは、テスト名を一意にします。変えられない場合は、ファイルごとに実行してレポートを分けます。
+別のファイルやクラスに同じ名前のテストがあると、その全部に一致します。1 つでも失敗すれば AC は `FAIL` になります。区別が要るときは、テスト名を一意にします。変えられない場合は、ファイルごとに実行してレポートを分けます。同じファイルの別のクラスにあるときは、`tests/test_login.py::TestAdmin` のようにクラスごとに実行します。
 
 ```bash
 pytest tests/test_login.py -o junit_suite_name=test_login --junit-xml=junit-login.xml
