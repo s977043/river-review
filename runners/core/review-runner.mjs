@@ -8,6 +8,7 @@ import { analyzeTestImpact } from '../../src/lib/test-impact.mjs';
 import { detectStateTransitionSignal } from '../../src/lib/state-transition-signal.mjs';
 import { normalizePlannerMode } from '../../src/lib/planner-utils.mjs';
 import { HEURISTIC_SKILL_IDS } from '../../src/lib/heuristic-review.mjs';
+import { isDeterministicExecEnabled } from '../../src/lib/deterministic-exec-gate.mjs';
 import { estimateTokens } from '../../src/lib/token-estimator.mjs';
 import { evaluateRisk } from '../../src/lib/risk-map.mjs';
 import { findRelatedADRs } from '../../src/lib/adr-linker.mjs';
@@ -142,14 +143,21 @@ function evaluateSkill(skill, options) {
   };
 }
 
+// The gate runs only the commands of selected skills, so dropping one because the LLM is off
+// would let the gate pass without running it.
+function runsDeterministicCommand(meta) {
+  return Boolean(meta.deterministicGate?.command) && isDeterministicExecEnabled(process.env);
+}
+
 // Phase escalation never grants permission to execute a routing or LLM-only skill.
 function executionBlockReason(meta, { dryRun, llmEnabled }) {
   if (ensureArray(meta.tags).includes('routing'))
     return 'routing skill: not an executable review skill';
   if ((dryRun || !llmEnabled) && !HEURISTIC_SKILL_IDS.includes(meta.id)) {
-    return dryRun
-      ? 'dry-run: LLM必須スキル（ヒューリスティック未対応）'
-      : 'LLM disabled: LLM必須スキル（APIキー未設定）';
+    if (dryRun) return 'dry-run: LLM必須スキル（ヒューリスティック未対応）';
+    if (!runsDeterministicCommand(meta)) {
+      return 'LLM disabled: LLM必須スキル（対応する API キーが無い、offline、または model.provider が未対応）';
+    }
   }
   return null;
 }

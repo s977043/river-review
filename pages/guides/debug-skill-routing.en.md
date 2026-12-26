@@ -60,7 +60,7 @@ flowchart TD
   L[Load skill file] -->|Schema violation| X1["Not loaded<br/>Failed to load skill"]
   L --> T{routing in tags}
   T -->|Yes| X2["Skipped<br/>routing skill"]
-  T -->|No| D{"--dry-run or<br/>no API key"}
+  T -->|No| D{"--dry-run or<br/>LLM unavailable"}
   D -->|No heuristic| X3["Skipped<br/>dry-run / LLM disabled"]
   D -->|Otherwise| E["phase, applyTo,<br/>inputContext, dependencies"]
   E -->|Any mismatch| X4[Skipped with reasons]
@@ -71,12 +71,14 @@ flowchart TD
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Load          | `⚠️  Failed to load skill <path>: <reason>` (not shown in the skipped list)                                                                               |
 | routing tag   | `routing skill: not an executable review skill`                                                                                                           |
-| LLM available | `dry-run: LLM必須スキル（ヒューリスティック未対応）` / `LLM disabled: LLM必須スキル（APIキー未設定）`                                                     |
+| LLM available | `dry-run: LLM必須スキル（ヒューリスティック未対応）` / `LLM disabled: LLM必須スキル（対応する API キーが無い、offline、または model.provider が未対応）`  |
 | Four items    | `phase mismatch: <skill phase> !== <run phase>`, `applyTo did not match any changed file`, `missing inputContext: <name>`, `missing dependencies: <name>` |
+
+`river run` can call the LLM only when `OPENAI_API_KEY` or `RIVER_OPENAI_API_KEY` is set, `model.provider` is `openai` (the default), and `--offline` is not used. As an exception, when [deterministic command execution](../explanation/security-model.en.md) is on, a skill with `deterministicGate.command` stays in at this step even if the LLM is unavailable (`--dry-run` still skips it).
 
 Skills with `agent` in `tags` are excluded at the load step and do not appear in any list.
 
-As an exception, some skills are force-selected even if they dropped out at the four-item step: `unknown-coverage-review` for diffs dense in exception handling, resume paths, and state rewrites, and `test-existence` and `coverage-gap` when `RIVER_ESCALATE_TEST_SKILLS=1` is set and the diff changes app code without any test changes. Force-selection does not bypass the load, routing tag, or LLM availability steps, so `unknown-coverage-review` is not selected with `--dry-run` or without an API key.
+As an exception, some skills are force-selected even if they dropped out at the four-item step: `unknown-coverage-review` for diffs dense in exception handling, resume paths, and state rewrites, and `test-existence` and `coverage-gap` when `RIVER_ESCALATE_TEST_SKILLS=1` is set and the diff changes app code without any test changes. Force-selection does not bypass the load, routing tag, or LLM availability steps, so `unknown-coverage-review` is not selected with `--dry-run` or when the LLM is unavailable.
 
 ## Quick Test
 

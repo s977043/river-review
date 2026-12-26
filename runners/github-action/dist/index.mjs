@@ -32255,6 +32255,8 @@ function detectStateTransitionSignal(diffText) {
 var planner_utils = __nccwpck_require__(1013);
 // EXTERNAL MODULE: ./src/lib/heuristic-review.mjs
 var heuristic_review = __nccwpck_require__(2294);
+// EXTERNAL MODULE: ./src/lib/deterministic-exec-gate.mjs
+var deterministic_exec_gate = __nccwpck_require__(2785);
 // EXTERNAL MODULE: ./src/lib/token-estimator.mjs
 var token_estimator = __nccwpck_require__(467);
 // EXTERNAL MODULE: ./src/lib/risk-map.mjs + 1 modules
@@ -32358,6 +32360,7 @@ function extractTitle(markdown) {
 // EXTERNAL MODULE: ./src/lib/review-plan-generator.mjs
 var review_plan_generator = __nccwpck_require__(8069);
 ;// CONCATENATED MODULE: ./runners/core/review-runner.mjs
+
 
 
 
@@ -32502,14 +32505,21 @@ function evaluateSkill(skill, options) {
   };
 }
 
+// The gate runs only the commands of selected skills, so dropping one because the LLM is off
+// would let the gate pass without running it.
+function runsDeterministicCommand(meta) {
+  return Boolean(meta.deterministicGate?.command) && (0,deterministic_exec_gate/* isDeterministicExecEnabled */.z)(process.env);
+}
+
 // Phase escalation never grants permission to execute a routing or LLM-only skill.
 function executionBlockReason(meta, { dryRun, llmEnabled }) {
   if (review_runner_ensureArray(meta.tags).includes('routing'))
     return 'routing skill: not an executable review skill';
   if ((dryRun || !llmEnabled) && !heuristic_review/* HEURISTIC_SKILL_IDS */.y2.includes(meta.id)) {
-    return dryRun
-      ? 'dry-run: LLM必須スキル（ヒューリスティック未対応）'
-      : 'LLM disabled: LLM必須スキル（APIキー未設定）';
+    if (dryRun) return 'dry-run: LLM必須スキル（ヒューリスティック未対応）';
+    if (!runsDeterministicCommand(meta)) {
+      return 'LLM disabled: LLM必須スキル（対応する API キーが無い、offline、または model.provider が未対応）';
+    }
   }
   return null;
 }
@@ -35839,9 +35849,9 @@ async function loadConfig(repoRoot) {
 /***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
 
 /* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
-/* harmony export */   K: () => (/* binding */ runDeterministicExecGateIfEnabled)
+/* harmony export */   K: () => (/* binding */ runDeterministicExecGateIfEnabled),
+/* harmony export */   z: () => (/* binding */ isDeterministicExecEnabled)
 /* harmony export */ });
-/* unused harmony export isDeterministicExecEnabled */
 /**
  * Deterministic-exec opt-in predicate (#1401 §11.8 (c2)) — the SINGLE source of
  * truth for the double env-var gate that guards the command executor.
@@ -116889,6 +116899,15 @@ function normalizePhase(phase) {
 
 const configLoader = new loader/* ConfigLoader */.UT();
 
+/**
+ * Whether the planner and the review can call the LLM. Both read only the OpenAI keys, unlike
+ * isLlmEnabled(), and the review also skips on another `model.provider` (review-engine.mjs).
+ */
+function resolveLlmAvailability(config) {
+  const planner = !(0,utils/* isOfflineMode */.hN)() && Boolean(resolveOpenAIConfig().apiKey);
+  return { planner, review: planner && (config?.model?.provider ?? 'openai') === 'openai' };
+}
+
 function applyFileExclusions(diff, patterns = []) {
   if (!patterns.length) return diff;
 
@@ -117254,12 +117273,12 @@ async function planLocalReview({
 
   let planner = null;
   let plannerSkipped = null;
-  const llmEnabled = (0,utils/* isLlmEnabled */.Rq)();
+  const llmAvailability = resolveLlmAvailability(config);
 
   if (plannerRequested) {
     if (dryRun) {
       plannerSkipped = 'dry-run enabled';
-    } else if (!llmEnabled) {
+    } else if (!llmAvailability.planner) {
       plannerSkipped = (0,utils/* isOfflineMode */.hN)()
         ? 'offline (rules-only) mode enabled'
         : 'AI API key (OPENAI_API_KEY or RIVER_OPENAI_API_KEY) not set';
@@ -117278,7 +117297,7 @@ async function planLocalReview({
     planner: planner ?? undefined,
     plannerMode: requestedPlannerMode,
     dryRun,
-    llmEnabled,
+    llmEnabled: llmAvailability.review,
     repoRoot,
     riskMap,
     skillIds: effectiveSkillIds,
@@ -117905,8 +117924,6 @@ async function doctorLocalReview({
     availableDependencies: dependencies,
   } = base;
 
-  const llmEnabled = (0,utils/* isLlmEnabled */.Rq)();
-
   const plan = reviewFiles.length
     ? await (0,review_runner.buildExecutionPlan)({
         phase: normalizePhase(phase),
@@ -117916,7 +117933,7 @@ async function doctorLocalReview({
         availableDependencies: dependencies,
         preferredModelHint,
         skills,
-        llmEnabled,
+        llmEnabled: resolveLlmAvailability(base.config).review,
         repoRoot,
       })
     : null;
