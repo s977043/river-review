@@ -61,6 +61,7 @@ function formatPlan(plan) {
   // Defensive defaults: a plan may arrive without selected/skipped (e.g. an
   // empty `{}` from `--explain` when no plan was computed). Never throw.
   const selected = (plan?.selected ?? []).map((skill) => skill.metadata?.id ?? skill.id);
+  const gateOnly = (plan?.prunedGateSkills ?? []).map((skill) => skill.metadata?.id ?? skill.id);
   const skipped = (plan?.skipped ?? []).map((item) => ({
     id: item.skill?.metadata?.id ?? item.skill?.id,
     reasons: item.reasons ?? [],
@@ -72,7 +73,12 @@ function formatPlan(plan) {
     return acc;
   }, new Map());
   const requests = (plan?.selectionRequests ?? []).map(({ id, reason }) => `${reason} → ${id}`);
-  return { selected, skipped, reasonCounts, requests };
+  return { selected, gateOnly, skipped, reasonCounts, requests };
+}
+
+// An id here does not mean its command ran: the allowlist is checked later.
+function formatGateOnlyLine(ids) {
+  return `Left out by the planner, kept for the gate command (${ids.length}): ${ids.join(', ')}`;
 }
 
 export function printPlan(plan) {
@@ -84,6 +90,9 @@ export function printPlan(plan) {
     console.log(`Selected skills (${summary.selected.length}): ${summary.selected.join(', ')}`);
   } else {
     console.log('Selected skills (0): none matched this diff');
+  }
+  if (summary.gateOnly.length) {
+    console.log(formatGateOnlyLine(summary.gateOnly));
   }
   if (summary.skipped.length) {
     console.log('Skipped skills:');
@@ -519,6 +528,14 @@ function formatPlanBodyMarkdown(summary) {
     ? summary.selected.map((id) => `- \`${id}\``).join('\n')
     : '- _none_';
   const lines = [`**選択されたスキル (${summary.selected.length})**`, '', selected];
+  if (summary.gateOnly.length) {
+    lines.push(
+      '',
+      `**planner が外したが、ゲートのコマンドの対象に残るスキル (${summary.gateOnly.length})**`,
+      '',
+      ...summary.gateOnly.map((id) => `- \`${id}\``)
+    );
+  }
   if (summary.requests.length) {
     lines.push(
       '',
@@ -1030,6 +1047,9 @@ export function printExplain(result, { log = console.error } = {}) {
     log(`- Selected skills (${summary.selected.length}): ${summary.selected.join(', ')}`);
   } else {
     log('- Selected skills (0): none matched this diff');
+  }
+  if (summary.gateOnly.length) {
+    log(`- ${formatGateOnlyLine(summary.gateOnly)}`);
   }
   if (summary.skipped.length) {
     log(`- Skipped skills (${summary.skipped.length}):`);

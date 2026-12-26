@@ -143,8 +143,8 @@ function evaluateSkill(skill, options) {
   };
 }
 
-// The gate runs only the commands of selected skills, so dropping one because the LLM is off
-// would let the gate pass without running it.
+// The gate never sees a skill dropped by `selectSkills`, so dropping one because the LLM is off
+// would let the gate pass without running its command.
 function runsDeterministicCommand(meta) {
   return Boolean(meta.deterministicGate?.command) && isDeterministicExecEnabled(process.env);
 }
