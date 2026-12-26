@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.151.0](https://github.com/s977043/river-review/compare/v1.150.1...v1.151.0) (2026-12-26)
+
+
+### Features
+
+* **eval:** PRレビューの実行時にPhase Bの8分類と出典を観測用に保存 ([#3159](https://github.com/s977043/river-review/issues/3159)) ([989fffd](https://github.com/s977043/river-review/commit/989fffd83cebda125fe6bfab804b1872072f9bd5))
+* **qa:** QA 証拠の assertion 件数に不明（null）を許し、未実行の検証に basis を求めない ([#3228](https://github.com/s977043/river-review/issues/3228)) ([1d3b924](https://github.com/s977043/river-review/commit/1d3b92410e8b52d73c15c4b01136c32d633ec192))
+
+
+### Bug Fixes
+
+* **qa:** compare AC ids in tasks and evidence in every form the evidence schema allows ([#3220](https://github.com/s977043/river-review/issues/3220)) ([3ab8394](https://github.com/s977043/river-review/commit/3ab83943a8448f05fbb83d5f4a7d9e1d0f2d21d4))
+* **run:** スキル選択の LLM 判定を実際の条件に合わせ、決定論的ゲートの見逃しを直す ([#3221](https://github.com/s977043/river-review/issues/3221)) ([26bdb42](https://github.com/s977043/river-review/commit/26bdb421fc84908a26730561069a5072ce9c3a49))
+
 ## [1.150.1](https://github.com/s977043/river-review/compare/v1.150.0...v1.150.1) (2026-12-25)
 
 

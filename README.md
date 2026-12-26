@@ -73,7 +73,7 @@ hook の動作条件は [更新・無効化・アンインストール](https://
 
 <!-- x-release-please-start-version -->
 
-最新リリース: [v1.150.1](https://github.com/s977043/river-review/releases/latest)
+最新リリース: [v1.151.0](https://github.com/s977043/river-review/releases/latest)
 
 <!-- x-release-please-end -->
 
