@@ -255,7 +255,7 @@ test('every bounded array accepts its limit and rejects limit + 1', () => {
   }
 });
 
-test('integer bounds: exitCode -2147483648..4294967295 or null, assertions 0..1,000,000', () => {
+test('integer bounds: exitCode -2147483648..4294967295 or null, assertions 0..1,000,000 or null', () => {
   for (const ok of [0, 255, 256, -1073741819, 3221225477, -2147483648, 4294967295, null]) {
     const d = full();
     attempt0(d).exitCode = ok;
@@ -269,7 +269,11 @@ test('integer bounds: exitCode -2147483648..4294967295 or null, assertions 0..1,
   const atLimit = full();
   attempt0(atLimit).assertions = { total: 1000000, passed: 1000000 };
   accepts(atLimit);
+  const unknown = full();
+  attempt0(unknown).assertions = null;
+  accepts(unknown);
   for (const bad of [
+    { total: null, passed: null },
     { total: 1000001, passed: 0 },
     { total: 1, passed: -1 },
     { total: 1.5, passed: 1 },

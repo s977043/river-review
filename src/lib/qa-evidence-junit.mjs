@@ -633,7 +633,7 @@ export function convertJunitToQaEvidence({
             startedAt: times[0],
             status,
             logRef: JUNIT_ARTIFACT_ID,
-            assertions: { total: 0, passed: 0 },
+            assertions: null,
             ...(command === undefined ? {} : { command }),
             exitCode: exitCode ?? null,
             exitCodeSource: exitCode === undefined ? EXIT_CODE_SOURCE : GIVEN_EXIT_CODE_SOURCE,

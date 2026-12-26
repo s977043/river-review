@@ -1,0 +1,39 @@
+{
+  "description": "A basis outside the vocabulary is reported on a NOT_RUN result too.",
+  "evidencePatch": [
+    {
+      "op": "set",
+      "path": "/verification/0/status",
+      "value": "NOT_RUN"
+    },
+    {
+      "op": "set",
+      "path": "/verification/0/attempts",
+      "value": []
+    },
+    {
+      "op": "set",
+      "path": "/verification/0/basis",
+      "value": "manual"
+    },
+    {
+      "op": "set",
+      "path": "/verification/0/notRunReason",
+      "value": "environment-unavailable"
+    }
+  ],
+  "expect": {
+    "globalReasonCodes": [],
+    "criteria": {
+      "AC-1": {
+        "reasonCodes": ["QA_VERIFICATION_NOT_PASS", "QA_VERIFICATION_BASIS_MISSING"],
+        "records": []
+      }
+    },
+    "projection": {
+      "total": 1,
+      "verified": 0,
+      "unverified": 1
+    }
+  }
+}
