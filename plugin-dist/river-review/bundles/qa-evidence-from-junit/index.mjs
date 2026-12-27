@@ -17097,7 +17097,8 @@ function normalizeMapping(mapping) {
     if (!valid) {
       return failure(
         'JUNIT_MAPPING_INVALID',
-        `Entries for ${acId} must be an array of test names or { "glob": "..." } objects`
+        `Entries for ${acId} (the array, or \`tests\` in the object form) must be an array of ` +
+          'test names or { "glob": "..." } objects'
       );
     }
     criteria.push({ acId, entries, expected: claims.expected, basis: claims.basis });
@@ -17386,16 +17387,21 @@ function convertJunitToQaEvidence({
       ? ` Missing startedAt for ${attemptsLeftOut} ${attemptsLeftOut === 1 ? 'AC' : 'ACs'}. Supply --started-at.`
       : '';
   const total = normalized.criteria.length;
+  const expectedWritten = normalized.criteria.filter(({ expected }) => expected).length;
+  // A given basis is not written for a SKIP / NOT_RUN AC, so count the results.
+  const basisWritten = verification.filter(({ basis }) => basis).length;
   // The name of a field that some ACs lack, with their number unless it is all of them.
-  const lacking = (name, isGiven) => {
-    const count = normalized.criteria.filter((criterion) => !isGiven(criterion)).length;
-    if (count === 0) return [];
-    return [count === total ? name : `${name} for ${count} of ${total} ACs`];
+  const lacking = (name, written) => {
+    if (written === total) return [];
+    return [written === 0 ? name : `${name} for ${total - written} of ${total} ACs`];
   };
-  const claimed = normalized.criteria.some(({ expected, basis }) => expected ?? basis);
+  const claimed = [
+    ...(expectedWritten > 0 ? ['expected values'] : []),
+    ...(basisWritten > 0 ? ['basis'] : []),
+  ];
   const unfilled = [
-    ...lacking('Expected values', ({ expected }) => expected !== undefined),
-    ...lacking('basis', ({ basis }) => basis !== undefined),
+    ...lacking('Expected values', expectedWritten),
+    ...lacking('basis', basisWritten),
     'assertions',
     ...(command === undefined || dropped.includes('command') ? ['command'] : []),
     ...(exitCode === undefined || dropped.includes('exit code') ? ['exit code'] : []),
@@ -17405,7 +17411,7 @@ function convertJunitToQaEvidence({
   gaps.unshift(
     `Converted from JUnit XML. ${unfilled.length > 1 ? `${unfilled.slice(0, -1).join(', ')} and ` : ''}` +
       `${unfilled.at(-1)} are not in JUnit and are left unfilled.` +
-      (claimed ? " The given expected values and basis are the caller's claims." : '') +
+      (claimed.length > 0 ? ` Self-reported by the caller: ${claimed.join(' and ')}.` : '') +
       missingTime +
       (dropped.length === 0
         ? ''

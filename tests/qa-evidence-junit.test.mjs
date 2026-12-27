@@ -842,7 +842,7 @@ describe('convertJunitToQaEvidence', () => {
     ]);
     assert.match(
       evidence.gaps.items[0],
-      /Expected values for 1 of 4 ACs, basis for 2 of 4 ACs, assertions, .* the caller's claims\./
+      /Expected values for 1 of 4 ACs, basis for 2 of 4 ACs, assertions, .* Self-reported by the caller: expected values and basis\./
     );
   });
 
@@ -852,6 +852,15 @@ describe('convertJunitToQaEvidence', () => {
       'AC-missing': { tests: ['none'], basis: 'verified' },
     });
     for (const result of evidence.verification) assert.equal('basis' in result, false);
+    assert.match(evidence.gaps.items[0], /Expected values, basis, assertions, /);
+    assert.doesNotMatch(evidence.gaps.items[0], /Self-reported/);
+
+    const mixed = convert(MIXED, {
+      'AC-pass': { tests: ['returns 200'], basis: 'verified' },
+      'AC-missing': { tests: ['none'], basis: 'verified' },
+    });
+    assert.match(mixed.evidence.gaps.items[0], /basis for 1 of 2 ACs/);
+    assert.match(mixed.evidence.gaps.items[0], /Self-reported by the caller: basis\./);
   });
 
   test('the object form with only tests converts as the array form', () => {
@@ -1308,6 +1317,20 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
     const again = run(argv);
     assert.equal(again.code, 1);
     assert.match(again.stderr, /Cannot write/);
+  });
+
+  test('expected.sourcePath is read and its sha256 written', () => {
+    const map = join(dir, 'map-source-ok.json');
+    const sourcePath = 'package.json';
+    const expected = { value: 'ok', source: 'sourced', sourcePath };
+    writeFileSync(map, JSON.stringify({ 'AC-1': { tests: ['x'], expected } }));
+    const { code, stdout } = run([
+      ...['--map', map, '--junit', junitPath, '--artifact-path', 'junit.xml'],
+      ...target,
+    ]);
+    assert.equal(code, 0);
+    const sha256 = createHash('sha256').update(readFileSync(sourcePath)).digest('hex');
+    assert.equal(JSON.parse(stdout).artifacts.refs[1].sha256, sha256);
   });
 
   test('an expected.sourcePath that cannot be read exits 1', () => {
