@@ -41,6 +41,22 @@ test('QA command documents map keys and keeps name disclosure opt-in', () => {
   assert.doesNotMatch(warning + JSON.stringify(evidence.gaps), /api > auth > returns 200/);
 });
 
+test('QA command writes every output under the chosen directory', () => {
+  const blocks = [...command.matchAll(/```bash\n([\s\S]*?)```/g)]
+    .map(([, block]) => block)
+    .join('');
+  assert.doesNotMatch(blocks, /\.river\/qa/);
+  assert.deepEqual(
+    [...blocks.matchAll(/(--[\w-]+)[= ]'<output dir>\/([\w-]+\.json)'/g)].map((m) => m.slice(1)),
+    [
+      ['--output', 'qa-evidence.json'],
+      ['--qa-evidence', 'qa-evidence.json'],
+      ['--qa-audit-output', 'qa-audit.json'],
+      ['--qa-completion-output', 'qa-completion.json'],
+    ]
+  );
+});
+
 for (const values of [
   {},
   { runner: 'unittest' },

@@ -1,6 +1,6 @@
 ---
 description: 'Beta QA flow: turn JUnit XML into QA evidence, audit it, and report the completion assessment'
-argument-hint: '--junit <file> --map <map.json> --tasks <file> [--entry review-qa|review-qa-only] [--started-at <RFC 3339>] [--command <string>] [--exit-code <integer>] [--runner <runner>] [--os <os>] [--repository <owner/name>]'
+argument-hint: '--junit <file> --map <map.json> --tasks <file> [--entry review-qa|review-qa-only] [--started-at <RFC 3339>] [--command <string>] [--exit-code <integer>] [--runner <runner>] [--os <os>] [--repository <owner/name>] [--out-dir <dir>]'
 allowed-tools: Read, Bash(echo:*), Bash(test -f:*), Bash(git rev-parse:*), Bash(git remote get-url:*), Bash(git status:*), Bash(date:*), Bash(mkdir -p:*), Bash(node:*)
 ---
 
@@ -16,7 +16,7 @@ allowed-tools: Read, Bash(echo:*), Bash(test -f:*), Bash(git rev-parse:*), Bash(
 | 引数                        | 必須 | 意味                                                                                                                      |
 | --------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------- |
 | `--junit <file>`            | 必須 | 利用者が実行したテストの JUnit XML                                                                                        |
-| `--map <map.json>`          | 必須 | AC とテストの対応表。例: `{"AC-1": ["suite > test name"], "AC-2": [{"glob": "login > *"}]}`                               |
+| `--map <map.json>`          | 必須 | AC とテストの対応表。例: `{"AC-1": ["suite > test name"], "AC-2": [{"glob": "login > *"}]}`。期待値などを書く形は表の下   |
 | `--tasks <file>`            | 必須 | GFM のタスク行（`- [ ]` / `- [x]`）で書いた tasks ファイル。無いと QA Flow は完了判定を出さずに止まる                     |
 | `--entry <name>`            | 任意 | `review-qa`（既定。変更のコードレビューも行う）か `review-qa-only`（コードレビューを行わない）                            |
 | `--started-at <RFC 3339>`   | 任意 | テストを実行した直前の時刻（タイムゾーン付き。例: `2026-12-11T01:02:03Z`）。対応する suite に使える時刻がない場合のみ使う |
@@ -25,8 +25,11 @@ allowed-tools: Read, Bash(echo:*), Bash(test -f:*), Bash(git rev-parse:*), Bash(
 | `--runner <runner>`         | 任意 | テスト実行時のランナー名                                                                                                  |
 | `--os <os>`                 | 任意 | テスト実行時の OS 名                                                                                                      |
 | `--repository <owner/name>` | 任意 | 証拠に書くリポジトリ名。省略時は `git remote get-url origin` から求める                                                   |
+| `--out-dir <dir>`           | 任意 | 出力先の親ディレクトリ。リポジトリの外も指定できる。省略時は `.river/qa`                                                  |
 
 `--map` は `<testcase name>` または外側から順に並べた `<testsuite name> > ... > <testcase name>` に照合する。区切りは前後に空白を入れた `>`。文字列は完全一致、`glob` はパターン一致で、`classname` は使わない。
+
+対応表の AC の値は、テストの配列の代わりに `{"tests": [...], "expected": {"value": "...", "source": "sourced", "sourcePath": "docs/spec.md"}, "basis": "verified"}` とも書ける。`tests` のほかは任意で、`source` は `sourced` / `reproduced` / `derived`、`basis` は `verified` / `explore` から選ぶ。どれも利用者の申告なので、このコマンドは対応表を書き換えず、無い値を推測で足さない。
 
 `--runner` と `--os` は個別に省略できる。実行記録から利用者が明示した値だけを変換器へ渡し、変換ホストから推測しない。値は証拠にそのまま残るため、秘密値を含む場合は処理を止める。
 
@@ -51,6 +54,7 @@ allowed-tools: Read, Bash(echo:*), Bash(test -f:*), Bash(git rev-parse:*), Bash(
   - `--exit-code`: `^-?[0-9]+$`
   - `--runner`、`--os`: 指定時は空白以外を含む 128 Unicode コードポイント以内の文字列。値を実行しない
   - `--entry`: `review-qa` か `review-qa-only`
+  - `--out-dir`: 空でなく、`-` と `~` のどちらでも始まらない（`-` は `river run` が拒否し、`~` はクォートの中で展開されない）。当てはまらなければ、`./` で始まるパスか絶対パスで渡し直すよう伝える
 
 ## 1. plugin root を求める
 
@@ -67,13 +71,19 @@ allowed-tools: Read, Bash(echo:*), Bash(test -f:*), Bash(git rev-parse:*), Bash(
 
 1. `git rev-parse HEAD` で 40 桁の revision を得る。失敗したら git リポジトリの中で実行するよう伝えて止まる。
 2. `--repository` が無ければ `git remote get-url origin` を実行し、`git@host:owner/name.git` や `https://host/owner/name(.git)` から `owner/name` を取り出す。取り出せない、または上の形に一致しなければ、利用者に `owner/name` を尋ねて止まる（推測で埋めない）。
-3. `git status --porcelain --untracked-files=no` の出力が空でなければ、追跡中のファイルに未コミットの変更があり、監査が `QA_TARGET_REVISION_UNOBSERVED` を付けることを先に伝える（止まらずに続ける）。
+3. `git status --porcelain --untracked-files=no` の出力が空でなければ、追跡中のファイルに未コミットの変更がある。変更のあるファイルを挙げ、次のどちらにするかを尋ねて止まる。このコマンドはコミットを作らない。
+   - 先にローカルコミットを作り、テストを実行し直してから、新しい JUnit XML で QA をやり直す（推奨）
+   - このまま続ける。すべての AC に `QA_TARGET_REVISION_UNOBSERVED` が付く。利用者がこちらを選んだとき、または呼び出しの時点で未コミットのまま続けるよう明示していたときだけ、次へ進む
 4. 開始時刻を推測したり現在時刻で補ったりしない。`--started-at` の有無だけで試行の欠落を判断せず、手順 4 の変換結果を確認する。
 5. `--junit` がリポジトリの外にあるときは、そのファイルがあるディレクトリの絶対パスを `<junit dir>` とし、手順 4 と手順 5 で使う。`<junit dir>` がリポジトリを含む（`../junit.xml` など）ときは、`river run` が出力先を拒否するので、JUnit XML をリポジトリの外の専用ディレクトリに移して渡し直すよう伝えて止まる。
 
 ## 3. 出力先を作る
 
-`date -u +%Y%m%dT%H%M%SZ` の出力を `<timestamp>` として、`mkdir -p .river/qa/<timestamp>` を実行する。以下の出力はすべてこの中に書く。どのファイルもまだ存在しないパスであること（変換スクリプトと `river run` は既存のファイルを上書きしない）。証拠には `--command` の値がそのまま入るので、`.river/qa/` はコミットしないよう利用者に伝える。
+`date -u +%Y%m%dT%H%M%SZ` の出力を `<timestamp>` とし、`<output dir>` を、`--out-dir` があれば `<out-dir>/<timestamp>`、無ければ `.river/qa/<timestamp>` とする。
+
+`<junit dir>` があるときは、`<output dir>` と `<junit dir>` を絶対パスにして比べる。`<output dir>` が `<junit dir>` の配下なら、`river run` が出力先を拒否するので、ディレクトリを作らずに止まり、別の `--out-dir` を渡すか、JUnit XML を専用のディレクトリに移すよう伝える。
+
+`mkdir -p '<output dir>'` を実行する。以下の出力はすべてこの中に書く。どのファイルもまだ存在しないパスであること（変換スクリプトと `river run` は既存のファイルを上書きしない）。証拠には `--command` の値がそのまま入るので、リポジトリの中に書くときは、出力をコミットしないよう利用者に伝える。
 
 ## 4. 証拠を作る
 
@@ -83,7 +93,7 @@ node '<plugin root>/bundles/qa-evidence-from-junit/index.mjs' --map='<map.json>'
   --repository='<owner/name>' --revision='<HEAD の 40 桁>' \
   [--started-at='<RFC 3339>'] [--command='<command>'] [--exit-code='<integer>'] \
   [--runner='<runner>'] [--os='<os>'] \
-  --output='.river/qa/<timestamp>/qa-evidence.json'
+  --output='<output dir>/qa-evidence.json'
 ```
 
 - `--junit` は、リポジトリ内のファイルならリポジトリのルートからの相対パスで渡す。そのまま証拠の artifact のパスになる。リポジトリの外にあるときだけ `--artifact-root` と `--artifact-path` を付ける
@@ -98,12 +108,12 @@ node '<plugin root>/bundles/qa-evidence-from-junit/index.mjs' --map='<map.json>'
 
 ```bash
 node '<plugin root>/scripts/plugin-river.mjs' run . \
-  --qa-evidence '.river/qa/<timestamp>/qa-evidence.json' \
+  --qa-evidence '<output dir>/qa-evidence.json' \
   [--qa-artifacts '<junit dir>'] \
-  --qa-audit-output '.river/qa/<timestamp>/qa-audit.json' \
+  --qa-audit-output '<output dir>/qa-audit.json' \
   --entry '<entry>' \
   --artifact 'tasks=<tasks>' \
-  --qa-completion-output '.river/qa/<timestamp>/qa-completion.json'
+  --qa-completion-output '<output dir>/qa-completion.json'
 ```
 
 - `--qa-artifacts` は、JUnit がリポジトリの外にある（手順 4 で `--artifact-root=artifacts` を付けた）ときだけ付ける。付けないと監査が JUnit を見つけられず、`QA_ARTIFACT_UNRESOLVED` になる
@@ -120,6 +130,6 @@ node '<plugin root>/scripts/plugin-river.mjs' run . \
 4. **完了判定**: `state` と理由コード、`unsupportedClaims` の件数。stderr の `QA completion` 行も添える
 5. **次の行動**: stderr の `QA evidence audit next steps:` の各行を、理由コードごとに 1 行ずつ日本語にする
 6. **注記**: 初版では、どの AC も `verified: true` にならないのは設計どおりである（AC の母集団を渡す経路が無く、QA の実行者と監査の独立性が常に `unknown` のため）。完了判定が `COMPLETE` / `INCOMPLETE` ではなく `UNVERIFIED` などになるのも同じ理由である
-7. **出力の場所**: `.river/qa/<timestamp>/` の 3 ファイル
+7. **出力の場所**: `<output dir>` の 3 ファイル。`--out-dir` を省いたときは、不要になったら消すためのコマンド `rm -r '.river/qa/<timestamp>'` を 1 行添える（このコマンドは実行しない）
 
 最後に 1 行だけ、「試してうまくいかなかった点や分かりにくかった点があれば、短く教えてください」と尋ねる。答えはどこにも送らない。
