@@ -7,7 +7,7 @@ River Review でもっとも利用頻度が高い 4 レビューを Flow とし�
 - entry map スキーマ: `schemas/flow-entry-map.schema.json`（本 Issue で追加）
 - Flow の実体: `flows/*.flow.json`（core 4 本 + #2017 の上流 4 本 + ADR-017 の QA 2 本 = 計 10 本）
 - Review Intent の実体: `flows/intents/*.intent.json`（本 Issue で core 4 本。#2017 の上流 4 本と ADR-017 の QA 2 本を加えて計 10 本）
-- QA の 2 入口: `review-qa-only`（QA Only、Flow `qa-only-review`）と `review-qa`（Review + QA、Flow `qa-review`）。Experimental で、QA evidence の入力配線は未実装
+- QA の 2 入口: `review-qa-only`（QA Only、Flow `qa-only-review`）と `review-qa`（Review + QA、Flow `qa-review`）。Beta で、QA evidence を渡せるのは `river run --qa-evidence … --entry` だけ（`river review plan` / `river review exec` の `--entry` は pin を記録するだけ）
 - entry map の実体: `flows/entry-map.json`
 - 検証: `tests/flow-definitions.test.mjs`
 - 上流 4 Flow（#2017）: `docs/development/upstream-review-flows.md`。**本ドキュメントの表は core 4 Flow だけを載せる**。上流 4 入口と QA 2 入口を含む全 10 入口の正本は `flows/entry-map.json` であり、上流側の表は上記の別ドキュメントにある

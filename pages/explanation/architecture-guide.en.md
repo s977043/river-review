@@ -10,7 +10,7 @@ River Review (RR) is an open-source framework for reviewing AI-assisted developm
 
 - Start reviewing with the [quickstart](../guides/quickstart.en.md) and the [two-stage review gate](../guides/two-stage-review-gate.en.md).
 - Understand the design through the [concept](./concept.en.md), [Judgment Placement](./judgment-placement.en.md), and the [architecture](./river-architecture.en.md).
-- Set up verification with the [double-check guide](../guides/w-check.en.md) and [QA Evidence (Experimental)](../guides/plugin/qa-evidence.en.md).
+- Set up verification with the [double-check guide](../guides/w-check.en.md) and [QA Evidence (Beta)](../guides/plugin/qa-evidence.en.md).
 - Develop team standards with the [skill showcase](../guides/representative-skills.en.md), the [skill authoring guide](../guides/write-a-skill.en.md), and the [skill lifecycle](./skill-lifecycle.en.md).
 
 Follow the linked references for command arguments, stability, schemas, and supported environments.
@@ -82,11 +82,11 @@ See [phase-specific reviews](../guides/run-phase-specific-review.en.md), [skill 
 
 Review identifies issues, evidence, and risks in an artifact. QA execution checks observed behavior against acceptance criteria. A QA Evidence audit checks the supplied evidence for gaps and inconsistencies.
 
-### Experimental feature boundaries
+### Beta and Experimental feature boundaries
 
 The initial [QA Evidence](../guides/plugin/qa-evidence.en.md) release can establish neither the complete set of acceptance criteria nor the independence of the QA executor. Consequently, no criterion is marked verified and the completion judgment can be `UNVERIFIED`. Artifact references resolve only on macOS 11 or later. The GitHub Action does not pass QA inputs. QA audits and completion judgments leave review scores, gates, and exit codes unchanged.
 
-Review Coverage is also Experimental and observe-only. A review with no findings can still have incomplete coverage.
+Review Coverage is Experimental and observe-only. A review with no findings can still have incomplete coverage.
 
 Accepting evidence, observing a reported test pass, verifying a criterion, and approving a change are separate decisions. Keep unexecuted checks and unavailable logs recorded as unverified.
 

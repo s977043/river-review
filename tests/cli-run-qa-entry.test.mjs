@@ -1,4 +1,4 @@
-// `river run --qa-evidence … --entry <QA entry>` (ADR-017 D6, Experimental): once the audit is
+// `river run --qa-evidence … --entry <QA entry>` (ADR-017 D6, Beta): once the audit is
 // written the QA Flow runs with the QA completion capability and the task judge derived from
 // `--artifact tasks=<file>`, and prints its result to stderr. Review + QA leaves the review
 // output, the audit file and the exit code as the run without `--entry` produces them; QA Only

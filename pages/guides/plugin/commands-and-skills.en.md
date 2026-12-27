@@ -14,16 +14,16 @@ This page lists what the plugin distributes. The distribution manifests are `.cl
 
 The eight entries registered under `commands` in `.claude-plugin/plugin.json`. Descriptions summarize the frontmatter `description` of each `commands/*.md`.
 
-| Command                      | What it does                                                                                                                                   |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/river-review:setup-team`   | Create `.river/rules.md`, confirm the plugin install, and check the integration mode                                                           |
-| `/river-review:review-local` | Review uncommitted changes, or the branch diff against the default branch when nothing is uncommitted                                          |
-| `/river-review:review-team`  | Parallel multi-role review merged with consensusLevel and a Tech Lead report                                                                   |
-| `/river-review:challenge`    | Pre-mortem, war-game, and logic-torturing analysis on current changes                                                                          |
-| `/river-review:skill`        | Load the best-matching skill doc from `skills/` and apply it to the current task                                                               |
-| `/river-review:check`        | Pre-review check: run lint/tests and summarize failures and risks                                                                              |
-| `/river-review:pr`           | Draft a review-ready PR description from a template                                                                                            |
-| `/river-review:qa`           | Experimental. Build QA evidence from JUnit XML, run the audit and the completion assessment, and summarize them ([steps](./qa-evidence.en.md)) |
+| Command                      | What it does                                                                                                                           |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `/river-review:setup-team`   | Create `.river/rules.md`, confirm the plugin install, and check the integration mode                                                   |
+| `/river-review:review-local` | Review uncommitted changes, or the branch diff against the default branch when nothing is uncommitted                                  |
+| `/river-review:review-team`  | Parallel multi-role review merged with consensusLevel and a Tech Lead report                                                           |
+| `/river-review:challenge`    | Pre-mortem, war-game, and logic-torturing analysis on current changes                                                                  |
+| `/river-review:skill`        | Load the best-matching skill doc from `skills/` and apply it to the current task                                                       |
+| `/river-review:check`        | Pre-review check: run lint/tests and summarize failures and risks                                                                      |
+| `/river-review:pr`           | Draft a review-ready PR description from a template                                                                                    |
+| `/river-review:qa`           | Beta. Build QA evidence from JUnit XML, run the audit and the completion assessment, and summarize them ([steps](./qa-evidence.en.md)) |
 
 ## Agent (Claude Code)
 

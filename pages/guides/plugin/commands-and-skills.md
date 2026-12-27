@@ -14,16 +14,16 @@
 
 `.claude-plugin/plugin.json` の `commands` に登録された 8 件です。説明は各 `commands/*.md` の frontmatter `description` を要約しています。
 
-| コマンド                     | 内容                                                                                                       |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `/river-review:setup-team`   | `.river/rules.md` の作成、プラグイン導入の確認、統合モードの確認                                           |
-| `/river-review:review-local` | 未コミットの変更をレビューし修正案を出す。未コミットの変更がなければ既定ブランチとの差分が対象             |
-| `/river-review:review-team`  | 複数ロールの並列レビューを consensusLevel と Tech Lead レポートで統合する                                  |
-| `/river-review:challenge`    | 現在の変更に pre-mortem / war-game / logic-torturing の敵対的分析をかける                                  |
-| `/river-review:skill`        | `skills/` から最も合うスキル文書を読み込み、現在のタスクに適用する                                         |
-| `/river-review:check`        | レビュー前に lint / test を実行し、失敗とリスクを要約する                                                  |
-| `/river-review:pr`           | テンプレートに沿ってレビュー可能な PR 本文を下書きする                                                     |
-| `/river-review:qa`           | Experimental。JUnit XML から QA の証拠を作り、監査と完了判定を実行して要約する（[手順](./qa-evidence.md)） |
+| コマンド                     | 内容                                                                                               |
+| ---------------------------- | -------------------------------------------------------------------------------------------------- |
+| `/river-review:setup-team`   | `.river/rules.md` の作成、プラグイン導入の確認、統合モードの確認                                   |
+| `/river-review:review-local` | 未コミットの変更をレビューし修正案を出す。未コミットの変更がなければ既定ブランチとの差分が対象     |
+| `/river-review:review-team`  | 複数ロールの並列レビューを consensusLevel と Tech Lead レポートで統合する                          |
+| `/river-review:challenge`    | 現在の変更に pre-mortem / war-game / logic-torturing の敵対的分析をかける                          |
+| `/river-review:skill`        | `skills/` から最も合うスキル文書を読み込み、現在のタスクに適用する                                 |
+| `/river-review:check`        | レビュー前に lint / test を実行し、失敗とリスクを要約する                                          |
+| `/river-review:pr`           | テンプレートに沿ってレビュー可能な PR 本文を下書きする                                             |
+| `/river-review:qa`           | Beta。JUnit XML から QA の証拠を作り、監査と完了判定を実行して要約する（[手順](./qa-evidence.md)） |
 
 ## エージェント（Claude Code）
 

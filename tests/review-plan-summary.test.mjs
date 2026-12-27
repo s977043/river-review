@@ -50,12 +50,12 @@ describe('formatReviewPlanSummaryMarkdown (#802 Phase 3)', () => {
     const base = { status: 'ok', phase: 'midstream', plan: { plannerMode: 'off' } };
     const pinned = (entry, id) => ({ ...base, flow: { entry, id, version: '1', sha256: 'x' } });
     const qa = formatReviewPlanSummaryMarkdown(pinned('review-qa-only', 'qa-only-review'));
-    assert.match(qa, /## QA Flow \(Experimental\)/);
+    assert.match(qa, /## QA Flow \(Beta\)/);
     assert.match(qa, /Entry: `review-qa-only` \(`qa-only-review`\)/);
     assert.match(qa, /no QA completion is assessed here/);
     assert.match(
       formatReviewPlanSummaryMarkdown(pinned('review-qa', 'qa-review')),
-      /## QA Flow \(Experimental\)/
+      /## QA Flow \(Beta\)/
     );
     assert.equal(
       formatReviewPlanSummaryMarkdown(pinned('review-task', 'task-completion-review')),

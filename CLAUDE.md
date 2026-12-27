@@ -90,7 +90,7 @@ When a retrospective identifies a recurring mistake or missing guardrail, follow
 | `/challenge`             | Adversarial review (pre-mortem, war game)                                                               |
 | `/review-team`           | Parallel multi-role review with consensusLevel and Tech Lead report                                     |
 | `/setup-team`            | Set up River Review in a project (`.river/rules.md`, plugin install, integration mode)                  |
-| `/qa`                    | Experimental QA flow: turn JUnit XML into QA evidence, audit it, and report the completion assessment   |
+| `/qa`                    | Beta QA flow: turn JUnit XML into QA evidence, audit it, and report the completion assessment           |
 | `/propose-issue`         | Research codebase before creating an issue, then fact-check the issue body's claims                     |
 | `/plan-merge-order`      | Plan merge order for multiple PRs to minimize rebase cost                                               |
 | `/preflight`             | Verify tasks are not obsolete or in parallel before work                                                |

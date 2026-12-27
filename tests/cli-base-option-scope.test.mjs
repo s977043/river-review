@@ -336,7 +336,7 @@ describe('#2054 --entry command-scoped allowlist', () => {
       .map((abs) => relative(REPO_ROOT, abs).split('\\').join('/'))
       .sort();
     // src/cli/parse/options.mjs は上と同じ理由で parse 層の一部。
-    // run と run-qa-completion は ADR-017 T12 B2 の `run --entry <QA entry>`（Experimental）。
+    // run と run-qa-completion は ADR-017 T12 B2 の `run --entry <QA entry>`（Beta）。
     assert.deepEqual(readers, [
       'src/cli.mjs',
       'src/cli/commands/review.mjs',

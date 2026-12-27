@@ -1,10 +1,10 @@
-# プラグインから QA の証拠を監査する（Experimental）
+# プラグインから QA の証拠を監査する（Beta）
 
 自分で実行した QA の結果を JSON の証拠にまとめ、River Review に監査させる手順です。インストールした Claude Code / Codex プラグインから、同梱の CLI（`river run`）を実行します。フラグの受理条件と挙動の正本は [Runner CLI リファレンス](../../reference/runner-cli-reference.md#qa-evidence) です。
 
 ## 前提
 
-- Experimental の機能であり、予告なく形式を変えることがある（ADR-017）
+- Beta の機能であり、証拠の形式とフラグはマイナーバージョンで変わることがある。監査結果と完了判定のファイル形式は Experimental で、予告なく変わることがある（[安定度の定義](../../reference/stable-interfaces.md)）
 - 初版では、どの受け入れ条件（AC）も verified にならない。AC の母集団を渡す経路が無く、QA の実行者と監査の独立性が常に `unknown` だからである。得られるのは、証拠の不足・矛盾・古い revision の指摘と残余リスクである。完了判定は `COMPLETE` と `INCOMPLETE` のどちらにもならず、`UNVERIFIED` などになる
 - 証拠が参照する artifact（ログなど）を読むのは macOS 11 以降だけである。他の OS では参照が解決されず（unresolved）、その AC は verified に数えない
 - Node 22 で動作を確認している。node_modules は不要である
