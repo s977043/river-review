@@ -81,16 +81,16 @@ hook の動作条件は [更新・無効化・アンインストール](https://
 
 得られるもの（プラグイン名で名前空間化されます）:
 
-- コマンド: `/river-review:setup-team` / `/river-review:review-local` / `/river-review:review-team` / `/river-review:challenge`。`/river-review:skill` / `/river-review:check` / `/river-review:pr` / `/river-review:qa`（Experimental）。
+- コマンド: `/river-review:setup-team` / `/river-review:review-local` / `/river-review:review-team` / `/river-review:challenge`。`/river-review:skill` / `/river-review:check` / `/river-review:pr` / `/river-review:qa`（Beta）。
 - スキル: `river-review`（オーケストレーター） / `river-review-code` / `river-review-security` / `river-review-security-audit`。`river-review-performance` / `river-review-architecture` / `river-review-testing` / `river-review-frontend`。`river-review-docs` / `adversarial-review` / `review-team` / `unknown-coverage-review`。
 
 スキルは `/river-review:<skill-name>` で呼び出せます。Codex はスキルだけを配布します。それぞれの内容は [コマンド・エージェント・スキル](https://river-review.the3396.com/guides/plugin/commands-and-skills/) にまとめています。
 
 スキルを追加する前に、[Starter Cookbook](https://river-review.the3396.com/guides/starter-cookbook/) で既存の観点を試してください。プロジェクト固有の基準は [Skill作成チュートリアル](https://river-review.the3396.com/tutorials/creating-your-first-skill/) に沿って作成できます。
 
-## QA の証拠を監査する（Experimental）
+## QA の証拠を監査する（Beta）
 
-River Review は QA を実行しません。Host（利用者やエージェント）が実行した QA の結果を証拠 JSON として受け取り、不足・矛盾・古い revision を監査します（[ADR-017](docs/adr/017-qa-evidence-intake.md)）。Experimental の機能であり、形式は予告なく変わることがあります。
+River Review は QA を実行しません。Host（利用者やエージェント）が実行した QA の結果を証拠 JSON として受け取り、不足・矛盾・古い revision を監査します（[ADR-017](docs/adr/017-qa-evidence-intake.md)）。Beta の機能であり、証拠の形式はマイナーバージョンで変わることがあります。監査結果と完了判定のファイル形式は Experimental で、予告なく変わることがあります。
 
 Claude Code では `/river-review:qa` から試せます。変換スクリプトと CLI はプラグインに同梱しています。現時点では AC の母集団を渡す経路が無いため、どの AC も verified になりません。コマンド、出力の読み方、制限は [プラグインから QA の証拠を監査する](https://river-review.the3396.com/guides/plugin/qa-evidence/) を参照してください。
 

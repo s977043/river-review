@@ -185,6 +185,16 @@ QA 証拠の JSON は、利用者が作る入力です。River Review はこれ�
 
 新しく追加する schema と skill は Experimental とし、`pages/reference/stable-interfaces.md`（ja / en）に登録します。
 Experimental の間は、予告なく形式を変えることがあります。
+
+2026-12-27 に、次の 3 つを Beta へ上げました。ラベルの意味は `pages/reference/stable-interfaces.md` にあります。
+
+- QA 証拠の schema（`schemas/qa-evidence.schema.json`）
+- `river run` の QA 用フラグと QA の entry
+- `/river-review:qa` コマンド
+
+それ以外（監査結果ファイルと完了判定ファイルの形式、QA 計画の schema、QA 証拠を読む skill）は Experimental のままです。
+判定の規則は変えていません。QA 証拠だけで AC が verified になることは、引き続きありません。
+
 Review Only の出力・Gate・終了コードは変えません。
 QA 証拠の渡し方（CLI の引数か、ファイルの規定位置か）は、入力の配線を行う PR で決めます。
 
@@ -271,7 +281,10 @@ Claude Code と Codex の両方で使えるようにするため、手順 5 で�
 - 両プラグインをインストールした状態で、QA 証拠の有無、差分 0 件、読み取りだけの環境の各場合に、同じ判定と理由が出ることを確かめる
 
 条件 1・2 の CI 検証は、ローカル CLI の経路では済んでいます。GitHub Action の経路は未検証です（§Status）。
-手順 5 のうち GitHub Action への配布は Accepted の対象外です。手順 6 の公開リポジトリでの試行は、結果の記録がまだありません。
+手順 5 のうち GitHub Action への配布は Accepted の対象外です。手順 6 の公開リポジトリでの試行は、2026-12-26 に `s977043/plangate` の 2 タスクで行いました。
+どちらも証拠は受理され（`accepted: true`）、verified の AC は 0 件、完了判定は `UNVERIFIED` でした。
+試行では変換器とランチャーを直接実行し、entry は `review-qa-only` だけを使いました。`/river-review:qa` コマンドと `review-qa` は、この試行では動かしていません。
+この結果を受けて、`assertions` に不明（`null`）を許し、未実行の検証に `basis` を求めないように必須欄を見直しました（#3228）。
 
 ## Consequences
 

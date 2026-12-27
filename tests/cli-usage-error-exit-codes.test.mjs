@@ -260,7 +260,7 @@ const CONTRACTS = {
 // 同じ PR のレビュー対応で `--qa-audit-output` の値欠落・`--estimate` との併用・
 // 読めない証拠ファイル（ハンドラがレビュー前に exit 1。exit 2 は --warn-on 専用）の
 // 3 形を足し、C3 が 185 -> 188 になった。
-// ADR-017 T12 B2 で `run --entry <QA entry>`（Experimental）と `--qa-completion-output` を
+// ADR-017 T12 B2 で `run --entry <QA entry>`（Beta）と `--qa-completion-output` を
 // 新設し、QA 以外の entry・`--qa-evidence` なし・`--entry` なしの出力先・出力先の値欠落・
 // `doctor` の 5 形を追加して C3 が 188 -> 193 になった。BEFORE（origin/main ed0c547c）でも
 // 5 形すべて exit 1（`--entry` は allowlist、`--qa-completion-output` は未知オプション）で、
@@ -2223,7 +2223,7 @@ const VALID_CASES = [
     command: 'run',
     target: '.',
   },
-  // ADR-017 T12 B2: `run --entry <QA entry>`（Experimental）と `--qa-completion-output`（両語順）。
+  // ADR-017 T12 B2: `run --entry <QA entry>`（Beta）と `--qa-completion-output`（両語順）。
   {
     argv: [
       'run',

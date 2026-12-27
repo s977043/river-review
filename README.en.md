@@ -81,16 +81,16 @@ Latest release: [v1.150.1](https://github.com/s977043/river-review/releases/late
 
 What you get (namespaced by plugin name):
 
-- Commands: `/river-review:setup-team`, `/river-review:review-local`, `/river-review:review-team`, `/river-review:challenge`, `/river-review:skill`, `/river-review:check`, `/river-review:pr`, `/river-review:qa` (Experimental QA evidence audit)
+- Commands: `/river-review:setup-team`, `/river-review:review-local`, `/river-review:review-team`, `/river-review:challenge`, `/river-review:skill`, `/river-review:check`, `/river-review:pr`, `/river-review:qa` (Beta QA evidence audit)
 - Skills: the orchestrator `river-review` plus `river-review-code`, `river-review-security`, `river-review-security-audit`, `river-review-performance`, `river-review-architecture`, `river-review-testing`, `river-review-frontend`, `river-review-docs`, `adversarial-review`, `review-team`, and `unknown-coverage-review`
 
 Invoke a Skill as `/river-review:<skill-name>`. The Codex plugin distributes Skills only. [Commands, agents, and skills](https://river-review.the3396.com/guides/plugin/commands-and-skills.en/) describes each one.
 
 Before authoring custom Skills, try the [Starter Cookbook](https://river-review.the3396.com/guides/starter-cookbook.en/). Follow [Creating your first Skill](https://river-review.the3396.com/tutorials/creating-your-first-skill.en/) when your team needs a new review criterion.
 
-## Audit QA evidence (Experimental)
+## Audit QA evidence (Beta)
 
-River Review does not run QA. It takes the results of QA that the host (you or your agent) ran, as an evidence JSON, and audits it for missing evidence, contradictions, and stale revisions ([ADR-017](docs/adr/017-qa-evidence-intake.md)). The feature is Experimental, and its format may change without notice.
+River Review does not run QA. It takes the results of QA that the host (you or your agent) ran, as an evidence JSON, and audits it for missing evidence, contradictions, and stale revisions ([ADR-017](docs/adr/017-qa-evidence-intake.md)). The feature is Beta, and the evidence format may change in minor versions. The formats of the audit result and completion assessment files are Experimental and may change without notice.
 
 In Claude Code, try it with `/river-review:qa`. The plugin bundles the converter and the CLI. For now there is no way to pass the population of acceptance criteria, so no criterion is verified. For the commands, how to read the output, and the limits, see [Audit QA evidence from the plugin](https://river-review.the3396.com/guides/plugin/qa-evidence.en/).
 

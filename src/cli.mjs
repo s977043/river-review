@@ -171,15 +171,17 @@ Options:
   --plan-feedback-workdir <dir>   Source task directory with plan.md and review-questions.json
   --plan-feedback-task <TASK>     TASK-XXXX; all three flags must be supplied
                                   (not with --estimate)
-  --qa-evidence <file>       (run, Experimental) QA evidence JSON to audit (ADR-017)
+  --qa-evidence <file>       (run, Beta) QA evidence JSON to audit (ADR-017)
   --qa-artifacts <dir>       Second root for artifacts the evidence refers to (root: artifacts)
   --qa-audit-output <file>   File that receives the audit result; required with --qa-evidence.
+                             The file format is Experimental.
                              Accepted evidence is passed, redacted, to skills that read the
                              qaEvidence context; their findings go to this file (skillFindings),
                              not to the review issues, score or gate.
                              Input/output errors stop the run with exit 1
-  --qa-completion-output <file>  (run --entry, Experimental) File that receives the QA
+  --qa-completion-output <file>  (run --entry, Beta) File that receives the QA
                              completion assessment, created only when one is assessed.
+                             The file format is Experimental.
                              A refused path stops the run with exit 1 before the review;
                              the assessment itself never changes the exit code
   --format <mode>   (review) Output format for review plan|exec|verify|route: text|markdown|json. Takes
@@ -197,7 +199,7 @@ Options:
                     (review-plan|review-task|review-final|... from the entry map).
                     Adds flow and evidenceRequirements to the artifact; review exec also
                     records the Flow's per-step outcomes as steps. No other output changes.
-                    (run, Experimental) Only a QA entry (review-qa-only|review-qa), with
+                    (run, Beta) Only a QA entry (review-qa-only|review-qa), with
                     --qa-evidence: runs that QA Flow and prints its completion result to
                     stderr. review-qa reviews as run does without --entry (output and exit
                     code unchanged); review-qa-only selects no skill, reviews nothing, prints
@@ -398,7 +400,7 @@ const BASE_CONSUMING_SURFACES = new Set([
  * an unknown option on all of them), so dropping it restores the previous
  * behavior exactly.
  *
- * `run` (ADR-017 D6, Experimental) reads it only for a QA entry with `--qa-evidence`
+ * `run` (ADR-017 D6, Beta) reads it only for a QA entry with `--qa-evidence`
  * (`checkRunQaEntry`), and runs that QA Flow with the QA completion capability once the
  * audit is written (`src/cli/commands/run.mjs`).
  *
@@ -1838,7 +1840,7 @@ const QA_ONLY_REFUSED_OPTIONS = [
 ];
 
 /**
- * `run --entry` (ADR-017 D6, Experimental): only a QA entry, only with the QA evidence flags
+ * `run --entry` (ADR-017 D6, Beta): only a QA entry, only with the QA evidence flags
  * (which come as a pair), `--qa-completion-output` only with it, and QA Only without the flags
  * only a review reads. The entry is read through the single Flow reader, as `--entry` itself is
  * validated (`src/cli/parse/options.mjs`): when the Flow assets cannot be read, the handler

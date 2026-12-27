@@ -1,10 +1,10 @@
 ---
-description: 'Experimental QA flow: turn JUnit XML into QA evidence, audit it, and report the completion assessment'
+description: 'Beta QA flow: turn JUnit XML into QA evidence, audit it, and report the completion assessment'
 argument-hint: '--junit <file> --map <map.json> --tasks <file> [--entry review-qa|review-qa-only] [--started-at <RFC 3339>] [--command <string>] [--exit-code <integer>] [--runner <runner>] [--os <os>] [--repository <owner/name>]'
 allowed-tools: Read, Bash(echo:*), Bash(test -f:*), Bash(git rev-parse:*), Bash(git remote get-url:*), Bash(git status:*), Bash(date:*), Bash(mkdir -p:*), Bash(node:*)
 ---
 
-自分で実行したテストの JUnit XML を QA の証拠（`schemas/qa-evidence.schema.json`）に変換し、River Review に監査と完了判定をさせて、結果を日本語で要約する。Experimental の機能である（ADR-017）。手順と出力の詳細は River Review の公開ドキュメント「プラグインから QA の証拠を監査する」にある。
+自分で実行したテストの JUnit XML を QA の証拠（`schemas/qa-evidence.schema.json`）に変換し、River Review に監査と完了判定をさせて、結果を日本語で要約する。Beta の機能である（ADR-017）。監査結果と完了判定のファイル形式は Experimental である。手順と出力の詳細は River Review の公開ドキュメント「プラグインから QA の証拠を監査する」にある。
 
 - このコマンドはテストを実行しない。テストは利用者が先に実行し、JUnit XML を用意しておく
 - 外部へは何も送らない（ネットワークを使うのは `--entry review-qa` のコードレビューが LLM を呼ぶ設定のときだけで、それは `river run` の通常の挙動である）

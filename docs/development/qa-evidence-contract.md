@@ -2,7 +2,7 @@
 
 ## Status
 
-**Stability: Experimental.** 本メモが正本で、`schemas/qa-evidence.schema.json` はその構造の検査にあたる。schema は `pages/reference/stable-interfaces.md`（ja / en）に Experimental として登録済み。決定論の検証モジュールは `src/lib/qa-evidence.mjs`、証拠の雛形と JUnit XML からの変換は `src/lib/qa-evidence-junit.mjs`（§13）にある。
+**Stability: Beta.** 監査結果ファイル・完了判定ファイル・QA 計画（§11）の形式は Experimental。本メモが正本で、`schemas/qa-evidence.schema.json` はその構造の検査にあたる。schema は `pages/reference/stable-interfaces.md`（ja / en）に Beta として登録済み。決定論の検証モジュールは `src/lib/qa-evidence.mjs`、証拠の雛形と JUnit XML からの変換は `src/lib/qa-evidence-junit.mjs`（§13）にある。
 本文の行番号（`:NN`）は main `e78b5234` 時点の値を示す。
 
 ADR-017（`docs/adr/017-qa-evidence-intake.md`）の D3・D5 を具体化する。用語は ADR-017 の「用語」節に従う。
@@ -411,7 +411,7 @@ Flow には `executeFlow` の `capabilities['evaluate-completion']` として注
 
 現状の配線:
 
-- capability を注入する呼び出し元は `river run --qa-evidence … --entry <QA entry>`（ADR-017 D6、Experimental）だけである。QA Flow（`qa-only-review` / `qa-review`）に限って注入し、completion-judge の task の部分は §8.3.2 のタスク記録から作る（`src/cli/commands/run-qa-completion.mjs`）
+- capability を注入する呼び出し元は `river run --qa-evidence … --entry <QA entry>`（ADR-017 D6、Beta）だけである。QA Flow（`qa-only-review` / `qa-review`）に限って注入し、completion-judge の task の部分は §8.3.2 のタスク記録から作る（`src/cli/commands/run-qa-completion.mjs`）
 - `review exec` は引き続き `capabilities: {}` を渡す（`src/cli/commands/review.mjs:295`）
 
 QA artifact の hash の確定順序:
