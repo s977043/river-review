@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { printExplain } from '../src/cli.mjs';
+import { printMarkdownReport, printPlan } from '../src/cli/render.mjs';
 
 function capture(result) {
   const lines = [];
@@ -60,4 +61,19 @@ test('does not throw when plan is missing entirely (#1144 gemini)', () => {
   // result.plan undefined → printExplain must not crash (formatPlan defaults).
   const out = capture({ configSource: 'default' });
   assert.match(out, /Selected skills \(0\)/);
+});
+
+test('every human-readable listing names the skills kept only for their gate command', (t) => {
+  const plan = { ...planWith(['s1']), prunedGateSkills: [{ metadata: { id: 'gate-skill' } }] };
+  const line = /Left out by the planner, kept for the gate command \(1\): gate-skill/;
+  assert.match(capture({ plan }), line);
+  assert.doesNotMatch(capture({ plan: planWith(['s1']) }), /Left out by the planner/);
+
+  const log = t.mock.method(console, 'log', () => {});
+  const printed = () => log.mock.calls.map((call) => call.arguments[0]).join('\n');
+  printPlan(plan);
+  assert.match(printed(), line);
+  log.mock.resetCalls();
+  printMarkdownReport({ plan, comments: [], findings: [] }, 'midstream');
+  assert.match(printed(), /ゲートのコマンドの対象に残るスキル \(1\)\*\*\n\n- `gate-skill`/);
 });
