@@ -122,9 +122,9 @@ river run . --dry-run --output html \
 
 検証を通った後の終了コードは、フラグを付けない `river run` と同じです。
 
-## `--qa-evidence` フラグ（Experimental） {#qa-evidence}
+## `--qa-evidence` フラグ（Beta） {#qa-evidence}
 
-利用者が自分で実行した QA の証拠（`schemas/qa-evidence.schema.json` の形式の JSON）を受け取り、決定論の検証モジュール（`src/lib/qa-evidence.mjs` の `auditQaEvidence`）で監査した結果をファイルへ書き出します。方針は ADR-017、各欄の扱いは `docs/development/qa-evidence-contract.md` が正本です。Experimental のため、予告なく形式を変えることがあります。
+利用者が自分で実行した QA の証拠（`schemas/qa-evidence.schema.json` の形式の JSON）を受け取り、決定論の検証モジュール（`src/lib/qa-evidence.mjs` の `auditQaEvidence`）で監査した結果をファイルへ書き出します。方針は ADR-017、各欄の扱いは `docs/development/qa-evidence-contract.md` が正本です。フラグと証拠の形式は Beta で、マイナーバージョンで変わることがあります。`--qa-audit-output` のファイルの形式は Experimental で、予告なく変わることがあります。
 
 ```sh
 river run . --output json \
@@ -170,7 +170,7 @@ river run . --output json \
 - JSON として解釈できない・上限（1 MiB）を超える証拠は、終了コードを変えずに、監査結果の側で拒否として記録する
 - 監査で証拠が全体として拒否された場合（`accepted: false`）も、監査結果は書き出し、レビューは続け、終了コードは QA を指定しない場合と同じになる
 
-### QA の entry（`--entry`、Experimental） {#qa-entry}
+### QA の entry（`--entry`、Beta） {#qa-entry}
 
 `--entry` に QA の entry（`review-qa-only` / `review-qa`）を渡すと、監査結果を書き出した後にその QA Flow を observe mode で実行する。QA の完了判定（`evaluate-completion`）の結果は stderr に出す（ADR-017 D6）。この経路は `river run` にあり、CLI のほか、インストールしたプラグインからも同梱のランチャーで実行できる（[プラグインから QA の証拠を監査する](../guides/plugin/qa-evidence.md)）。GitHub Action は `river run` を実行するが、QA の入力（`--qa-evidence` / `--qa-audit-output` / `--entry`）を渡さないので、Action では使えない。Action の `entry` input を指定したときは `river review plan --plan-only` を実行する。
 
@@ -183,11 +183,11 @@ river run . --output json \
   --qa-completion-output ./qa-completion.json > review.json
 ```
 
-| フラグ                          | 値                                                                                                                  |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `--entry <name>`                | QA の entry。`river run` では `review-qa-only` と `review-qa` だけを受理する                                        |
-| `--artifact tasks=<file>`       | Flow の必須入力 `tasks`（タスク記録）。`river run` の対象パスを基準に解決する。通常のファイルでなければ供給されない |
-| `--qa-completion-output <file>` | 完了判定（completion assessment）の JSON の書き出し先。判定が生成されたときだけ作成する                             |
+| フラグ                          | 値                                                                                                                     |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `--entry <name>`                | QA の entry。`river run` では `review-qa-only` と `review-qa` だけを受理する                                           |
+| `--artifact tasks=<file>`       | Flow の必須入力 `tasks`（タスク記録）。`river run` の対象パスを基準に解決する。通常のファイルでなければ供給されない    |
+| `--qa-completion-output <file>` | 完了判定（completion assessment）の JSON の書き出し先。判定が生成されたときだけ作成する。ファイルの形式は Experimental |
 
 - `--entry` は、`--qa-evidence` および `--qa-audit-output` を指定したときだけ使える。QA 以外の entry は usage error で、`river review exec --entry` を案内する
 - `--qa-completion-output` は `--entry` と一緒のときだけ指定できる。まだ存在しないパスを指定する。次のパスは、監査とレビューの前に exit 1 で拒否する
@@ -283,12 +283,12 @@ usage error のときにデータ書き込み（feedback / suppression のエン
 
 #### `--entry` の受理範囲（Internal） {#entry-acceptance-scope}
 
-`river review plan --entry <name>` は、出力する Review Artifact をレビュー Flow の entry に固定します（#2054 PR-3）。`<name>` は `flows/entry-map.json` の `entries` キーです。現在は 10 件です。うち 8 件は `review-plan` / `review-task` / `review-final` / `review-replan` / `review-research` / `review-requirements` / `review-design` / `review-technical` です。残る 2 件は `review-qa-only`（QA Only）と `review-qa`（Review + QA）で、Experimental です。`review plan` / `review exec` では、この 2 件も pin を記録するだけで、skill は `--entry` が無い場合と同じに選ばれます。QA の完了判定を実行するのは `river run --qa-evidence … --entry` です（[QA の entry](#qa-entry)）。指定すると artifact の末尾に次の 2 フィールドが**追加**されます。
+`river review plan --entry <name>` は、出力する Review Artifact をレビュー Flow の entry に固定します（#2054 PR-3）。`<name>` は `flows/entry-map.json` の `entries` キーです。現在は 10 件です。うち 8 件は `review-plan` / `review-task` / `review-final` / `review-replan` / `review-research` / `review-requirements` / `review-design` / `review-technical` です。残る 2 件は `review-qa-only`（QA Only）と `review-qa`（Review + QA）で、Beta です。`review plan` / `review exec` では、この 2 件も pin を記録するだけで、skill は `--entry` が無い場合と同じに選ばれます。QA の完了判定を実行するのは `river run --qa-evidence … --entry` です（[QA の entry](#qa-entry)）。指定すると artifact の末尾に次の 2 フィールドが**追加**されます。
 
 - `flow`: `{ entry, id, version, sha256 }`。`sha256` は Flow 文書の正規化 JSON のハッシュで、`src/lib/execution-manifest.mjs` の `deriveFlowPin` が算出する
 - `evidenceRequirements`: その Flow が `required: true` で宣言する入力名の一覧（ソート済み）
 
-2 フィールドが出るのは JSON 出力（`--output json` / `--format json`）だけで、markdown の出力には現れません。ただし QA の entry では、markdown の要約に「QA Flow (Experimental)」の節が付きます。この節は、pin を記録するだけで完了判定はしないことを示します。完了判定を行うのは CLI の `river run --qa-evidence … --entry` だけで、GitHub Action は行いません。pin は読み込んだ文書のハッシュであり、同梱 `flows/` の文書との一致は検証しません。`--entry` を付けない場合の出力は、この flag が存在しなかったときと同じです。skill 選択・`decision`・`gate` は `--entry` を読まないため、pin の有無で判断は変わりません（ADR-009 D3、RA-1〜RA-4）。この flag と 2 フィールド、および後述の `steps[]` は **Internal** であり、[Stable Interfaces](./stable-interfaces.md) の Stable Contract に含まれません。
+2 フィールドが出るのは JSON 出力（`--output json` / `--format json`）だけで、markdown の出力には現れません。ただし QA の entry では、markdown の要約に「QA Flow (Beta)」の節が付きます。この節は、pin を記録するだけで完了判定はしないことを示します。完了判定を行うのは CLI の `river run --qa-evidence … --entry` だけで、GitHub Action は行いません。pin は読み込んだ文書のハッシュであり、同梱 `flows/` の文書との一致は検証しません。`--entry` を付けない場合の出力は、この flag が存在しなかったときと同じです。skill 選択・`decision`・`gate` は `--entry` を読まないため、pin の有無で判断は変わりません（ADR-009 D3、RA-1〜RA-4）。この flag と 2 フィールド、および後述の `steps[]` は **Internal** であり、[Stable Interfaces](./stable-interfaces.md) の Stable Contract に含まれません。
 
 受理するのは `review plan` と `review exec` です。`river run` は QA の entry だけを受理します（[QA の entry](#qa-entry)）。`review exec --entry <name>`（Epic #2011 AC7 P2、Internal）は上の 2 フィールドに加えて、pin した Flow を `src/lib/flow-runner.mjs` で走らせた結果を `steps[]` として追加します。要素は runner の step record そのもの（`{ index, id, kind, parallel, parallelRun, outcome, reason?, result? }`）です。`index` は Flow 文書の `steps` の位置、`kind` は `primitive` / `reviewer` です。`outcome` は `executed` / `skipped` / `degraded` / `stopped` / `not-implemented` の閉集合です。P2 では capability を 1 つも配線しないため記録のみで、`outcome` は `not-implemented` / `skipped` / `stopped` のいずれかになります。runner へ渡す入力は artifact 自身が証明できるものだけです。具体的には `context.changedFiles` があれば `diff` を渡します。あわせて、解決済み artifact のうち Flow 入力名と同名で存在するものを渡します。**`--debug` は解決結果を `debug.resolvedArtifacts` として出力に見せる診断フラグであり、入力解決の条件ではありません**（#2011 AC7 P3-1）。`plan` は既定のファイル名で自動的に解決されます。`tests` は `junit` → `coverage` → `test-cases` の順で最初に見つかった artifact が既定で束縛されます。**必須入力（`tasks` / `requirements` / `baseline` / `design`）には既定束縛を置いていません。** 作業ツリーに `todo.md` が置いてあるだけで「タスクとその受入条件が供給された」と宣言してしまうためです。これらは `--artifact tasks=todo.md` のように明示して供給します。明示は常に既定より優先します。必須入力を供給できない Flow でも要素数は Flow の step 数のままで、全 step が `stopped` として列挙されます（observe mode）。`steps[]` は `gate` / `decision` / `findings` に影響しません（RA-1）。`review plan --entry`、`exec --dry-run --entry`、`exec --plan <file> --entry`（replay）は pin のみで `steps[]` を付けません。`doctor --entry x` のように他の面へ渡すと、`--base` と同じコマンド別 allowlist（#2065）により parse 層の usage error として exit 1 になります。未知の entry 名は許容値を列挙して exit 1、値欠落も exit 1 です。いずれの拒否形も、この flag の導入前は `unknown option --entry` の exit 1 だったため、exit code は動いていません。
 

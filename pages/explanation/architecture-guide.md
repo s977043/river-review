@@ -10,7 +10,7 @@ River Review（RR）は、AI 支援開発で生まれる成果物を、チーム
 
 - まず使う: [クイックスタート](../guides/quickstart.md) → [2 段構えレビューゲート](../guides/two-stage-review-gate.md)
 - 設計を理解する: [コンセプト](./concept.md) → [Judgment Placement](./judgment-placement.md) → [アーキテクチャ](./river-architecture.md)
-- 検証を運用する: [W チェック](../guides/w-check.md) → [QA Evidence（Experimental）](../guides/plugin/qa-evidence.md)
+- 検証を運用する: [W チェック](../guides/w-check.md) → [QA Evidence（Beta）](../guides/plugin/qa-evidence.md)
 - チームの基準を作る: [代表スキルのショーケース](../guides/representative-skills.md) → [スキル作成ガイド](../guides/write-a-skill.md) → [スキルのライフサイクル](./skill-lifecycle.md)
 
 このページは概念を結び付ける横断ガイドです。コマンドの引数、機能の安定性、スキーマ、対応環境はリンク先の正本に従います。
@@ -86,11 +86,11 @@ Progressive Disclosure は必要な情報だけを読み込む設計方針です
 
 レビューは成果物の問題、根拠、リスクを提示します。QA 実行は受入条件に対する振る舞いを実際に確かめます。QA Evidence 監査は提示された証拠の不足や矛盾を調べます。これらを同じ合否として扱いません。
 
-### Experimental な機能の境界
+### Beta・Experimental な機能の境界
 
 現行の [QA Evidence ガイド](../guides/plugin/qa-evidence.md) に記載された初版では、受入条件（AC）の母集団と QA 実行者の独立性を確認できません。そのため、どの AC も verified にならず、完了判定は `UNVERIFIED` などになります。artifact 参照の解決は macOS 11 以降に限られ、GitHub Action から QA 入力は渡されません。QA 監査と完了判定はレビューの score、gate、終了コードを変更しません。
 
-Review Coverage も Experimental かつ observe-only です。指摘がないことは、必要なレビューがすべて完了したことを意味しません。
+Review Coverage は Experimental かつ observe-only です。指摘がないことは、必要なレビューがすべて完了したことを意味しません。
 
 証拠を受理したこと、テストが PASS と報告されたこと、AC が verified になったこと、変更の承認は別の状態です。実行されなかった確認や取得できなかったログは、未確認として残します。
 

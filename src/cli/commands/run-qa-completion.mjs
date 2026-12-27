@@ -1,4 +1,4 @@
-// `river run --qa-evidence … --entry <QA entry>` (ADR-017 D6, Experimental).
+// `river run --qa-evidence … --entry <QA entry>` (ADR-017 D6, Beta).
 //
 // Once the audit is written, the QA Flow the entry names runs in observe mode with the QA
 // completion capability (`runQaCompletionFlow`), and its result is printed to stderr. The

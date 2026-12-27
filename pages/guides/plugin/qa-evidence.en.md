@@ -1,10 +1,10 @@
-# Audit QA evidence from the plugin (Experimental)
+# Audit QA evidence from the plugin (Beta)
 
 This page shows how to record the result of QA you ran yourself as JSON evidence and have River Review audit it. You run the bundled CLI (`river run`) from the installed Claude Code / Codex plugin. The [Runner CLI reference](../../reference/runner-cli-reference.en.md#qa-evidence) is the source of truth for the acceptance rules and behavior of the flags.
 
 ## Before you start
 
-- The feature is Experimental, and its format may change without notice (ADR-017).
+- The feature is Beta: the evidence format and the flags may change in minor versions. The formats of the audit result and completion assessment files are Experimental and may change without notice ([stability labels](../../reference/stable-interfaces.en.md)).
 - In the first version no acceptance criterion (AC) becomes verified. There is no path that supplies the AC population, and the independence between whoever ran the QA and the audit is always `unknown`. What you get is a report of missing, contradictory, or stale evidence and the residual risk. The completion state is never `COMPLETE` or `INCOMPLETE`; it is `UNVERIFIED` or another state.
 - Artifacts the evidence references (logs and so on) are read on macOS 11 or later only. On other platforms the references stay unresolved, and the AC is not counted as verified.
 - Checked with Node 22. No node_modules is needed.

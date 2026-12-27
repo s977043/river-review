@@ -62,7 +62,7 @@ function formatReviewPlanSummaryMarkdown(artifact) {
   // QA Only readers would otherwise take for the QA (ADR-017 D6). Other entries print nothing.
   if (_qa_flows_mjs__WEBPACK_IMPORTED_MODULE_0__/* .QA_FLOW_IDS */ .d.includes(artifact?.flow?.id)) {
     lines.push(
-      '## QA Flow (Experimental)',
+      '## QA Flow (Beta)',
       '',
       bullet(`Entry: \`${artifact.flow.entry}\` (\`${artifact.flow.id}\`)`),
       bullet(
