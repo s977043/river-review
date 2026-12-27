@@ -453,6 +453,7 @@ scope と利用モード:
   - タスク行は `- [ ] <本文>` / `- [x] <本文>` の形とする。`*`・`+`・`1.`・`1)` の箇条と、字下げした行も含める。`[X]` もチェック済みとする
   - 本文の無い行と、フェンス（` ``` ` / `~~~`）の中の行は数えない
 - ref は、NFC に正規化した本文の先頭の ID（`TASK-3` のような `^[A-Z][A-Z0-9]*-\d+`）とする。ID が無ければ本文の先頭 200 字（コードポイント）とする
+- ref は、証拠の文字列と同じ redaction（§8.4）を通してから出力する。本文は切り詰める前に通す。redaction の後で別のタスクの ref が同じ文字列になったら、2 つ目以降の末尾に、空白を挟んで `(2)` のような番号を付ける。重複の理由の表示と、`QA tasks:` の行に出す ID も同じ redaction を通す
 - 作る値は次のとおり
 
 | 欄                  | 値                                                                                                |
@@ -465,7 +466,7 @@ scope と利用モード:
 - チェックはタスクの主張であって証明ではない。チェック済みのタスクはすべて裏付けの無い主張になるので、タスク記録だけで `COMPLETE` にはならない（schema の `unsupportedClaims`）
 - 次の場合は task の部分を作らない。assessment を作らなかったことと理由を表示する（§8.3.1 の degraded の表示）
   - タスク行が 0 件
-  - チェック済みのタスクの ref が重複する（schema の `uniqueItems` に反する）
+  - チェック済みのタスクの ref が、redaction の前の値で重複する（schema の `uniqueItems` に反する）
 - `requirements` は作らない。`river run` の経路は母集団を確定せず投影が無いので、task scope では要らない
 
 ### 8.4 QA 証拠を読む skill の所見
@@ -475,7 +476,7 @@ ADR-017 D2 のとおり、QA 証拠を読む skill の所見はレビューの�
 - 対象が `QA-EVIDENCE` で始まる所見（`QA-EVIDENCE:<AC id>:0` / `QA-EVIDENCE:0`）は、レビューの所見から取り除く。Finding Critic・score・gate の入力にもしない
 - 取り除いた所見は、監査結果のファイル（`river run --qa-audit-output`）の `skillFindings` 欄に書く。要素は `target`（AC の id。証拠全体は `null`）・`severity`・`confidence`・`title`・`message`・`evidence`・`suggestion` を持ち、文字列は §7 と同じ redaction を通した値だけを書く
 - `skillFindings` を書くのは、QA 証拠を読む skill に証拠を渡し、レビューのすべての LLM 呼び出しが完了した場合だけとする（Review Coverage の全 unit が `completed`）。通信・応答・解析の失敗やタイムアウトが 1 件でもあれば、`--reviewers` の一部のロールだけでも書かない。欄が無いことは、証拠を読み終えた skill が無かったことを表し、`skillFindings: []` は読み終えて所見が 0 件だったことを表す
-- §7 段階 2 の redaction は、設定 `security.redact.enabled: false` でも掛ける。設定はレビュー対象の作業ツリーから読むので、変更自身が証拠の redaction を切れないようにする。`allowlist` などの調整は反映する
+- §7 段階 2 の redaction は、設定 `security.redact.enabled: false` でも掛ける。設定はレビュー対象の作業ツリーから読むので、変更自身が証拠の redaction を切ったり弱めたりできないようにする。同じ理由で、`allowlist`・`categories.highEntropy: false`・既定（4.5）より高い `entropyThreshold` も反映しない。検出を増やす、既定より低い `entropyThreshold` は反映する
 - stale な証拠（`QA_TARGET_REVISION_STALE`）も、全体としては受理されるので本文は skill に渡る。stale は AC を数えない理由で、証拠の拒否ではない（§5 条件 5、§12。ADR-017 Failure modes 1）。skill の所見は gate に入らないので、stale な証拠の読み取りが判定を変えることは無い
 - QA Only（差分なし）では、QA 証拠を読む skill は読まない。`river run` はレビューするファイルが 0 件だと skill を選ぶ前にレビューを終え（監査結果は書く。`src/lib/local-runner.mjs` の `no-changes`）、0 件では `applyTo` を満たす skill も無い（ADR-017 D2）。skill の選択条件はこの PR で変えず、QA Only での読み取りは後続で決める
 - 所見の `severity` は skill の報告をそのまま写したもので、QA の判定（verified・state）には使わない
@@ -700,7 +701,7 @@ Issue #2994 の PoC で足した節。異常系の検証を選ぶときの候補
   - testcase の `status` / `result` 属性が実行済みを表す値（`run`・`passed`・`completed` など）でなければ、子要素が無くても `SKIP` とする（GoogleTest の `status="notrun"` など）
   - suite の直下の `failure` / `error`（setup の失敗など）は、その suite 配下のすべての testcase を `FAIL` にする
   - 問題のある AC の記録を先に、各 AC が一致した testcase の一覧を後に、gaps へ残す
-  - JUnit のファイルを artifact `junit` とし、そのバイト列の sha256 を書く
+  - JUnit のファイルを artifact `junit` とし、そのバイト列の sha256 を書く。ファイルは 1 つだけ受け付ける。`--junit` を 2 回以上渡したら、使用法の誤りとして終了コード 2 で止まる
   - 試行の `startedAt` には最も近い有効な祖先 `testsuite` の `timestamp` を使う。有効な祖先の `timestamp` が無い testcase（node:test の reporter は `timestamp` を書かない）には、利用者が `--started-at`（API では `startedAt`）で渡した実行の開始時刻を使う。有効な祖先の `timestamp` があればその値を優先する。AC の試行は、一致した testcase の時刻のうち最も早いものとする
   - `--started-at` は現在時刻などで補わない。渡さなければ、時刻を持たない testcase に一致した AC は試行を書かず、その理由と `--started-at` を gaps に残す。値は `timestamp` と同じ規則（タイムゾーン付きの RFC 3339 で、`Date.parse` が読める）で検査し、満たさなければ無視せずに失敗させる（CLI は使用法の誤りとして終了コード 2、API は `JUNIT_STARTED_AT_INVALID`）。時刻の不足で試行を省いたときは、個別の gap が件数の上限で省かれても分かるよう、先頭の gap に `startedAt` の不足、該当する AC の数、`--started-at` を記す
   - 試行の `assertions` は `null` とする（JUnit に無いため）

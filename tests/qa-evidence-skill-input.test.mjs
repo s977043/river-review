@@ -856,23 +856,33 @@ describe('qaEvidenceRedactor (security.redact)', () => {
     assert.equal(count, 1);
   });
 
-  test('follows the security.redact allowlist as the repo context does', () => {
-    const { text, count } = qaEvidenceRedactor({ redact: { allowlist: [token] } })(
-      `npm test --token=${token}`
-    );
-    assert.ok(text.includes(token));
-    assert.equal(count, 0);
+  // 32 distinct characters (entropy 5), which only the entropy fallback recognizes.
+  const highEntropy = 'aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY';
+  // 24 characters of 16 kinds (entropy about 3.9): below the default threshold, above 3.0.
+  const lowEntropy = 'abcdefghijklmnopabcdefgh';
+
+  for (const [name, redact, secret] of [
+    ['enabled: false', { enabled: false }, token],
+    ['allowlist', { allowlist: [token, 'ghp_'] }, token],
+    ['allowlist (entropy)', { allowlist: [highEntropy] }, highEntropy],
+    ['categories.highEntropy: false', { categories: { highEntropy: false } }, highEntropy],
+    ['a higher entropyThreshold', { entropyThreshold: 6 }, highEntropy],
+  ]) {
+    test(`a setting that redacts less is not followed: ${name}`, () => {
+      const { text, count } = qaEvidenceRedactor({ redact })(`run ${secret}`);
+      assert.ok(!text.includes(secret), text);
+      assert.equal(count, 1);
+    });
+  }
+
+  test('a lower entropyThreshold redacts more and is followed', () => {
+    const line = `run ${lowEntropy}`;
+    assert.equal(qaEvidenceRedactor(undefined)(line).text, line);
+    const { text } = qaEvidenceRedactor({ redact: { entropyThreshold: 3 } })(line);
+    assert.ok(!text.includes(lowEntropy), text);
   });
 
-  test('redacts even when security.redact.enabled is false', () => {
-    const { text, count } = qaEvidenceRedactor({ redact: { enabled: false } })(
-      `npm test --token=${token}`
-    );
-    assert.ok(!text.includes(token));
-    assert.equal(count, 1);
-  });
-
-  test('river run applies the setting to the audit the skill input is built from', async (t) => {
+  test('river run does not follow the reviewed tree’s allowlist in the audit', async (t) => {
     const { dir, cleanup } = await createRepoWithSilentCatchChange();
     t.after(cleanup);
     const head = (await runGit(['rev-parse', 'HEAD'], dir)).stdout.trim();
@@ -902,11 +912,8 @@ describe('qaEvidenceRedactor (security.redact)', () => {
     assert.equal(run.code, 0, run.stderr);
     const audit = JSON.parse(readFileSync(auditPath, 'utf8'));
     assert.equal(audit.accepted, true);
-    assert.equal(audit.redaction.replaced, 0);
-    assert.equal(
-      audit.redaction.evidence.verification[0].attempts[0].command,
-      `npm test --token=${token}`
-    );
+    assert.equal(audit.redaction.replaced, 1);
+    assert.ok(!readFileSync(auditPath, 'utf8').includes(token));
   });
 });
 

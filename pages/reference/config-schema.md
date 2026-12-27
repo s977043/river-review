@@ -40,7 +40,7 @@
     - 認証: `bearerToken` / `databaseUrl` / `webhookUrl` / `oauthSecret` / `envAssignment`
     - フォールバック: `highEntropy`
   - `redact.extraPatterns`: 追加正規表現（`{ id, pattern, replacement? }`）。プロジェクト固有の鍵フォーマットに使う。
-  - `redact.allowlist`: 一致するトークンは redact しない（テスト固定値などの保護）。
+  - `redact.allowlist`: 一致するトークンは redact しない（テスト固定値などの保護）。QA 証拠（`river run --qa-evidence`）には効かない。
   - `redact.denyFiles`: コンテキスト収集の前段で読み飛ばす glob 追加分（既定の `.env*` / `*.pem` / `*.key` / `secrets.*` 等に上乗せ）。
   - `redact.entropyThreshold`: `3.0`〜`6.0`（既定 `4.5`）。Shannon entropy を使った fallback 検出の閾値。
   - `redact.entropyMinLength`: 既定 `24`。fallback 検出の対象とする最小文字数。

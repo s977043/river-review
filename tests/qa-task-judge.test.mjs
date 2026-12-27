@@ -6,6 +6,7 @@ import { describe, test } from 'node:test';
 import { buildQaCompletionAssessment } from '../src/lib/qa-completion.mjs';
 import { deriveTaskJudge, taskAcIdsMissingFromEvidence } from '../src/lib/qa-task-judge.mjs';
 
+const asIs = (text) => ({ text });
 const claim = (ref) => ({ ref, claimSource: ['todo-checkbox'], missingEvidence: ['tests'] });
 
 describe('deriveTaskJudge', () => {
@@ -21,7 +22,8 @@ describe('deriveTaskJudge', () => {
         '  - [ ] nested open task',
         '- plain list item',
         '- [x]',
-      ].join('\r\n')
+      ].join('\r\n'),
+      asIs
     );
     assert.equal(reason, null);
     assert.deepEqual(judge, {
@@ -33,7 +35,7 @@ describe('deriveTaskJudge', () => {
   });
 
   test('an all-open record has no claim and no reason code', () => {
-    const { judge } = deriveTaskJudge('- [ ] TASK-1 a\n- [ ] TASK-2 b\n');
+    const { judge } = deriveTaskJudge('- [ ] TASK-1 a\n- [ ] TASK-2 b\n', asIs);
     assert.deepEqual(judge.tasks, { total: 2, complete: 0, unsupportedClaims: 0 });
     assert.deepEqual(judge.unsupportedClaims, []);
     assert.deepEqual(judge.reasonCodes, []);
@@ -41,37 +43,75 @@ describe('deriveTaskJudge', () => {
 
   test('task lines inside a fenced code block are not tasks', () => {
     const { judge } = deriveTaskJudge(
-      '- [ ] TASK-1 real\n```md\n- [x] TASK-9 example\n```\n~~~\n- [x] TASK-8\n~~~\n'
+      '- [ ] TASK-1 real\n```md\n- [x] TASK-9 example\n```\n~~~\n- [x] TASK-8\n~~~\n',
+      asIs
     );
     assert.deepEqual(judge.tasks, { total: 1, complete: 0, unsupportedClaims: 0 });
   });
 
   test('a reference without an id is the text, cut to 200 code points', () => {
     const text = '🙂'.repeat(250);
-    const { judge } = deriveTaskJudge(`- [x] ${text}\n`);
+    const { judge } = deriveTaskJudge(`- [x] ${text}\n`, asIs);
     assert.equal(Array.from(judge.unsupportedClaims[0].ref).length, 200);
   });
 
   test('the text is NFC-normalized, so composed and decomposed forms are one reference', () => {
-    const { reason } = deriveTaskJudge('- [x] café\n- [x] café\n');
+    const { reason } = deriveTaskJudge('- [x] café\n- [x] café\n', asIs);
     assert.equal(reason, 'two checked task lines share the reference "café"');
   });
 
+  describe('redaction', () => {
+    const redact = (text) => ({ text: text.replace(/SECRET\d+/g, '<R>') });
+    const refs = (content) =>
+      deriveTaskJudge(content, redact).judge.unsupportedClaims.map(({ ref }) => ref);
+
+    test('a reference is redacted before it is cut', () => {
+      assert.deepEqual(refs(`- [x] ${'a'.repeat(195)} SECRET123456\n`), [`${'a'.repeat(195)} <R>`]);
+    });
+
+    test('an id is redacted too, and the text after it is not returned', () => {
+      assert.deepEqual(refs('- [x] TASK-1 SECRET1\n'), ['TASK-1']);
+      const whole = (text) => ({ text: text === 'KEY-123' ? '<R>' : text });
+      const { judge } = deriveTaskJudge('- [x] KEY-123 a\n', whole);
+      assert.equal(judge.unsupportedClaims[0].ref, '<R>');
+    });
+
+    test('different references that redact to the same text stay unique', () => {
+      assert.deepEqual(
+        refs('- [x] use SECRET1\n- [x] use SECRET2\n- [x] use <R> (2)\n- [x] use SECRET3\n'),
+        ['use <R>', 'use <R> (2)', 'use <R> (2) (2)', 'use <R> (3)']
+      );
+      const long = 'a'.repeat(190);
+      const longer = (text) => ({ text: text.replace(/SECRET\d+/g, 'R'.repeat(20)) });
+      const { judge } = deriveTaskJudge(`- [x] ${long} SECRET1\n- [x] ${long} SECRET2\n`, longer);
+      assert.deepEqual(
+        judge.unsupportedClaims.map(({ ref }) => ref),
+        [`${long} ${'R'.repeat(9)}`, `${long} ${'R'.repeat(5)} (2)`]
+      );
+    });
+
+    test('the reason for a repeated reference is redacted', () => {
+      const { judge, reason } = deriveTaskJudge('- [x] use SECRET1\n- [x] use SECRET1\n', redact);
+      assert.equal(judge, null);
+      assert.equal(reason, 'two checked task lines share the reference "use <R>"');
+    });
+  });
+
   test('no task line, or two checked lines with one reference, yields no judge', () => {
-    assert.deepEqual(deriveTaskJudge('# Tasks\n\nnothing\n'), {
+    assert.deepEqual(deriveTaskJudge('# Tasks\n\nnothing\n', asIs), {
       judge: null,
       reason: 'the tasks file has no GFM task line (- [ ] or - [x])',
     });
-    assert.deepEqual(deriveTaskJudge('- [x] TASK-1 a\n- [x] TASK-1 b\n'), {
+    assert.deepEqual(deriveTaskJudge('- [x] TASK-1 a\n- [x] TASK-1 b\n', asIs), {
       judge: null,
       reason: 'two checked task lines share the reference "TASK-1"',
     });
     // An open task may share the reference of a checked one: only claims must be unique.
-    assert.equal(deriveTaskJudge('- [x] TASK-1 a\n- [ ] TASK-1 b\n').reason, null);
+    assert.equal(deriveTaskJudge('- [x] TASK-1 a\n- [ ] TASK-1 b\n', asIs).reason, null);
   });
 
   test('the parts build a valid task-scope assessment that is never COMPLETE', () => {
-    const { judge } = deriveTaskJudge('- [x] TASK-1 a\n- [x] TASK-2 b\n');
+    const { judge } = deriveTaskJudge('- [x] TASK-1 a\n- [x] TASK-2 b\n', asIs);
     const { assessment } = buildQaCompletionAssessment({ scope: 'task', audit: null, judge });
     assert.equal(assessment.state, 'UNVERIFIED');
     assert.ok(assessment.reasonCodes.includes('UNSUPPORTED_COMPLETION_CLAIM'));

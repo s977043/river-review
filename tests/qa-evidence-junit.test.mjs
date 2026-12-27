@@ -1324,6 +1324,15 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
     'both modes': ['--skeleton', '--map', mapPath, ...target, '--ac', 'AC-1'],
     'no revision': ['--skeleton', '--repository', REPOSITORY, '--ac', 'AC-1'],
     'unknown option': ['--skeleton', ...target, '--ac', 'AC-1', '--bogus'],
+    '--junit given twice': [
+      '--map',
+      mapPath,
+      ...target,
+      '--junit',
+      'missing.xml',
+      '--junit',
+      junitPath,
+    ],
     '--map with --ac': ['--map', mapPath, '--junit', junitPath, ...target, '--ac', 'AC-1'],
     '--skeleton with --junit': ['--skeleton', ...target, '--ac', 'AC-1', '--junit', junitPath],
     '--skeleton with --artifact-root': [

@@ -13,10 +13,36 @@ const TASK_ID = /^[A-Z][A-Z0-9]*-\d+/;
 // `$defs/artifactRef` maxLength, counted in code points as the schema validator counts it.
 const REF_MAX_LENGTH = 200;
 
+const cut = (text, length) => Array.from(text).slice(0, length).join('').trimEnd();
+
 function taskRef(text) {
   const id = TASK_ID.exec(text);
-  if (id) return id[0];
-  return Array.from(text).slice(0, REF_MAX_LENGTH).join('').trimEnd();
+  return id ? id[0] : cut(text, REF_MAX_LENGTH);
+}
+
+// The reference as output. The whole text is redacted before the cut, so a secret the cut would
+// split is still recognized.
+function redactedRef({ ref, text }, redact) {
+  return TASK_ID.test(text) ? redact(ref).text : cut(redact(text).text, REF_MAX_LENGTH);
+}
+
+// Claims must be unique (schema `uniqueItems`), and redaction can make different references equal,
+// so a repeated one gets a number.
+function uniqueRefs(refs) {
+  const used = new Set();
+  // The last number given per reference, so that many equal ones do not each count from 2.
+  const counts = new Map();
+  return refs.map((ref) => {
+    let unique = ref;
+    let n = counts.get(ref) ?? 1;
+    while (used.has(unique)) {
+      const suffix = ` (${++n})`;
+      unique = cut(ref, REF_MAX_LENGTH - suffix.length) + suffix;
+    }
+    counts.set(ref, n);
+    used.add(unique);
+    return unique;
+  });
 }
 
 function taskLines(content) {
@@ -39,27 +65,34 @@ function taskLines(content) {
 
 /**
  * @param {string} content - the task record
+ * @param {(text: string) => { text: string }} redact - applied to every task text that is returned
  * @returns {{ judge: object, reason: null } | { judge: null, reason: string }} `reason` says why
  *   no judge parts could be derived
  */
-export function deriveTaskJudge(content) {
+export function deriveTaskJudge(content, redact) {
   const tasks = taskLines(content);
   if (tasks.length === 0) {
     return { judge: null, reason: 'the tasks file has no GFM task line (- [ ] or - [x])' };
   }
-  const claimed = tasks.filter((task) => task.checked).map((task) => task.ref);
-  const duplicate = claimed.find((ref, index) => claimed.indexOf(ref) !== index);
+  const claimed = tasks.filter((task) => task.checked);
+  const refs = claimed.map((task) => task.ref);
+  const duplicate = claimed.find((task, index) => refs.indexOf(task.ref) !== index);
   if (duplicate !== undefined) {
-    return { judge: null, reason: `two checked task lines share the reference "${duplicate}"` };
+    return {
+      judge: null,
+      reason: `two checked task lines share the reference "${redactedRef(duplicate, redact)}"`,
+    };
   }
   return {
     judge: {
       tasks: { total: tasks.length, complete: claimed.length, unsupportedClaims: claimed.length },
-      unsupportedClaims: claimed.map((ref) => ({
-        ref,
-        claimSource: ['todo-checkbox'],
-        missingEvidence: ['tests'],
-      })),
+      unsupportedClaims: uniqueRefs(claimed.map((task) => redactedRef(task, redact))).map(
+        (ref) => ({
+          ref,
+          claimSource: ['todo-checkbox'],
+          missingEvidence: ['tests'],
+        })
+      ),
       reasonCodes: claimed.length > 0 ? ['UNSUPPORTED_COMPLETION_CLAIM'] : [],
       evidence: [{ kind: 'tasks', state: 'present' }],
     },

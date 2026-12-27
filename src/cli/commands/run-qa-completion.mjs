@@ -122,6 +122,8 @@ function whyNotAssessed({ flow, completion, prepared, tasks, derived }) {
  * @param {string} input.auditOutputPath - the checked `--qa-audit-output` path
  * @param {string[] | null} input.changedFiles - the files the review covered, null without one
  * @param {object} input.finalAudit - the audit result as the audit file holds it
+ * @param {(text: string) => { text: string }} input.redact - the redactor of the evidence strings;
+ *   text from the tasks file goes through it before it is printed or stored
  * @param {Function} input.write - stores the final audit; see `prepareQaCompletionCapability`
  */
 export async function reportQaCompletion({
@@ -132,12 +134,13 @@ export async function reportQaCompletion({
   auditOutputPath,
   changedFiles,
   finalAudit,
+  redact,
   write,
 }) {
   const label = `QA completion (${parsed.entry})`;
   const tasks = readTasks(parsed, targetPath);
   const derived =
-    tasks.file === null ? { judge: null, reason: null } : deriveTaskJudge(tasks.content);
+    tasks.file === null ? { judge: null, reason: null } : deriveTaskJudge(tasks.content, redact);
   if (tasks.file !== null && Array.isArray(finalAudit?.criteria)) {
     const missing = taskAcIdsMissingFromEvidence(
       tasks.content,
@@ -145,7 +148,7 @@ export async function reportQaCompletion({
     );
     if (missing.length > 0) {
       console.error(
-        `QA tasks: in the tasks file but not in the evidence (guidance only; not the AC population): ${missing.join(', ')}`
+        `QA tasks: in the tasks file but not in the evidence (guidance only; not the AC population): ${missing.map((id) => redact(id).text).join(', ')}`
       );
     }
   }

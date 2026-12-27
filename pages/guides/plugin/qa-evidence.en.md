@@ -61,6 +61,7 @@ node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json -
 ```
 
 - Match an exact testcase `name` or the ancestor `testsuite` names and testcase `name` joined by `>` with one space on each side. A `{ "glob": "..." }` entry matches either name with `*` as the only wildcard. Neither `classname` nor the root `testsuites` name is used.
+- `--junit` takes one file; giving it twice stops with exit code 2. If you ran the tests in parts, merge the reports into one JUnit XML.
 - Only `map.json` links ACs to tests. A mapped test missing from the JUnit report is `NOT_RUN`, skipped is `SKIP`, and failure or error is `FAIL`.
 - The nearest usable ancestor testsuite timestamp takes precedence. It must be RFC 3339 with a time-zone offset. The node:test JUnit reporter writes no timestamp; pass the recorded start time as `--started-at`. If any matched testcase has neither time, that AC has no attempt and gaps records why.
 - JUnit does not record the command or the exit code either. Pass the command that ran the tests as `--command "npm test"` and the exit code of that whole run as `--exit-code "$status"`; both are written to every attempt. Without them the AC counts as unverified (`QA_EXECUTION_COMMAND_MISSING`, `QA_EXECUTION_EXIT_CODE_UNKNOWN`). A value that starts with `-` needs the `--command=<value>` or `--exit-code=<value>` form. The `--command` value is written as is, so leave out tokens and other secrets.
@@ -328,7 +329,7 @@ node "<plugin root>/scripts/plugin-river.mjs" run . \
 - `criteria[]`: each AC's `status`, `verified` (always `false` in the first version), and `reasonCodes` (why it counts as unverified).
 - `globalReasonCodes`: reasons that apply to the whole evidence (such as `QA_AC_POPULATION_UNKNOWN`).
 - `skillFindings`: added only when a skill that reads `qaEvidence` finished reading the evidence. A run that calls no LLM, such as `--dry-run`, has no such field.
-- The audit result can replace a long path or similar text with `<REDACTED:highEntropy>` because it looks like a secret. Your own evidence file is not rewritten.
+- The audit result can replace a long path or similar text with `<REDACTED:highEntropy>` because it looks like a secret. The `security.redact.allowlist` setting does not prevent this. Your own evidence file is not rewritten.
 
 ### Completion assessment (stderr and `--qa-completion-output`)
 

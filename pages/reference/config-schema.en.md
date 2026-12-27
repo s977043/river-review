@@ -40,7 +40,7 @@ Place `.river-review.json` in the repository root to customize review model sett
     - Auth: `bearerToken` / `databaseUrl` / `webhookUrl` / `oauthSecret` / `envAssignment`
     - Fallback: `highEntropy`
   - `redact.extraPatterns`: Additional regex (`{ id, pattern, replacement? }`) for project-specific key formats.
-  - `redact.allowlist`: Tokens matching these strings are not redacted (useful for protecting test fixtures).
+  - `redact.allowlist`: Tokens matching these strings are not redacted (useful for protecting test fixtures). It does not apply to QA evidence (`river run --qa-evidence`).
   - `redact.denyFiles`: Globs added to the path-level deny list (on top of the built-in `.env*` / `*.pem` / `*.key` / `secrets.*`).
   - `redact.entropyThreshold`: `3.0`–`6.0` (default `4.5`). Threshold for the Shannon-entropy fallback detector.
   - `redact.entropyMinLength`: Default `24`. Minimum substring length the fallback detector considers.
