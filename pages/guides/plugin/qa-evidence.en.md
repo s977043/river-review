@@ -331,7 +331,7 @@ The audit checks that the evidence revision is HEAD and that no tracked file has
 - Without `--repository owner/name`, it is taken from `git remote get-url origin`; if that fails, the command asks.
 - When the JUnit XML is outside the repository, the command passes its directory to the audit as `--qa-artifacts`. A directory that contains the repository (as with `../junit.xml`) cannot be used; put the file in a directory of its own.
 - When a tracked file has uncommitted changes, the command lists the changed files, stops, and asks whether to commit and start again or to go on as is. It never makes a commit.
-- Output goes to `.river/qa/<UTC time>/` as `qa-evidence.json`, `qa-audit.json`, and `qa-completion.json`. With `--out-dir <dir>` it goes to `<dir>/<UTC time>/`, which can be outside the repository. When the JUnit XML is outside the repository, the output cannot go under its directory.
+- Output goes to `.river/qa/<UTC time>/` as `qa-evidence.json`, `qa-audit.json`, and `qa-completion.json`. With `--out-dir <dir>` it goes to `<dir>/<UTC time>/`, which can be outside the repository. Give an absolute or relative path: `~` and variables such as `$HOME` are not expanded. When the JUnit XML is outside the repository, the output cannot go under its directory.
 - The evidence holds the `--command` value as is, so do not commit output written inside the repository.
 - The summary (the state of each AC, the completion assessment, and the next steps) is written in Japanese.
 

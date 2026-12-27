@@ -45,6 +45,9 @@ test('QA command writes every output under the chosen directory', () => {
   const blocks = [...command.matchAll(/```bash\n([\s\S]*?)```/g)]
     .map(([, block]) => block)
     .join('');
+  assert.match(command, /argument-hint: .*\[--out-dir <dir>\]/);
+  assert.match(command, /`<out-dir>\/<timestamp>`、無ければ `\.river\/qa\/<timestamp>`/);
+  assert.match(command, /`mkdir -p '<output dir>'`/);
   assert.doesNotMatch(blocks, /\.river\/qa/);
   assert.deepEqual(
     [...blocks.matchAll(/(--[\w-]+)[= ]'<output dir>\/([\w-]+\.json)'/g)].map((m) => m.slice(1)),

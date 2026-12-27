@@ -54,7 +54,7 @@ allowed-tools: Read, Bash(echo:*), Bash(test -f:*), Bash(git rev-parse:*), Bash(
   - `--exit-code`: `^-?[0-9]+$`
   - `--runner`、`--os`: 指定時は空白以外を含む 128 Unicode コードポイント以内の文字列。値を実行しない
   - `--entry`: `review-qa` か `review-qa-only`
-  - `--out-dir`: 空でなく、`-` と `~` のどちらでも始まらない（`-` は `river run` が拒否し、`~` はクォートの中で展開されない）。当てはまらなければ、`./` で始まるパスか絶対パスで渡し直すよう伝える
+  - `--out-dir`: 空でなく、`-` と `~` のどちらでも始まらず、`$` を含まない（`-` は `river run` が拒否し、`~` と `$HOME` などの変数はクォートの中で展開されない）。当てはまらなければ、`./` で始まるパスか絶対パスで渡し直すよう伝える
 
 ## 1. plugin root を求める
 
@@ -81,7 +81,7 @@ allowed-tools: Read, Bash(echo:*), Bash(test -f:*), Bash(git rev-parse:*), Bash(
 
 `date -u +%Y%m%dT%H%M%SZ` の出力を `<timestamp>` とし、`<output dir>` を、`--out-dir` があれば `<out-dir>/<timestamp>`、無ければ `.river/qa/<timestamp>` とする。
 
-`<junit dir>` があるときは、`<output dir>` と `<junit dir>` を絶対パスにして比べる。`<output dir>` が `<junit dir>` の配下なら、`river run` が出力先を拒否するので、ディレクトリを作らずに止まり、別の `--out-dir` を渡すか、JUnit XML を専用のディレクトリに移すよう伝える。
+`<junit dir>` があるときは、`<output dir>` と `<junit dir>` を絶対パスにして比べる。macOS の `/tmp` と `/private/tmp` のように、symlink で同じ場所を指すパスは同じとみなす。`<output dir>` が `<junit dir>` の配下なら、`river run` が出力先を拒否するので、ディレクトリを作らずに止まり、別の `--out-dir` を渡すか、JUnit XML を専用のディレクトリに移すよう伝える。
 
 `mkdir -p '<output dir>'` を実行する。以下の出力はすべてこの中に書く。どのファイルもまだ存在しないパスであること（変換スクリプトと `river run` は既存のファイルを上書きしない）。証拠には `--command` の値がそのまま入るので、リポジトリの中に書くときは、出力をコミットしないよう利用者に伝える。
 
