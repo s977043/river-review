@@ -102,14 +102,14 @@ node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map map.json --j
 
 変換後は、次の欄を実際の記録で裏付けられる場合だけ補います。
 
-| 欄                                                                       | 消せる理由コード・注意事項                                                                                         |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `target.acceptanceCriteria[].expected.value`                             | `QA_TARGET_EXPECTED_MISSING`                                                                                       |
-| `expected.source`、`sourceRef` と出所 artifact（実際のファイル・sha256） | `QA_TARGET_EXPECTED_SOURCE_MISSING`。出所が解決できない、信頼を確立できない場合は別の理由が残る                    |
-| `verification[].basis`                                                   | `QA_VERIFICATION_BASIS_MISSING`。探索だけなら `explore`                                                            |
-| `attempts[].assertions`                                                  | `QA_VERIFICATION_ASSERTIONS_MISSING`。実際の assertion 数を記録する。testcase 数を assertion 数に置き換えない      |
-| `execution.runner`、`environment.os`                                     | `QA_EXECUTION_RUNNER_MISSING`、`QA_ENVIRONMENT_INCOMPLETE`。変換ホストではなくテストを実行した環境                 |
-| `attempts[].command`、`exitCode`                                         | `QA_EXECUTION_COMMAND_MISSING`、`QA_EXECUTION_EXIT_CODE_UNKNOWN`。時刻不足で試行が無い場合は先に実行時刻を確認する |
+| 欄                                                                       | 消せる理由コード・注意事項                                                                                                     |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `target.acceptanceCriteria[].expected.value`                             | `QA_TARGET_EXPECTED_MISSING`                                                                                                   |
+| `expected.source`、`sourceRef` と出所 artifact（実際のファイル・sha256） | `QA_TARGET_EXPECTED_SOURCE_MISSING`。出所が解決できない、信頼を確立できない場合は別の理由が残る                                |
+| `verification[].basis`                                                   | `QA_VERIFICATION_BASIS_MISSING`。探索だけなら `explore`                                                                        |
+| `attempts[].assertions`                                                  | `QA_VERIFICATION_ASSERTIONS_MISSING`。実際の assertion 数を記録し、分からなければ `null` のままにする。testcase 数で代用しない |
+| `execution.runner`、`environment.os`                                     | `QA_EXECUTION_RUNNER_MISSING`、`QA_ENVIRONMENT_INCOMPLETE`。変換ホストではなくテストを実行した環境                             |
+| `attempts[].command`、`exitCode`                                         | `QA_EXECUTION_COMMAND_MISSING`、`QA_EXECUTION_EXIT_CODE_UNKNOWN`。時刻不足で試行が無い場合は先に実行時刻を確認する             |
 
 artifact の読取・hash の一致、対象 revision と観測された clean な HEAD の一致も必要です。変更前の対照が無ければ `QA_CONTROL_MISSING` が記録のみとして残ります。対照を実施していないなら作りません。
 
@@ -202,6 +202,91 @@ SYNTHETIC pre-change specification: a valid token returns HTTP 200.
 
 すべて `accepted: true`、`verified: false` です。`QA_CONTROL_MISSING` は記録のみとして残ります。理由コードを 2 件まで減らす目的で、出所の信頼や独立性を自己申告してはいけません。実際の環境や revision によってはさらに理由が残ります。
 
+### 欄の値を選ぶ
+
+変換後に手で補う欄は、次の基準で選びます。迷ったときは、記録で裏付けられる値だけを書きます。
+
+| 欄                             | 値                        | 選ぶとき                                                                                     |
+| ------------------------------ | ------------------------- | -------------------------------------------------------------------------------------------- |
+| `expected.source`              | `sourced`                 | 期待値が、変更前からある要求や仕様に書かれている。`sourceRef` に出所の artifact の id を書く |
+|                                | `reproduced`              | 主張された挙動を再現して得た。参考結果であり、verified には数えない                          |
+|                                | `derived`                 | 検証する側が導いた。参考結果であり、verified には数えない                                    |
+| `basis`                        | `verified`                | assertion で合否を判定した                                                                   |
+|                                | `explore`                 | 動かして観測しただけで、assertion による判定が無い                                           |
+| `notRunReason`                 | `criteria-ambiguous`      | AC の条件が曖昧で、合否を決められない                                                        |
+|                                | `environment-unavailable` | 必要な環境が無い                                                                             |
+|                                | `out-of-scope`            | 許可された作業の範囲の外にある                                                               |
+|                                | `execution-failed`        | 実行したが、結果が確定しなかった                                                             |
+|                                | `requires-human-judgment` | 期待値を人が決める必要がある                                                                 |
+| `artifacts.refs[].sensitivity` | `restricted`（省略時）    | 監査結果に id だけを出し、パスとサイズを出さない                                             |
+|                                | `public`                  | 監査結果にパスとサイズも出してよい                                                           |
+
+- `status` が `SKIP` か `NOT_RUN` のときは、`basis` を書かず `notRunReason` を書く。変換器の書いた `attempts` は消す
+- 試行があるときの `status` は、最後の試行の `status` と一致させる。違うと証拠全体が拒否される
+- `environment.runtimes` には、使った処理系と版を `[{ "name": "python", "version": "3.14.7" }]` の形で書ける（任意）
+
+**テストの無い AC**: `map.json` に `"AC-9": []` と空の配列で書くと、`NOT_RUN` として証拠に残ります。キーごと省くと、その AC は証拠に入りません。
+
+**assertion の件数**: 変換器は、JUnit XML から件数を読まず `null`（不明）と書きます。runner がテストごとの件数を報告する場合は、その AC に対応づけたテストの分だけを合計し、`{ "total": 12, "passed": 12 }` の形で書きます。PHPUnit では、JUnit XML の `testcase` の `assertions` 属性がその件数です。実行全体の合計しか分からなければ `null` のままにします。pytest の標準の出力には件数が無いので、`null` のままにします。その AC には `QA_VERIFICATION_ASSERTIONS_MISSING` が残ります。`{ "total": 0, "passed": 0 }` は「assertion が 0 件だった」ことを表すので、不明なときには使いません。
+
+**AC の一部だけを確かめたとき**: `subcases` に分けて書きます。変更前のコードで同じテストを実行した記録は `controls` に書きます。次は両方を使う例です（合成データ）。
+
+```json
+{
+  "verification": [
+    {
+      "acId": "AC-3",
+      "status": "NOT_RUN",
+      "subcases": [
+        {
+          "id": "macos",
+          "status": "PASS",
+          "basis": "verified",
+          "attempts": [
+            {
+              "startedAt": "2026-12-18T10:00:00+09:00",
+              "status": "PASS",
+              "logRef": "junit",
+              "assertions": null,
+              "command": "pytest tests/test_install.py",
+              "exitCode": 0
+            }
+          ]
+        },
+        { "id": "linux", "status": "NOT_RUN", "notRunReason": "environment-unavailable" }
+      ],
+      "controls": [
+        {
+          "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "status": "FAIL",
+          "logRef": "control-log"
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `subcases` を書いた AC には、AC 自身の `basis`・`attempts`・`notRunReason` を書かない。書くと証拠全体が拒否される
+- AC の `status` は、サブケースの最も悪い結果に合わせる。悪い順は `FAIL`、`NOT_RUN`、`SKIP`、`PASS` である
+- `controls` は、変更前の commit で同じ検証が `FAIL` することを確かめた記録である。AC 単位で書き、verified の条件には入らない
+- import エラーのように、確かめたい検証の前で落ちた `FAIL` は、テストが変更を検出できることを示さない。対照には、確かめたい assertion で落ちた実行を使う
+- 例の `junit` と `control-log` は `artifacts.refs[]` の id である。無い id を参照すると、証拠全体が拒否される
+
+**手で確かめた AC**: 目視や手動操作の結果も同じ形で書けます。観測だけなら `basis` を `explore` とし、手順と結果を残したファイルを artifact にして `logRef` で参照します。終了コードが無ければ `exitCode` を `null` とし、理由を `exitCodeSource` に書きます。試行の `startedAt`・`status`・`logRef`・`assertions` は省けません。省くと証拠全体が拒否されるので、件数が無ければ `assertions` を `null` と書きます。記録を残していない確認は試行にせず、`gaps.items` に書きます。
+
+### pytest の結果を照合する
+
+pytest の JUnit XML では、既定の `testsuite` 名がすべて `pytest` で、ファイル名とクラス名は `classname` にだけ入ります。変換器は `classname` を使わないので、照合には `test_login` か `pytest > test_login` を書きます。`parametrize` したテストは名前に `[admin]` のような部分が付くので、`{ "glob": "test_login[*" }` と書きます。
+
+別のファイルやクラスに同じ名前のテストがあると、その全部に一致します。1 つでも失敗すれば AC は `FAIL` になります。区別が要るときは、テスト名を一意にします。変えられない場合は、ファイルごとに実行してレポートを分けます。同じファイルの別のクラスにあるときは、`tests/test_login.py::TestAdmin` のようにクラスごとに実行します。
+
+```bash
+pytest tests/test_login.py -o junit_suite_name=test_login --junit-xml=junit-login.xml
+```
+
+この場合の照合キーは `test_login > <テスト名>` です。1 回の変換が読むレポートは 1 つなので、証拠もレポートごとに分かれます。
+
 ## `/river-review:qa` でまとめて実行する（Claude Code）
 
 Claude Code では、証拠の作成から監査・完了判定・要約までを 1 つのコマンドで実行できます。テストは先に自分で実行し、JUnit XML を用意しておきます（コマンドはテストを実行しません）。
@@ -235,8 +320,8 @@ node "<plugin root>/scripts/plugin-river.mjs" run . \
 ```
 
 - `--entry review-qa` は変更のレビューと QA の判定を行う。`--entry review-qa-only` はコードレビューを行わず、`--output json` を受け付けない
-- `--artifact tasks=<file>` を渡さないと、QA Flow は必須入力の不足で止まり、完了判定を出さない（stderr に理由が出る）。tasks のファイルは GFM のタスク行（`- [ ]` / `- [x]`）で書く
-- 証拠を `--artifact-root artifacts` で作ったときは、JUnit XML のあるディレクトリを `--qa-artifacts <dir>` で渡す。渡さないと、その参照は解決されない（`QA_ARTIFACT_UNRESOLVED`）
+- `--artifact tasks=<file>` を渡さないと、QA Flow は必須入力の不足で止まり、完了判定を出さない（stderr に理由が出る）。tasks のファイルには、この変更の作業項目を AC の id とともに GFM のタスク行（`- [ ] AC-1 …` / `- [x] AC-1 …`）で書く
+- 証拠を `--artifact-root artifacts` で作ったときは、JUnit XML のあるディレクトリを `--qa-artifacts <dir>` で渡す。渡さないと、その参照は解決されない（`QA_ARTIFACT_UNRESOLVED`）。出力先は `--qa-artifacts` の配下に置けないので、artifact 専用のディレクトリを用意する
 - `--qa-audit-output` と `--qa-completion-output` には、まだ存在しないパスを指定する
 - ランチャーは、同梱の CLI bundle に plugin root を `RIVER_REPO_ROOT` として渡して実行するだけである
 
@@ -249,7 +334,7 @@ node "<plugin root>/scripts/plugin-river.mjs" run . \
 - `globalReasonCodes`: 証拠全体に掛かる理由（`QA_AC_POPULATION_UNKNOWN` など）
 - `skillFindings`: `qaEvidence` を読む skill が証拠を読み終えたときだけ加わる所見である。`--dry-run` など LLM を呼ばない実行では欄自体が無い
 
-監査結果を書いた行の後に、stderr へ要約が出ます。検出した理由コードの上位 5 件（件数と AC の id）と、理由コードごとの次の行動です。全件は監査結果のファイルにあります。
+監査結果を書いた行の後に、stderr へ要約が出ます。検出した理由コードの上位 5 件（件数と AC の id）と、理由コードごとの次の行動です。全件は監査結果のファイルにあります。監査結果では、長いパスなどが秘密値とみなされ `<REDACTED:highEntropy>` に置き換わることがあります。手元の証拠ファイルは書き換わりません。
 
 ```text
 QA evidence audit findings (top 5 of 9 reason codes):
