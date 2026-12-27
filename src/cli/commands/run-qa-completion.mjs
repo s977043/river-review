@@ -52,6 +52,17 @@ export function prepareQaCompletionEntry(parsed, auditOutputPath) {
   }
 }
 
+// The redactor takes quadratic time on a long run without white space (21 s for 100,000
+// characters), and the tasks file has no size limit, so a longer run is replaced as a whole.
+const TASK_WORD_MAX_LENGTH = 4096;
+const taskRedactor = (redact) => (text) =>
+  redact(
+    text
+      .split(/(\s)/)
+      .map((word) => (word.length > TASK_WORD_MAX_LENGTH ? '<REDACTED:tooLong>' : word))
+      .join('')
+  );
+
 /**
  * Read the task record once. A FIFO or a directory is refused before any read.
  *
@@ -139,13 +150,16 @@ export async function reportQaCompletion({
 }) {
   const label = `QA completion (${parsed.entry})`;
   const tasks = readTasks(parsed, targetPath);
+  const redactTask = taskRedactor(redact);
   const derived =
-    tasks.file === null ? { judge: null, reason: null } : deriveTaskJudge(tasks.content, redact);
+    tasks.file === null
+      ? { judge: null, reason: null }
+      : deriveTaskJudge(tasks.content, redactTask);
   if (tasks.file !== null && Array.isArray(finalAudit?.criteria)) {
     const missing = taskAcIdsMissingFromEvidence(
       tasks.content,
       finalAudit.criteria.map((criterion) => String(criterion.acId)),
-      redact
+      redactTask
     );
     if (missing.length > 0) {
       console.error(

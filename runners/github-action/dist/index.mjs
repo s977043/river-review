@@ -118928,8 +118928,8 @@ function deriveTaskJudge(content, redact) {
     return { judge: null, reason: 'the tasks file has no GFM task line (- [ ] or - [x])' };
   }
   const claimed = tasks.filter((task) => task.checked);
-  const keys = claimed.map((task) => task.key);
-  const duplicate = claimed.find((task, index) => keys.indexOf(task.key) !== index);
+  const seen = new Set();
+  const duplicate = claimed.find(({ key }) => seen.has(key) || !seen.add(key));
   if (duplicate !== undefined) {
     return {
       judge: null,
@@ -119035,7 +119035,8 @@ function idOf(token, known, prefixes) {
  * `ac-` for `ac-1`, `AC` for `AC1`), so `TASK-2` and `S3` are never reported. Guidance only: the
  * result says nothing about the AC population and changes no judgement.
  *
- * Forms this does not handle: an id whose prefix has no letter (`1.2`), an id with letters right
+ * Forms this does not handle: an id inside a part that was redacted (a long path can look like a
+ * secret), an id whose prefix has no letter (`1.2`), an id with letters right
  * after the number (`AC-50x`), a range written with one separator (`AC-1-AC-7` is one token with
  * the prefix `AC-1-AC-`, so nothing is listed), a word joined before the id (`test_AC-7`), a
  * sub-id after `.` and a letter (`AC-7.a` is read as `AC-7` with an extension unless the evidence
@@ -119114,6 +119115,17 @@ function prepareQaCompletionEntry(parsed, auditOutputPath) {
     return null;
   }
 }
+
+// The redactor takes quadratic time on a long run without white space (21 s for 100,000
+// characters), and the tasks file has no size limit, so a longer run is replaced as a whole.
+const TASK_WORD_MAX_LENGTH = 4096;
+const taskRedactor = (redact) => (text) =>
+  redact(
+    text
+      .split(/(\s)/)
+      .map((word) => (word.length > TASK_WORD_MAX_LENGTH ? '<REDACTED:tooLong>' : word))
+      .join('')
+  );
 
 /**
  * Read the task record once. A FIFO or a directory is refused before any read.
@@ -119202,13 +119214,16 @@ async function reportQaCompletion({
 }) {
   const label = `QA completion (${parsed.entry})`;
   const tasks = readTasks(parsed, targetPath);
+  const redactTask = taskRedactor(redact);
   const derived =
-    tasks.file === null ? { judge: null, reason: null } : deriveTaskJudge(tasks.content, redact);
+    tasks.file === null
+      ? { judge: null, reason: null }
+      : deriveTaskJudge(tasks.content, redactTask);
   if (tasks.file !== null && Array.isArray(finalAudit?.criteria)) {
     const missing = taskAcIdsMissingFromEvidence(
       tasks.content,
       finalAudit.criteria.map((criterion) => String(criterion.acId)),
-      redact
+      redactTask
     );
     if (missing.length > 0) {
       console.error(

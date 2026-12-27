@@ -156,6 +156,8 @@ describe('taskAcIdsMissingFromEvidence (#3174)', () => {
     const redact = (text) => ({ text: text.replace(/PASSWORD=\S+/g, 'PASSWORD=<R>') });
     const tasks = '- [ ] set PASSWORD=AC-99887766 for AC-7';
     assert.deepEqual(missingIds(tasks, SIX, redact), ['AC-7']);
+    const whole = (text) => ({ text: text === 'AC-7' ? '<R>' : text });
+    assert.deepEqual(missingIds('- [ ] see AC-7', SIX, whole), ['<R>']);
   });
 
   test('nothing is listed when the tasks and the map agree', () => {

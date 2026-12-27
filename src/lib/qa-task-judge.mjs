@@ -86,8 +86,8 @@ export function deriveTaskJudge(content, redact) {
     return { judge: null, reason: 'the tasks file has no GFM task line (- [ ] or - [x])' };
   }
   const claimed = tasks.filter((task) => task.checked);
-  const keys = claimed.map((task) => task.key);
-  const duplicate = claimed.find((task, index) => keys.indexOf(task.key) !== index);
+  const seen = new Set();
+  const duplicate = claimed.find(({ key }) => seen.has(key) || !seen.add(key));
   if (duplicate !== undefined) {
     return {
       judge: null,
@@ -193,7 +193,8 @@ function idOf(token, known, prefixes) {
  * `ac-` for `ac-1`, `AC` for `AC1`), so `TASK-2` and `S3` are never reported. Guidance only: the
  * result says nothing about the AC population and changes no judgement.
  *
- * Forms this does not handle: an id whose prefix has no letter (`1.2`), an id with letters right
+ * Forms this does not handle: an id inside a part that was redacted (a long path can look like a
+ * secret), an id whose prefix has no letter (`1.2`), an id with letters right
  * after the number (`AC-50x`), a range written with one separator (`AC-1-AC-7` is one token with
  * the prefix `AC-1-AC-`, so nothing is listed), a word joined before the id (`test_AC-7`), a
  * sub-id after `.` and a letter (`AC-7.a` is read as `AC-7` with an extension unless the evidence
