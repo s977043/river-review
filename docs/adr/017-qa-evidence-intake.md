@@ -283,6 +283,7 @@ Claude Code と Codex の両方で使えるようにするため、手順 5 で�
 条件 1・2 の CI 検証は、ローカル CLI の経路では済んでいます。GitHub Action の経路は未検証です（§Status）。
 手順 5 のうち GitHub Action への配布は Accepted の対象外です。手順 6 の公開リポジトリでの試行は、2026-12-26 に `s977043/plangate` の 2 タスクで行いました。
 どちらも証拠は受理され（`accepted: true`）、verified の AC は 0 件、完了判定は `UNVERIFIED` でした。
+試行では変換器とランチャーを直接実行し、entry は `review-qa-only` だけを使いました。`/river-review:qa` コマンドと `review-qa` は、この試行では動かしていません。
 この結果を受けて、`assertions` に不明（`null`）を許し、未実行の検証に `basis` を求めないように必須欄を見直しました（#3228）。
 
 ## Consequences
