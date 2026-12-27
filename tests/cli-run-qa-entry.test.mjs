@@ -398,11 +398,12 @@ describe('a secret in the tasks file (contract §8.3.2)', () => {
     assert.doesNotMatch(run.stderr, /99887766554433/);
   });
 
-  test('a run of more than 4,096 characters without white space is replaced as a whole', async (t) => {
-    const long = '-a'.repeat(2049);
-    const { run, output } = await runWithSecret(t, `- [x] see ${long} for AC-7\n`);
-    assert.equal(readJson(output).unsupportedClaims[0].ref, 'see <REDACTED:tooLong> for AC-7');
-    assert.match(run.stderr, /^QA tasks: .*: AC-7$/m);
+  test('a text with more than 4,096 characters without white space is replaced as a whole', async (t) => {
+    // The long run ends in what marks the value after it as a secret.
+    const long = `${'a,'.repeat(2048)}password:`;
+    const { run, output } = await runWithSecret(t, `- [x] see ${long} AC-99887766554433\n`);
+    assert.equal(readJson(output).unsupportedClaims[0].ref, '<REDACTED:tooLong>');
+    assert.doesNotMatch(run.stderr, /99887766554433/);
   });
 
   test('does not reach stderr when the reference is repeated', async (t) => {
