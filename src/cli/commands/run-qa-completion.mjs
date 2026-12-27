@@ -144,11 +144,12 @@ export async function reportQaCompletion({
   if (tasks.file !== null && Array.isArray(finalAudit?.criteria)) {
     const missing = taskAcIdsMissingFromEvidence(
       tasks.content,
-      finalAudit.criteria.map((criterion) => String(criterion.acId))
+      finalAudit.criteria.map((criterion) => String(criterion.acId)),
+      redact
     );
     if (missing.length > 0) {
       console.error(
-        `QA tasks: in the tasks file but not in the evidence (guidance only; not the AC population): ${missing.map((id) => redact(id).text).join(', ')}`
+        `QA tasks: in the tasks file but not in the evidence (guidance only; not the AC population): ${missing.join(', ')}`
       );
     }
   }

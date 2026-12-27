@@ -391,6 +391,13 @@ describe('a secret in the tasks file (contract §8.3.2)', () => {
     assert.ok(!readFileSync(output, 'utf8').includes(token));
   });
 
+  test('does not reach the QA tasks line', async (t) => {
+    // Only the line as a whole shows that the value is a secret.
+    const { run } = await runWithSecret(t, '- [ ] set PASSWORD=AC-99887766554433 for AC-7\n');
+    assert.match(run.stderr, /^QA tasks: .*: AC-7$/m);
+    assert.doesNotMatch(run.stderr, /99887766554433/);
+  });
+
   test('does not reach stderr when the reference is repeated', async (t) => {
     const line = `- [x] rotate ${token}\n`;
     const { run, output } = await runWithSecret(t, line + line);

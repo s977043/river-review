@@ -20,32 +20,40 @@ function taskRef(text) {
   return id ? id[0] : cut(text, REF_MAX_LENGTH);
 }
 
-// The reference as output. The whole text is redacted before the cut, so a secret the cut would
-// split is still recognized.
-function redactedRef({ ref, text }, redact) {
-  return TASK_ID.test(text) ? redact(ref).text : cut(redact(text).text, REF_MAX_LENGTH);
+// The reference as output, from the redacted text. A leading id the redaction removed was part of a
+// secret (`KEY-12` of a longer token), so it is not used.
+function redactedRef(ref, redactedText, redact) {
+  return TASK_ID.test(ref) && redactedText.startsWith(ref)
+    ? redact(ref).text
+    : cut(redactedText, REF_MAX_LENGTH);
 }
+
+// Room for the number `uniqueRefs` adds: ` (`, up to nine digits and `)`.
+const NUMBER_MAX_LENGTH = 12;
 
 // Claims must be unique (schema `uniqueItems`), and redaction can make different references equal,
 // so a repeated one gets a number.
 function uniqueRefs(refs) {
   const used = new Set();
-  // The last number given per reference, so that many equal ones do not each count from 2.
+  // The last number given per stem, so that many repeats do not each count from 2.
   const counts = new Map();
   return refs.map((ref) => {
     let unique = ref;
-    let n = counts.get(ref) ?? 1;
-    while (used.has(unique)) {
-      const suffix = ` (${++n})`;
-      unique = cut(ref, REF_MAX_LENGTH - suffix.length) + suffix;
+    if (used.has(ref)) {
+      const stem = cut(ref, REF_MAX_LENGTH - NUMBER_MAX_LENGTH);
+      let n = counts.get(stem) ?? 1;
+      do unique = `${stem} (${++n})`;
+      while (used.has(unique));
+      counts.set(stem, n);
     }
-    counts.set(ref, n);
     used.add(unique);
     return unique;
   });
 }
 
-function taskLines(content) {
+// `key` is the reference before redaction, for comparison only. `ref` and `text` are redacted; a line
+// is redacted as a whole, as a part of it can lose what marks it as a secret (`PASSWORD=`).
+function taskLines(content, redact) {
   const tasks = [];
   let fence = null;
   for (const line of content.split(/\r?\n/)) {
@@ -57,8 +65,11 @@ function taskLines(content) {
     }
     if (fence !== null) continue;
     const task = TASK_LINE.exec(line);
-    const text = task ? nonEmptyNfcString(task[2]) : null;
-    if (text !== null) tasks.push({ checked: task[1] !== ' ', ref: taskRef(text), text });
+    const raw = task ? nonEmptyNfcString(task[2]) : null;
+    if (raw === null) continue;
+    const key = taskRef(raw);
+    const { text } = redact(raw);
+    tasks.push({ checked: task[1] !== ' ', key, ref: redactedRef(key, text, redact), text });
   }
   return tasks;
 }
@@ -70,29 +81,27 @@ function taskLines(content) {
  *   no judge parts could be derived
  */
 export function deriveTaskJudge(content, redact) {
-  const tasks = taskLines(content);
+  const tasks = taskLines(content, redact);
   if (tasks.length === 0) {
     return { judge: null, reason: 'the tasks file has no GFM task line (- [ ] or - [x])' };
   }
   const claimed = tasks.filter((task) => task.checked);
-  const refs = claimed.map((task) => task.ref);
-  const duplicate = claimed.find((task, index) => refs.indexOf(task.ref) !== index);
+  const keys = claimed.map((task) => task.key);
+  const duplicate = claimed.find((task, index) => keys.indexOf(task.key) !== index);
   if (duplicate !== undefined) {
     return {
       judge: null,
-      reason: `two checked task lines share the reference "${redactedRef(duplicate, redact)}"`,
+      reason: `two checked task lines share the reference "${duplicate.ref}"`,
     };
   }
   return {
     judge: {
       tasks: { total: tasks.length, complete: claimed.length, unsupportedClaims: claimed.length },
-      unsupportedClaims: uniqueRefs(claimed.map((task) => redactedRef(task, redact))).map(
-        (ref) => ({
-          ref,
-          claimSource: ['todo-checkbox'],
-          missingEvidence: ['tests'],
-        })
-      ),
+      unsupportedClaims: uniqueRefs(claimed.map((task) => task.ref)).map((ref) => ({
+        ref,
+        claimSource: ['todo-checkbox'],
+        missingEvidence: ['tests'],
+      })),
       reasonCodes: claimed.length > 0 ? ['UNSUPPORTED_COMPLETION_CLAIM'] : [],
       evidence: [{ kind: 'tasks', state: 'present' }],
     },
@@ -196,13 +205,14 @@ function idOf(token, known, prefixes) {
  *
  * @param {string} content - the task record
  * @param {string[]} evidenceAcIds - the acIds the evidence reports
+ * @param {(text: string) => { text: string }} redact - applied to the task text and to each id
  * @returns {string[]} in the order they first appear
  */
-export function taskAcIdsMissingFromEvidence(content, evidenceAcIds) {
+export function taskAcIdsMissingFromEvidence(content, evidenceAcIds, redact) {
   const known = new Set(evidenceAcIds);
   const prefixes = new Set(evidenceAcIds.map(idPrefix).filter((prefix) => prefix !== null));
   const missing = [];
-  for (const { text } of taskLines(content)) {
+  for (const { text } of taskLines(content, redact)) {
     for (const run of text.split(NOT_ID_CHARACTER)) {
       for (const piece of run.split('..')) {
         const token = trimSeparators(piece);
@@ -212,5 +222,5 @@ export function taskAcIdsMissingFromEvidence(content, evidenceAcIds) {
       }
     }
   }
-  return missing;
+  return missing.map((id) => redact(id).text);
 }

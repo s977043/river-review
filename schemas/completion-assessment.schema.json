@@ -495,7 +495,7 @@
       "minimum": 0
     },
     "artifactRef": {
-      "description": "Identifier of a requirement, acceptance criterion or task as it is written in the source artifact (e.g. `REQ-7`, `AC-12`, `TASK-3`).",
+      "description": "Identifier of a requirement, acceptance criterion or task as it is written in the source artifact (e.g. `REQ-7`, `AC-12`, `TASK-3`), except that secrets are redacted and a number such as `(2)` may be added to keep references unique.",
       "type": "string",
       "minLength": 1,
       "maxLength": 200
