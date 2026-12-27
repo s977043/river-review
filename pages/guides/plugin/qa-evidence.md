@@ -62,7 +62,7 @@ node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json -
 
 - 照合キーは `<testcase name>` または祖先の `<testsuite name>` をすべて前後に半角スペースを 1 つずつ入れた `>` でつないだ末尾に testcase の名前を付けたもの。文字列は完全一致、`{ "glob": "..." }` は `*` のみをワイルドカードとした一致で、`classname` やルートの `<testsuites name>` は使わない。
 - AC とテストの対応は `map.json` だけで決まる。対応表が挙げたテストのうち JUnit から欠けたものは `NOT_RUN`、skipped は `SKIP`、failure と error は `FAIL` になる
-- 期待値と `basis` は根拠がある場合だけ追記する。`--runner` は `execution.runner` に、`--os` は `environment.os` に記録される
+- 期待値と `basis` は、根拠がある場合だけ [`map.json` に書く](#期待値と-basis-を-mapjson-に書く)。`--runner` は `execution.runner` に、`--os` は `environment.os` に記録される
 - `--junit` に渡せるファイルは 1 つだけで、2 回指定すると終了コード 2 で止まる。テストを分けて実行したときは、1 つの JUnit XML にまとめる
 - `--junit` のパスは、そのまま artifact のパスになる。リポジトリの外にあるファイルは `--artifact-root artifacts --artifact-path <相対パス>` で指定する
 - 試行（`attempts`）の開始時刻は、タイムゾーン付きの RFC 3339 として有効な `testsuite` の `timestamp` から取る。入れ子の場合は最も近い有効な祖先の値を使う。タイムゾーンの無い値は使わない。node:test の JUnit reporter は `timestamp` を書かないので、テストを実行する直前に `started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)` で時刻を記録し、変換時に `--started-at "$started_at"` で渡す。記録が無ければ推測で補わない。有効な時刻または `--started-at` のどちらかが必要。どちらも無い testcase が一致先に含まれると、その AC の試行は書かれず、gaps にその理由が残る
@@ -101,7 +101,7 @@ node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map map.json --j
 
 実際の QA ではテストを実行したコマンドと終了コード、対象 revision を記録して渡します。QA Flow まで実行する場合は tasks も用意します。
 
-変換後は、次の欄を実際の記録で裏付けられる場合だけ補います。
+変換後は、次の欄を実際の記録で裏付けられる場合だけ補います。期待値と `basis` は、変換の前に `map.json` へ書くこともできます。
 
 | 欄                                                                       | 消せる理由コード・注意事項                                                                                                     |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -202,6 +202,30 @@ SYNTHETIC pre-change specification: a valid token returns HTTP 200.
 | 信頼済み出所も仮定した単体テスト（本番経路ではない） | `QA_AC_POPULATION_UNKNOWN`、`QA_INDEPENDENCE_UNKNOWN`                                                                   |
 
 すべて `accepted: true`、`verified: false` です。`QA_CONTROL_MISSING` は記録のみとして残ります。理由コードを 2 件まで減らす目的で、出所の信頼や独立性を自己申告してはいけません。実際の環境や revision によってはさらに理由が残ります。
+
+### 期待値と basis を map.json に書く
+
+AC の値を、テストの配列の代わりに次の形で書くと、期待値・出所・`basis` が証拠に入ります。`tests` のほかは省けます。配列の形と混ぜても構いません。
+
+```json
+{
+  "AC-1": {
+    "tests": ["api > auth > returns 200"],
+    "expected": {
+      "value": "a valid token returns HTTP 200",
+      "source": "sourced",
+      "sourcePath": "docs/spec.md"
+    },
+    "basis": "verified"
+  },
+  "AC-2": ["api > auth > rejects expired token"]
+}
+```
+
+- `expected` を書くときは `value` が必須。`source` と `basis` の値は[欄の値を選ぶ](#欄の値を選ぶ)の表から選ぶ
+- `sourcePath` は、出所のファイルのリポジトリからの相対パス。変換器はリポジトリの直下で実行する。変換器がファイルの sha256 を計算し、`sourceRef` と artifact を書く。読めないファイルを指定すると、終了コード 1 で止まる
+- `SKIP` か `NOT_RUN` になった AC には、`basis` を書かない
+- どれも利用者の申告として記録されるだけで、判定は緩まない。変換器は assertion の件数を `null` と書くので、すべて書いても verified には数えない
 
 ### 欄の値を選ぶ
 

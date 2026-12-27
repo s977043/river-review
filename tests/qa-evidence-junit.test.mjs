@@ -759,6 +759,34 @@ describe('convertJunitToQaEvidence', () => {
     'unknown entry key': { 'AC-1': [{ pattern: 'x' }] },
     'extra entry key': { 'AC-1': [{ glob: 'x', name: 'y' }] },
     'too many entries': { 'AC-1': Array(JUNIT_LIMITS.mappingEntries + 1).fill('x') },
+    'too many entries in the object form': {
+      'AC-1': { tests: Array(JUNIT_LIMITS.mappingEntries + 1).fill('x') },
+    },
+    'object without tests': { 'AC-1': { basis: 'verified' } },
+    'unknown key in the object form': { 'AC-1': { tests: ['x'], layer: 'api' } },
+    'unknown basis': { 'AC-1': { tests: ['x'], basis: 'checked' } },
+    'expected is not an object': { 'AC-1': { tests: ['x'], expected: 'ok' } },
+    'expected without a value': { 'AC-1': { tests: ['x'], expected: { source: 'derived' } } },
+    'blank expected value': { 'AC-1': { tests: ['x'], expected: { value: ' ' } } },
+    'expected value over the limit': {
+      'AC-1': {
+        tests: ['x'],
+        expected: { value: 'x'.repeat(JUNIT_LIMITS.expectedValueLength + 1) },
+      },
+    },
+    'unknown expected key': { 'AC-1': { tests: ['x'], expected: { value: 'ok', sourceRef: 'a' } } },
+    'unknown expected source': {
+      'AC-1': { tests: ['x'], expected: { value: 'ok', source: 'spec' } },
+    },
+    'sourcePath without source': {
+      'AC-1': { tests: ['x'], expected: { value: 'ok', sourcePath: 'spec.md' } },
+    },
+    'sourcePath outside the repository': {
+      'AC-1': {
+        tests: ['x'],
+        expected: { value: 'ok', source: 'sourced', sourcePath: '../spec.md' },
+      },
+    },
   };
   for (const [name, mapping] of Object.entries(invalidMappings)) {
     test(`mapping: ${name} is rejected`, () => {
@@ -767,6 +795,71 @@ describe('convertJunitToQaEvidence', () => {
       assert.equal(result.errors[0].code, 'JUNIT_MAPPING_INVALID');
     });
   }
+
+  test('expected and basis in the mapping are written as given', () => {
+    const spec = Buffer.from('spec');
+    const sourced = { value: 'returns HTTP 200', source: 'sourced', sourcePath: 'docs/spec.md' };
+    const read = [];
+    const { evidence } = convert(
+      MIXED,
+      {
+        'AC-1': { tests: ['returns 200'], expected: sourced, basis: 'verified' },
+        'AC-2': { tests: ['accepts ✓ valid token'], expected: sourced },
+        'AC-3': { tests: ['handles timeout'], expected: { value: 'times out' }, basis: 'explore' },
+        'AC-4': ['returns 200'],
+      },
+      { readSource: (path) => (read.push(path), spec) }
+    );
+    assertAccepted(evidence);
+    const expected = {
+      value: 'returns HTTP 200',
+      source: 'sourced',
+      sourceRef: 'expected-source-1',
+    };
+    assert.deepEqual(evidence.target.acceptanceCriteria, [
+      { id: 'AC-1', expected },
+      { id: 'AC-2', expected },
+      { id: 'AC-3', expected: { value: 'times out' } },
+      { id: 'AC-4' },
+    ]);
+    assert.deepEqual(
+      evidence.verification.map(({ status, basis }) => [status, basis]),
+      [
+        ['PASS', 'verified'],
+        ['PASS', undefined],
+        ['FAIL', 'explore'],
+        ['PASS', undefined],
+      ]
+    );
+    assert.deepEqual(read, ['docs/spec.md']);
+    assert.deepEqual(evidence.artifacts.refs.slice(1), [
+      {
+        id: 'expected-source-1',
+        root: 'repository',
+        path: 'docs/spec.md',
+        sha256: createHash('sha256').update(spec).digest('hex'),
+      },
+    ]);
+    assert.match(
+      evidence.gaps.items[0],
+      /Expected values for 1 of 4 ACs, basis for 2 of 4 ACs, assertions, .* the caller's claims\./
+    );
+  });
+
+  test('a SKIP or NOT_RUN result has no basis even when the mapping gives one', () => {
+    const { evidence } = convert(MIXED, {
+      'AC-skip': { tests: ['rejects expired token'], basis: 'verified' },
+      'AC-missing': { tests: ['none'], basis: 'verified' },
+    });
+    for (const result of evidence.verification) assert.equal('basis' in result, false);
+  });
+
+  test('the object form with only tests converts as the array form', () => {
+    assert.deepEqual(
+      convert(MIXED, { 'AC-1': { tests: ['returns 200'] } }),
+      convert(MIXED, { 'AC-1': ['returns 200'] })
+    );
+  });
 
   test('an artifact path the audit cannot read is rejected', () => {
     for (const artifact of [
@@ -878,6 +971,43 @@ describe('no overstatement on the audit paths', () => {
       'QA_EXECUTION_RUNNER_MISSING',
       'QA_ENVIRONMENT_INCOMPLETE',
       'QA_TARGET_EXPECTED_MISSING',
+    ]);
+  });
+
+  test('with every field the caller can give, only the assertion count keeps an AC unverified', () => {
+    const { evidence } = convert(
+      MIXED,
+      {
+        'AC-pass': {
+          tests: ['returns 200'],
+          expected: { value: 'ok', source: 'sourced', sourcePath: 'spec.md' },
+          basis: 'verified',
+        },
+      },
+      { command: 'npm test', exitCode: 0, runner: 'node', os: 'linux', readSource: () => MIXED }
+    );
+    assert.match(evidence.gaps.items[0], /^Converted from JUnit XML\. assertions are not in JUnit/);
+    const population = determineAcPopulation({
+      trusted: true,
+      source: { path: 'ac.md', sha256: 'b'.repeat(64), approvalRef: 'approval' },
+      criteria: [{ id: 'AC-pass', required: true, expected: 'ok' }],
+    });
+    const resolution = {
+      state: 'ok',
+      sha256: createHash('sha256').update(MIXED).digest('hex'),
+      size: MIXED.length,
+    };
+    const result = judgeQaEvidence({
+      checked: checkQaEvidence(JSON.stringify(evidence), { population }),
+      population,
+      observed: { head: REVISION, dirty: false, changedFiles: [] },
+      artifactResolutions: new Map(evidence.artifacts.refs.map(({ id }) => [id, resolution])),
+      independence: 'known',
+    });
+    assert.equal(result.projection.verified, 0);
+    assert.deepEqual(result.criteria[0].reasonCodes, [
+      'QA_VERIFICATION_ASSERTIONS_MISSING',
+      'QA_TARGET_EXPECTED_SOURCE_UNTRUSTED',
     ]);
   });
 
@@ -1178,6 +1308,18 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
     const again = run(argv);
     assert.equal(again.code, 1);
     assert.match(again.stderr, /Cannot write/);
+  });
+
+  test('an expected.sourcePath that cannot be read exits 1', () => {
+    const map = join(dir, 'map-source.json');
+    const expected = { value: 'ok', source: 'sourced', sourcePath: 'no-such-spec.md' };
+    writeFileSync(map, JSON.stringify({ 'AC-1': { tests: ['x'], expected } }));
+    const { code, stderr } = run([
+      ...['--map', map, '--junit', junitPath, '--artifact-path', 'junit.xml'],
+      ...target,
+    ]);
+    assert.equal(code, 1);
+    assert.match(stderr, /^JUNIT_SOURCE_UNREADABLE: .*no-such-spec\.md/);
   });
 
   test('--started-at gives attempts to a node:test report, which has no timestamp', () => {

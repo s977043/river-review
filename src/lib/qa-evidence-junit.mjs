@@ -1,15 +1,18 @@
 // QA evidence writers: an unfilled skeleton, and a conversion from JUnit XML.
 //
 // Both produce evidence for docs/development/qa-evidence-contract.md (§N below points there) and
-// leave every field the consumer must self-report unfilled, so no output is counted as verified:
-// `expected`, `basis`, `command`, `exitCode`, `execution.runner` and `environment.os` are left out
-// or null. The converter records command, exit code, runner and OS only when supplied.
+// leave every field the consumer must self-report unfilled: `expected`, `basis`, `command`,
+// `exitCode`, `execution.runner` and `environment.os` are left out or null. The converter records
+// them only when supplied, and never infers one. `assertions` stays null, so no output is counted
+// as verified.
 // Each output is checked with `checkQaEvidence` before it is returned.
 //
 // The JUnit reader handles only the elements a JUnit report needs (testsuites / testsuite /
 // testcase / failure / error / skipped). It refuses DOCTYPE and entity declarations instead of
 // expanding them, and returns errors instead of throwing.
 import {
+  BASIS_VALUES,
+  SOURCE_VALUES,
   STATUS_SEVERITY,
   checkQaEvidence,
   determineAcPopulation,
@@ -30,6 +33,7 @@ export const JUNIT_LIMITS = Object.freeze({
   mappingBytes: 2_097_152,
   mappingEntries: 1_000,
   mappingEntryLength: 1_024,
+  expectedValueLength: 4_096,
   // Mapping entries times testcases: every entry is compared with every testcase.
   matchPairs: 10_000_000,
   acceptanceCriteria: 200,
@@ -352,6 +356,39 @@ function entryMatches(entry, testcase) {
 
 const describeEntry = (entry) => (typeof entry === 'string' ? entry : `glob ${entry.glob}`);
 
+const CRITERION_KEYS = new Set(['tests', 'expected', 'basis']);
+const EXPECTED_KEYS = new Set(['value', 'source', 'sourcePath']);
+const onlyKeys = (value, keys) => Object.keys(value).every((key) => keys.has(key));
+
+// An AC maps to its tests, or to an object that also holds the caller's claims about it.
+const testsOf = (value) => (isObject(value) ? value.tests : value);
+
+// Why the claims of an AC are refused, or null.
+function claimsProblem({ expected, basis }) {
+  if (basis !== undefined && !BASIS_VALUES.has(basis)) {
+    return `basis must be one of ${[...BASIS_VALUES].join(', ')}`;
+  }
+  if (expected === undefined) return null;
+  if (!isObject(expected) || !onlyKeys(expected, EXPECTED_KEYS)) {
+    return `expected must be an object with only ${[...EXPECTED_KEYS].join(', ')}`;
+  }
+  const { value, source, sourcePath } = expected;
+  if (
+    typeof value !== 'string' ||
+    value.trim() === '' ||
+    [...value].length > JUNIT_LIMITS.expectedValueLength
+  ) {
+    return `expected.value must be a non-blank string of at most ${JUNIT_LIMITS.expectedValueLength} characters`;
+  }
+  if (source !== undefined && !SOURCE_VALUES.has(source)) {
+    return `expected.source must be one of ${[...SOURCE_VALUES].join(', ')}`;
+  }
+  if (sourcePath !== undefined && (source === undefined || isArtifactPathRejected(sourcePath))) {
+    return 'expected.sourcePath needs expected.source and a relative path the audit can read';
+  }
+  return null;
+}
+
 function normalizeMapping(mapping) {
   if (!isObject(mapping)) {
     return failure('JUNIT_MAPPING_INVALID', 'The mapping must be an object of AC id to entries');
@@ -366,7 +403,7 @@ function normalizeMapping(mapping) {
   const criteria = [];
   const seen = new Set();
   const total = keys.reduce(
-    (sum, key) => sum + (Array.isArray(mapping[key]) ? mapping[key].length : 0),
+    (sum, key) => sum + (Array.isArray(testsOf(mapping[key])) ? testsOf(mapping[key]).length : 0),
     0
   );
   if (total > JUNIT_LIMITS.mappingEntries) {
@@ -381,7 +418,16 @@ function normalizeMapping(mapping) {
       return failure('JUNIT_MAPPING_INVALID', `Invalid or duplicate AC id in the mapping: ${key}`);
     }
     seen.add(acId);
-    const entries = mapping[key];
+    const claims = isObject(mapping[key]) ? mapping[key] : {};
+    if (!onlyKeys(claims, CRITERION_KEYS)) {
+      return failure(
+        'JUNIT_MAPPING_INVALID',
+        `The object for ${acId} can have only ${[...CRITERION_KEYS].join(', ')}`
+      );
+    }
+    const problem = claimsProblem(claims);
+    if (problem !== null) return failure('JUNIT_MAPPING_INVALID', `${acId}: ${problem}`);
+    const entries = testsOf(mapping[key]);
     const valid =
       Array.isArray(entries) &&
       entries.every((entry) => {
@@ -401,7 +447,7 @@ function normalizeMapping(mapping) {
         `Entries for ${acId} must be an array of test names or { "glob": "..." } objects`
       );
     }
-    criteria.push({ acId, entries });
+    criteria.push({ acId, entries, expected: claims.expected, basis: claims.basis });
   }
   return { ok: true, criteria };
 }
@@ -486,8 +532,13 @@ export function buildQaEvidenceSkeleton({ repository, subjectRevision, acIds }) 
  *
  * @param {object} input
  * @param {string | Buffer} input.junit - the report bytes; the artifact sha256 is taken from them
- * @param {Record<string, Array<string | { glob: string }>>} input.mapping - AC id to test names
- *   (exact `name` or `suite > ... > name`) or `{ glob }` patterns where `*` matches anything
+ * @param {Record<string, Array<string | { glob: string }> | { tests: Array<string |
+ *   { glob: string }>, expected?: { value: string, source?: string, sourcePath?: string },
+ *   basis?: string }>} input.mapping - AC id to test names (exact `name` or
+ *   `suite > ... > name`) or `{ glob }` patterns where `*` matches anything. The object form adds
+ *   the caller's claims, written as given
+ * @param {(path: string) => Buffer} [input.readSource] - reads an `expected.sourcePath`, relative to
+ *   the repository; only its sha256 is written
  * @param {string} input.repository
  * @param {string} input.subjectRevision
  * @param {{ root: 'repository' | 'artifacts', path: string }} input.artifact - where the audit
@@ -510,6 +561,7 @@ export function convertJunitToQaEvidence({
   repository,
   subjectRevision,
   artifact,
+  readSource,
   runner,
   os,
   showMatchExamples = false,
@@ -569,13 +621,30 @@ export function convertJunitToQaEvidence({
     );
   }
 
+  const sourceRefs = new Map();
+  for (const { expected } of normalized.criteria) {
+    const path = expected?.sourcePath;
+    if (path === undefined || sourceRefs.has(path)) continue;
+    let sha256;
+    try {
+      sha256 = sha256Hex(readSource(path));
+    } catch (error) {
+      return failure(
+        'JUNIT_SOURCE_UNREADABLE',
+        `Cannot read expected.sourcePath: ${error.message}`
+      );
+    }
+    const id = `expected-source-${sourceRefs.size + 1}`;
+    sourceRefs.set(path, { id, root: 'repository', path, sha256 });
+  }
+
   const gaps = [];
   const matchedLines = [];
   const used = new Set();
   let hasUnmatchedAc = false;
   let attemptsLeftOut = 0;
   let attemptsWritten = 0;
-  const verification = normalized.criteria.map(({ acId, entries }) => {
+  const verification = normalized.criteria.map(({ acId, entries, basis }) => {
     const matched = new Set();
     const missing = [];
     for (const entry of entries) {
@@ -615,6 +684,7 @@ export function convertJunitToQaEvidence({
 
     const result = { acId, status };
     if (status === 'PASS' || status === 'FAIL') {
+      if (basis !== undefined) result.basis = basis;
       const times = [...matched]
         .map((testcase) => testcase.startedAt ?? startedAt ?? null)
         .filter((time) => time !== null)
@@ -662,9 +732,17 @@ export function convertJunitToQaEvidence({
     attemptsLeftOut > 0
       ? ` Missing startedAt for ${attemptsLeftOut} ${attemptsLeftOut === 1 ? 'AC' : 'ACs'}. Supply --started-at.`
       : '';
+  const total = normalized.criteria.length;
+  // The name of a field that some ACs lack, with their number unless it is all of them.
+  const lacking = (name, isGiven) => {
+    const count = normalized.criteria.filter((criterion) => !isGiven(criterion)).length;
+    if (count === 0) return [];
+    return [count === total ? name : `${name} for ${count} of ${total} ACs`];
+  };
+  const claimed = normalized.criteria.some(({ expected, basis }) => expected ?? basis);
   const unfilled = [
-    'Expected values',
-    'basis',
+    ...lacking('Expected values', ({ expected }) => expected !== undefined),
+    ...lacking('basis', ({ basis }) => basis !== undefined),
     'assertions',
     ...(command === undefined || dropped.includes('command') ? ['command'] : []),
     ...(exitCode === undefined || dropped.includes('exit code') ? ['exit code'] : []),
@@ -672,8 +750,9 @@ export function convertJunitToQaEvidence({
     ...(os === undefined ? ['environment.os'] : []),
   ];
   gaps.unshift(
-    `Converted from JUnit XML. ${unfilled.slice(0, -1).join(', ')} and ${unfilled.at(-1)} are not in JUnit ` +
-      'and are left unfilled.' +
+    `Converted from JUnit XML. ${unfilled.length > 1 ? `${unfilled.slice(0, -1).join(', ')} and ` : ''}` +
+      `${unfilled.at(-1)} are not in JUnit and are left unfilled.` +
+      (claimed ? " The given expected values and basis are the caller's claims." : '') +
       missingTime +
       (dropped.length === 0
         ? ''
@@ -699,13 +778,21 @@ export function convertJunitToQaEvidence({
   // Problems come first so that clipping to the gap limit drops the matched lists before them.
   gaps.push(...matchedLines);
 
+  const target = targetFor(
+    repository,
+    subjectRevision,
+    normalized.criteria.map(({ acId }) => acId)
+  );
+  normalized.criteria.forEach(({ expected }, index) => {
+    if (expected === undefined) return;
+    const { sourcePath, ...given } = expected;
+    target.acceptanceCriteria[index].expected =
+      sourcePath === undefined ? given : { ...given, sourceRef: sourceRefs.get(sourcePath).id };
+  });
+
   const result = validated({
     schemaVersion: '1',
-    target: targetFor(
-      repository,
-      subjectRevision,
-      normalized.criteria.map(({ acId }) => acId)
-    ),
+    target,
     verification,
     artifacts: {
       refs: [
@@ -715,6 +802,7 @@ export function convertJunitToQaEvidence({
           path: artifact.path,
           sha256: sha256Hex(typeof junit === 'string' ? Buffer.from(junit, 'utf8') : junit),
         },
+        ...sourceRefs.values(),
       ],
     },
     ...(runner === undefined ? {} : { execution: { runner } }),
