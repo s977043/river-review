@@ -735,6 +735,9 @@ export function convertJunitToQaEvidence({
       : '';
   const total = normalized.criteria.length;
   const expectedWritten = normalized.criteria.filter(({ expected }) => expected).length;
+  const withoutSource = normalized.criteria.filter(
+    ({ expected }) => expected && expected.source === undefined
+  ).length;
   // A given basis is not written for a SKIP / NOT_RUN AC, so count the results.
   const basisWritten = verification.filter(({ basis }) => basis).length;
   // The name of a field that some ACs lack, with their number unless it is all of them.
@@ -748,6 +751,7 @@ export function convertJunitToQaEvidence({
   ];
   const unfilled = [
     ...lacking('Expected values', expectedWritten),
+    ...(withoutSource > 0 ? [`expected.source for ${withoutSource} of ${total} ACs`] : []),
     ...lacking('basis', basisWritten),
     'assertions',
     ...(command === undefined || dropped.includes('command') ? ['command'] : []),

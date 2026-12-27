@@ -713,6 +713,6 @@ Issue #2994 の PoC で足した節。異常系の検証を選ぶときの候補
     - `expected` には `value`（空白だけでない 4,096 字以内の文字列）が必須。`source` と `basis` は §5 と §3.4 の値だけを受け付ける。知らないキーや値があれば、無視せずに `JUNIT_MAPPING_INVALID` で失敗させる
     - `sourcePath` は出所のファイルのリポジトリからの相対パスで、`source` と一緒に書く。変換器はファイルを読み、sha256 とパスを artifact `expected-source-<番号>` として書いて `sourceRef` で参照する。同じパスは 1 つの artifact にまとめる。上限は 1 ファイル 16 MiB とし、読めなければ `JUNIT_SOURCE_UNREADABLE` で失敗させる
     - `basis` は `PASS` / `FAIL` の AC にだけ書く（§3.4）。`SKIP` / `NOT_RUN` になった AC では使わない
-    - 先頭の gap には、欠けている AC の数と、渡された値が利用者の申告であることを書く
+    - 先頭の gap には、欠けている欄とその AC の数（すべての AC で欠けるときは欄の名前だけ）を書く。出所の無い期待値は `expected.source` として挙げる。渡された値が利用者の申告であることも書く
 - どちらも、`sensitivity` を書かない。`expected`・`basis`・`command`・`exitCode`・`execution.runner`・`environment.os` は、JUnit からの変換で利用者が渡したときだけ書く。`assertions` は常に `null` なので、すべて渡されても verified にならない（`QA_VERIFICATION_ASSERTIONS_MISSING`）
 - XML の読み取りは JUnit の要素に限る。DOCTYPE と実体の宣言は展開せずに拒否する。入力は 16 MiB、要素の深さは 64、テストケースは 100,000 件までとする。suite と testcase の名前は 1,024 字、full name の合計は 16,777,216 字までとする。対応表の entry 数とテストケース数の積は 10,000,000 まで、CLI が読む対応表は 2 MiB までとする

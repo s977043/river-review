@@ -842,7 +842,7 @@ describe('convertJunitToQaEvidence', () => {
     ]);
     assert.match(
       evidence.gaps.items[0],
-      /Expected values for 1 of 4 ACs, basis for 2 of 4 ACs, assertions, .* Self-reported by the caller: expected values and basis\./
+      /Expected values for 1 of 4 ACs, expected.source for 1 of 4 ACs, basis for 2 of 4 ACs, assertions, .* Self-reported by the caller: expected values and basis\./
     );
   });
 
