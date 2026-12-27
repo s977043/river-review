@@ -17461,7 +17461,8 @@ const OPTIONS = {
   repository: { type: 'string' },
   revision: { type: 'string' },
   ac: { type: 'string', multiple: true, default: [] },
-  junit: { type: 'string' },
+  // `multiple` only so that a repeat is seen and refused: parseArgs otherwise keeps the last one.
+  junit: { type: 'string', multiple: true },
   map: { type: 'string' },
   'artifact-root': { type: 'string' },
   'artifact-path': { type: 'string' },
@@ -17551,6 +17552,10 @@ function main(argv, io = {}) {
       return 2;
     }
   }
+  if (values.junit?.length > 1) {
+    stderr(`--junit can be given only once; merge the reports into one file\n${USAGE}\n`);
+    return 2;
+  }
   for (const key of ['runner', 'os']) {
     if (values[key] !== undefined && !isValidEnvironmentLabel(values[key])) {
       stderr(
@@ -17590,7 +17595,7 @@ function main(argv, io = {}) {
       acIds: values.ac,
     });
   } else {
-    const junitPath = values.junit ?? CWD_DEFAULTS.junit;
+    const junitPath = values.junit?.[0] ?? CWD_DEFAULTS.junit;
     let junit;
     let mapping;
     try {

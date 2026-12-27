@@ -351,6 +351,69 @@ describe('AC IDs in the tasks file that the evidence lacks (#3174)', () => {
   });
 });
 
+describe('a secret in the tasks file (contract §8.3.2)', () => {
+  const token = `ghp_${'A'.repeat(36)}`;
+
+  async function runWithSecret(t, content) {
+    const { dir, cleanup } = await createTempGitRepo({
+      initialFiles: { 'src/app.js': 'export const value = 1;\n' },
+    });
+    t.after(cleanup);
+    const work = scratch(t);
+    const output = join(work, 'completion.json');
+    const run = await runCliAsSubprocess(
+      [
+        'run',
+        '.',
+        '--qa-evidence',
+        writeEvidence(work, await head(dir)),
+        '--qa-audit-output',
+        join(work, 'a.json'),
+        '--entry',
+        'review-qa-only',
+        '--artifact',
+        `tasks=${writeTasks(work, content)}`,
+        '--qa-completion-output',
+        output,
+      ],
+      { cwd: dir }
+    );
+    assert.equal(run.code, 0, run.stderr);
+    assert.ok(!run.stderr.includes(token), run.stderr);
+    return { run, output };
+  }
+
+  test('does not reach the completion file', async (t) => {
+    const { output } = await runWithSecret(t, `- [x] rotate ${token}\n`);
+    const assessment = readJson(output);
+    assert.equal(validateAssessment(assessment), true);
+    assert.match(assessment.unsupportedClaims[0].ref, /^rotate <REDACTED/);
+    assert.ok(!readFileSync(output, 'utf8').includes(token));
+  });
+
+  test('does not reach the QA tasks line', async (t) => {
+    // Only the line as a whole shows that the value is a secret.
+    const { run } = await runWithSecret(t, '- [ ] set PASSWORD=AC-99887766554433 for AC-7\n');
+    assert.match(run.stderr, /^QA tasks: .*: AC-7$/m);
+    assert.doesNotMatch(run.stderr, /99887766554433/);
+  });
+
+  test('a text with more than 4,096 characters without white space is replaced as a whole', async (t) => {
+    // The long run ends in what marks the value after it as a secret.
+    const long = `${'a,'.repeat(2048)}password:`;
+    const { run, output } = await runWithSecret(t, `- [x] see ${long} AC-99887766554433\n`);
+    assert.equal(readJson(output).unsupportedClaims[0].ref, '<REDACTED:tooLong>');
+    assert.doesNotMatch(run.stderr, /99887766554433/);
+  });
+
+  test('does not reach stderr when the reference is repeated', async (t) => {
+    const line = `- [x] rotate ${token}\n`;
+    const { run, output } = await runWithSecret(t, line + line);
+    assert.match(run.stderr, /share the reference "rotate <REDACTED/);
+    assert.equal(existsSync(output), false);
+  });
+});
+
 describe('the QA completion when no assessment can be made (contract §8.3.1)', () => {
   async function runEntry(t, artifactArgs, entry = 'review-qa-only') {
     const { dir, cleanup } = await createTempGitRepo({
