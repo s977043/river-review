@@ -291,20 +291,24 @@ function readQaEvidenceFile(file) {
   }
 }
 
+// The redactor's default `entropyThreshold` (schemas/redaction-config.schema.json).
+const DEFAULT_ENTROPY_THRESHOLD = 4.5;
+
 /**
- * The redactor for QA evidence strings, built from `security.redact` the same way as the repo
- * context the prompt receives (`createRedactionPrimitives`), with the count the audit records.
- * `enabled: false` is not followed: the config is read from the reviewed working tree, so the
- * change under review could otherwise send its evidence unredacted (contract §7 stage 2). The
- * other settings, such as `allowlist`, still apply.
+ * The redactor for QA evidence strings and task text, with the count the audit records. It is the
+ * default redactor of the repo context the prompt receives (`createRedactionPrimitives`). The
+ * config is read from the reviewed working tree, so no `security.redact` setting that would redact
+ * less (`enabled: false`, `allowlist`, `categories.highEntropy: false`, a higher
+ * `entropyThreshold`) is followed: the change under review could otherwise send its evidence
+ * unredacted (contract §8.4). A lower `entropyThreshold` redacts more and is followed.
  *
  * @param {object | undefined} security - the loaded config's `security` section.
  * @returns {(text: string) => { text: string, count: number }}
  */
 export function qaEvidenceRedactor(security) {
+  const threshold = security?.redact?.entropyThreshold;
   const { maybeRedact, totalHits } = createRedactionPrimitives({
-    ...security,
-    redact: { ...security?.redact, enabled: true },
+    redact: threshold < DEFAULT_ENTROPY_THRESHOLD ? { entropyThreshold: threshold } : {},
   });
   const hitCount = () => [...totalHits.values()].reduce((sum, count) => sum + count, 0);
   return (text) => {
@@ -589,6 +593,7 @@ export async function runRunCommand(parsed, targetPath) {
         targetPath,
         ...qa.completion,
         finalAudit: qa.audit,
+        redact: qa.file.redact,
         write: qaFinalAuditWriter(qa.file),
       });
     }

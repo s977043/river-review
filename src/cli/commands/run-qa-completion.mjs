@@ -52,6 +52,15 @@ export function prepareQaCompletionEntry(parsed, auditOutputPath) {
   }
 }
 
+// The redactor takes quadratic time on a long run without white space (21 s for 100,000
+// characters), and the tasks file has no size limit. A text with a longer run is replaced as a
+// whole: the run can hold what marks the text around it as a secret (`password:`).
+const TASK_WORD_MAX_LENGTH = 4096;
+const taskRedactor = (redact) => (text) =>
+  text.split(/\s/).some((word) => word.length > TASK_WORD_MAX_LENGTH)
+    ? { text: '<REDACTED:tooLong>' }
+    : redact(text);
+
 /**
  * Read the task record once. A FIFO or a directory is refused before any read.
  *
@@ -122,6 +131,8 @@ function whyNotAssessed({ flow, completion, prepared, tasks, derived }) {
  * @param {string} input.auditOutputPath - the checked `--qa-audit-output` path
  * @param {string[] | null} input.changedFiles - the files the review covered, null without one
  * @param {object} input.finalAudit - the audit result as the audit file holds it
+ * @param {(text: string) => { text: string }} input.redact - the redactor of the evidence strings;
+ *   text from the tasks file goes through it before it is printed or stored
  * @param {Function} input.write - stores the final audit; see `prepareQaCompletionCapability`
  */
 export async function reportQaCompletion({
@@ -132,16 +143,21 @@ export async function reportQaCompletion({
   auditOutputPath,
   changedFiles,
   finalAudit,
+  redact,
   write,
 }) {
   const label = `QA completion (${parsed.entry})`;
   const tasks = readTasks(parsed, targetPath);
+  const redactTask = taskRedactor(redact);
   const derived =
-    tasks.file === null ? { judge: null, reason: null } : deriveTaskJudge(tasks.content);
+    tasks.file === null
+      ? { judge: null, reason: null }
+      : deriveTaskJudge(tasks.content, redactTask);
   if (tasks.file !== null && Array.isArray(finalAudit?.criteria)) {
     const missing = taskAcIdsMissingFromEvidence(
       tasks.content,
-      finalAudit.criteria.map((criterion) => String(criterion.acId))
+      finalAudit.criteria.map((criterion) => String(criterion.acId)),
+      redactTask
     );
     if (missing.length > 0) {
       console.error(

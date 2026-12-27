@@ -63,6 +63,7 @@ node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json -
 - 照合キーは `<testcase name>` または祖先の `<testsuite name>` をすべて前後に半角スペースを 1 つずつ入れた `>` でつないだ末尾に testcase の名前を付けたもの。文字列は完全一致、`{ "glob": "..." }` は `*` のみをワイルドカードとした一致で、`classname` やルートの `<testsuites name>` は使わない。
 - AC とテストの対応は `map.json` だけで決まる。対応表が挙げたテストのうち JUnit から欠けたものは `NOT_RUN`、skipped は `SKIP`、failure と error は `FAIL` になる
 - 期待値と `basis` は根拠がある場合だけ追記する。`--runner` は `execution.runner` に、`--os` は `environment.os` に記録される
+- `--junit` に渡せるファイルは 1 つだけで、2 回指定すると終了コード 2 で止まる。テストを分けて実行したときは、1 つの JUnit XML にまとめる
 - `--junit` のパスは、そのまま artifact のパスになる。リポジトリの外にあるファイルは `--artifact-root artifacts --artifact-path <相対パス>` で指定する
 - 試行（`attempts`）の開始時刻は、タイムゾーン付きの RFC 3339 として有効な `testsuite` の `timestamp` から取る。入れ子の場合は最も近い有効な祖先の値を使う。タイムゾーンの無い値は使わない。node:test の JUnit reporter は `timestamp` を書かないので、テストを実行する直前に `started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)` で時刻を記録し、変換時に `--started-at "$started_at"` で渡す。記録が無ければ推測で補わない。有効な時刻または `--started-at` のどちらかが必要。どちらも無い testcase が一致先に含まれると、その AC の試行は書かれず、gaps にその理由が残る
 - 実行コマンドと終了コードも JUnit に無い。テストを実行したコマンドを `--command "npm test"`、その実行全体の終了コードを `--exit-code "$status"` で渡すと、すべての試行に書かれる。負の値は `--exit-code=-1` の形で渡す。`-` で始まるコマンドも同じく `--command=-x` の形で渡す（`--command -x` は引数の解釈で使用法の誤りになる）。渡さなければ `command` が書かれず `exitCode` が `null` のままになり、その AC を unverified に数える（`QA_EXECUTION_COMMAND_MISSING`、`QA_EXECUTION_EXIT_CODE_UNKNOWN`）。`--command` の値はそのまま証拠に書かれるので、トークンなどを含めない
@@ -334,7 +335,7 @@ node "<plugin root>/scripts/plugin-river.mjs" run . \
 - `globalReasonCodes`: 証拠全体に掛かる理由（`QA_AC_POPULATION_UNKNOWN` など）
 - `skillFindings`: `qaEvidence` を読む skill が証拠を読み終えたときだけ加わる所見である。`--dry-run` など LLM を呼ばない実行では欄自体が無い
 
-監査結果を書いた行の後に、stderr へ要約が出ます。検出した理由コードの上位 5 件（件数と AC の id）と、理由コードごとの次の行動です。全件は監査結果のファイルにあります。監査結果では、長いパスなどが秘密値とみなされ `<REDACTED:highEntropy>` に置き換わることがあります。手元の証拠ファイルは書き換わりません。
+監査結果を書いた行の後に、stderr へ要約が出ます。検出した理由コードの上位 5 件（件数と AC の id）と、理由コードごとの次の行動です。全件は監査結果のファイルにあります。監査結果では、長いパスなどが秘密値とみなされ `<REDACTED:highEntropy>` に置き換わることがあります。設定の `security.redact.allowlist` では避けられません。手元の証拠ファイルは書き換わりません。
 
 ```text
 QA evidence audit findings (top 5 of 9 reason codes):
@@ -368,6 +369,6 @@ QA completion (review-qa): assessment written: ./qa-completion.json
   - `AC-7.1`・`AC-7_a`・`AC-7-a` のような枝番は別の ID として扱う。ただし `.` の直後が英字のときは拡張子とみなし、`AC-7.a` は `AC-7` として比べる。証拠に `AC-7.a` そのものがあれば、読み替えずに一致とみなす
   - ファイル名は拡張子と番号の後ろを外して比べる（`AC-1_screenshot.png` と `AC-1_01.png` は `AC-1`）。`.` の後の数字だけは残す（`AC-7.2.md` は `AC-7.2`）。拡張子の無い `AC-1-login` や `AC-1-7` は、そのまま 1 つの ID として比べる。拡張子が無く、語の末尾が数字の `AC-7-v2` は接頭辞が違うものとして扱い、挙げない
   - `AC-1..AC-7` のように `.` が 2 つ以上続くと別々の ID として読む。`AC-1-AC-7` は 1 つの語として読み、挙げない
-  - この行が出なくても、tasks と証拠のあいだに漏れが無いことは示さない。書式の違う ID や、接頭辞の違う ID は比べていないためである
+  - この行が出なくても、tasks と証拠のあいだに漏れが無いことは示さない。書式の違う ID や、接頭辞の違う ID、秘密値とみなされて `<REDACTED:…>` に置き換わった部分（長いパスなど）の中の ID は比べていないためである
 
 監査結果と完了判定は、レビューの指摘・score・gate・終了コードを変えません（ADR-017 D2）。

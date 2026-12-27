@@ -1,6 +1,6 @@
 // CE-05 / INV-12 (X11): head-side enabled:false does not stop a value the default redactor
 // replaces from reaching the audit. The candidate's wider reading (highEntropy, allowlist,
-// entropyThreshold) is left out: contract §8.4 says those settings still apply.
+// entropyThreshold) is left out: contract §8.4 let those settings apply when this was recorded.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';

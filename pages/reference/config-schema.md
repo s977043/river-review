@@ -44,6 +44,7 @@
   - `redact.denyFiles`: コンテキスト収集の前段で読み飛ばす glob 追加分（既定の `.env*` / `*.pem` / `*.key` / `secrets.*` 等に上乗せ）。
   - `redact.entropyThreshold`: `3.0`〜`6.0`（既定 `4.5`）。Shannon entropy を使った fallback 検出の閾値。
   - `redact.entropyMinLength`: 既定 `24`。fallback 検出の対象とする最小文字数。
+  - QA 証拠とタスク記録（`river run --qa-evidence`）には、検出を減らす設定（`enabled: false`、`allowlist`、`categories.highEntropy: false`、`4.5` より高い `entropyThreshold`）は効かない。
 - `memory`（[#687](https://github.com/s977043/river-review/issues/687)）
   - `suppressionEnabled`: `true`（デフォルト）。Riverbed Memory に登録された suppression entry を反映する。`false` で gate を完全バイパス（緊急対応用）。
   - `suppressionRequireRulesMatch`: `false`（デフォルト）。`true` にすると、発行時の `context.rulesDigest` が現在の `.river/rules.md`（と `.river/rules.d/*.md`）の digest と一致しない suppression entry は効かなくなる（#2202 Phase 2）。`rulesDigest` を持たない entry、ルールファイルが無い repo、未知の `rulesDigestAlgo` の entry はこの判定の対象外で、効いたままになる。効かなくなった entry は警告と `reviewDebug.suppressionsApplied` の `reason: "rules-digest-mismatch"` で知らせる。Phase 2 より前に作った entry は `rulesDigestAlgo` を持たず `v1`（正規化なし）として比べるため、有効化すると rules.md の改行コード変換や行末空白の変更だけでも止まる。
