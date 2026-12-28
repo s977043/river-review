@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.152.0](https://github.com/s977043/river-review/compare/v1.151.0...v1.152.0) (2026-12-28)
+
+
+### Features
+
+* **qa:** --map で AC ごとの期待値・出所・basis を受け取る ([#3236](https://github.com/s977043/river-review/issues/3236)) ([ef204e0](https://github.com/s977043/river-review/commit/ef204e0e186d597c667af102b157189f87fc52cd))
+
 ## [1.151.0](https://github.com/s977043/river-review/compare/v1.150.1...v1.151.0) (2026-12-27)
 
 
