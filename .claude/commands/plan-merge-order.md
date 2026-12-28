@@ -1,7 +1,7 @@
 ---
 description: 複数 PR のマージ順序を事前計画してリベースコストを最小化する
 argument-hint: '[PR numbers or branch names]'
-allowed-tools: Bash(gh pr list:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh api:*), Bash(git log:*), Bash(git fetch:*)
+allowed-tools: Bash(scripts/preflight.sh:*), Bash(gh pr list:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh api:*), Bash(git log:*), Bash(git fetch:*)
 ---
 
 複数の PR を作成・マージする際の順序を事前計画してください。対象: $ARGUMENTS
@@ -10,31 +10,14 @@ allowed-tools: Bash(gh pr list:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(
 
 ### 0. Preflight 検証 (前提)
 
-マージ順序を計算する前に、**対象 PR が本当にマージ対象かを検証**する。`/preflight $ARGUMENTS` を先に実行するか、以下を直接実行する:
+マージ順序を計算する前に、**対象 PR が本当にマージ対象かを検証**する。`/preflight $ARGUMENTS` を実行する（実体は `scripts/preflight.sh <PR numbers> <keyword>`。手順と判定は `.claude/commands/preflight.md` が正）。
 
-```bash
-git fetch origin main
-git log origin/main --oneline -15                                    # main に関連コミットが既にあるか目視
+- verdict が `SAFE` → Step 1 へ進む
+- merged / closed の PR が含まれる (`OBSOLETE` / `PARTIAL`) → その PR を対象から除外してユーザーに報告
+- 類似の open PR や main の同内容コミットがある → 続行前にユーザー確認
+- 終了コード 2 (`UNKNOWN`) → 読み取り失敗。SAFE として扱わず、原因を解消して再実行する
 
-# 対象 PR ごとに REST API で state を直接取得 (gh pr view の GraphQL はキャッシュ遅延あり)
-for pr in <PR numbers>; do
-  gh api repos/OWNER/REPO/pulls/$pr --jq '{number, state, merged, merged_at, mergeable_state}'
-done
-
-# 類似キーワードで並行 in-flight PR を検索
-gh pr list --state open --search "<keyword>" --json number,title,headRefName,author
-
-# 直近 close 済 PR も確認 (並行作業の痕跡)
-gh pr list --state closed --search "<keyword>" --limit 5 --json number,title,mergedAt
-```
-
-判定基準:
-
-- **対象 PR に merged=true が含まれる** → その PR を対象から除外してユーザーに報告
-- **類似 keyword の別 open PR が存在** → 並行作業あり、続行前にユーザー確認
-- **main に同内容のコミット既に存在** → タスク obsolete の可能性、続行前にユーザー確認
-
-この Step を飛ばして依存グラフ作成に進んではならない。`gh pr list` のキャッシュ遅延で closed PR を OPEN と誤判定し、**重複作業・force-push 計画・stale commits 分析に時間を費やした事例が複数回発生している** (2026-04-11 セッションで 4 重複 PR)。
+この Step を飛ばして依存グラフ作成に進んではならない。`gh pr list` は merge の反映が遅れることがあり、closed PR を OPEN と誤判定して重複作業に時間を費やした事例がある (2026-04-11 セッションで 4 重複 PR)。
 
 ### 1. 対象 PR の収集
 
@@ -119,19 +102,7 @@ gh api repos/OWNER/REPO/branches/main/protection --jq .required_status_checks.st
 **推奨戦略（N 本の独立 deps PR を一括処理する場合）:**
 
 1. **可能なら 1 つの PR に統合する** — `package.json` が重複する deps 系 PR は 1 ブランチにまとめると更新ループが発生しない
-2. **統合できない場合: 同一 SHA への一括 update-branch** — マージ開始前に全ての残ブランチを現在の `origin/main` SHA へ同時に更新する。これで各 PR が並列に CI を実行する。マージするたびに次ブランチを更新する（1 回ずつで済む）
-3. **lock-file-only 衝突の解消** — `gh api .../pulls/N/update-branch` が 422 を返す場合: 新 PR を作らず、ブランチをローカルで checkout して `git merge origin/main` → `npm install --package-lock-only` でロックファイルを再生成 → merge commit → 通常の `git push` で解消する。push は fast-forward になるため force は不要。update-branch 自体が base を head へ merge する API なので、ローカル merge は API が自動解決できなかった分を引き継ぐだけである。rebase は force push を要求するので使わない。新 PR 作成は CI 履歴・レビューコメントの消失を招く
-
-**同一 SHA 一括更新の例（独立 PR のみ — ファイル共有・スタック無し）:**
-
-```bash
-# 残 PR を一度に全部 update-branch する（force push は使わない）
-set -e
-for pr in 101 102 103; do
-  gh api --method PUT "repos/OWNER/REPO/pulls/$pr/update-branch"
-done
-# その後 CI が通ったものから順次 merge
-```
+2. **統合できない場合** — CLAUDE.md の「Strict-mode batch merge」ガードに従う（同一 `origin/main` SHA への一括 update-branch、lock-file-only の 422 の解消手順。理由は `docs/development/guard-details.md`）。計画には、どの PR を同時に update-branch するかを書く。ADR-016 の段階 1 では、マージは人間が行う
 
 ## 禁止事項
 

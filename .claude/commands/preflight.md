@@ -1,7 +1,7 @@
 ---
 description: 多 PR マージや引き継ぎ作業を開始する前に、対象タスクが obsolete / 並行実施中でないか検証する
 argument-hint: '<keyword or PR numbers> [additional context]'
-allowed-tools: Bash(gh pr list:*), Bash(gh pr view:*), Bash(gh api:*), Bash(gh issue view:*), Bash(git fetch:*), Bash(git log:*)
+allowed-tools: Bash(scripts/preflight.sh:*), Bash(gh pr list:*), Bash(gh pr view:*), Bash(gh api:*), Bash(gh issue view:*), Bash(git fetch:*), Bash(git log:*)
 ---
 
 作業開始前の検証: 「$ARGUMENTS」に関連するタスクが既に完了/不要/並行実施されていないか確認する。
@@ -20,50 +20,39 @@ allowed-tools: Bash(gh pr list:*), Bash(gh pr view:*), Bash(gh api:*), Bash(gh i
 
 ## 調査手順
 
-### Step 1. 引数からキーワードを抽出
+### Step 1. 引数を分類する
 
-引数から 1-3 個の検索キーワードを抽出する (例: "husky chmod" → `husky`, "riverbed memory v1" → `riverbed`, `memory`)。PR 番号が与えられた場合はそれを直接使う。
+引数を次の 3 種類に分ける。
 
-### Step 2. main の最新状態を取得
+- PR 番号: そのまま渡す
+- 関連 issue / Epic の番号: `--issue <N>` として渡す
+- キーワード: 1〜3 個に絞る (例: "husky chmod" → `husky`, "riverbed memory v1" → `riverbed`, `memory`)
 
-```bash
-git fetch origin main
-git log origin/main --oneline -15
-```
-
-直近 15 コミットで関連キーワードが含まれていないか目視確認。
-
-### Step 3. 対象 PR の state を REST API で直接検証
-
-PR 番号が指定されている場合は、1 件ずつ:
+### Step 2. `scripts/preflight.sh` を実行する
 
 ```bash
-gh api repos/OWNER/REPO/pulls/{N} --jq '{number, state, merged, merged_at, mergeable, mergeable_state}'
+scripts/preflight.sh <PR number>... <keyword>... [--issue <N>]...
 ```
 
-**重要**: `gh pr view` や `gh pr list` は GraphQL 経路でキャッシュ遅延がある。`merged: false, state: open` と表示されても実際には merged の場合があるため、必ず REST API (`gh api`) で裏取りする。
+スクリプトは読み取りだけを行う（ローカルの副作用は `git fetch origin main` のみ）。調べる内容は次のとおり。
 
-### Step 4. 並行 in-flight PR の検索
+- 対象 PR と issue の state を REST API (`gh api`) で取得する。`gh pr list` / `gh pr view` は merge の反映が遅れることがあるため、一覧でヒットした PR も REST で読み直してから報告する
+- キーワードごとに、main の直近 15 コミットとの一致、open PR（最大 30 件）、直近 close 済み PR（最大 5 件）を調べる
 
-```bash
-gh pr list --state open --search "<keyword>" --json number,title,headRefName,author
-```
+結果は最終行の `verdict:` と終了コードで返る。
 
-キーワードに該当する open PR を列挙。別の作業者/セッションが同じ問題に取り組んでいないか確認。
+| 終了コード | verdict                                           | 意味                         |
+| ---------- | ------------------------------------------------- | ---------------------------- |
+| 0          | `SAFE`                                            | 下の A                       |
+| 1          | `OBSOLETE` / `PARALLEL_WORK_DETECTED` / `PARTIAL` | 下の B / C / D               |
+| 2          | `UNKNOWN`                                         | 読み取りに失敗。判定できない |
+| 64         | —                                                 | 引数の誤り                   |
 
-### Step 5. 直近 close 済 PR の検索
+終了コード 2 は SAFE として扱わない。gh のアクティブアカウントが切り替わっていないかを先に確認し（`gh api user --jq .login`）、スクリプトを再実行する。
 
-```bash
-gh pr list --state closed --search "<keyword>" --limit 5 --json number,title,mergedAt,closedAt
-```
+### Step 3. ヒットの中身を確認する
 
-直近の close は「並行作業が merge された直後」の可能性が高いシグナル。5 件以内の close がヒットしたら内容を確認。
-
-### Step 6. 既存 issue / Epic の state 確認 (関連 issue 番号がある場合)
-
-```bash
-gh api repos/OWNER/REPO/issues/{N} --jq '{state, closedAt, title}'
-```
+スクリプトの一致判定はキーワードの文字列一致である。`main commits matching` と `similar PR` に出た行は、タイトルや差分を読んで本当に同じ作業かを確かめる。スクリプトは「別ブランチで同じファイルが変更されているか」を調べないので、必要なら `gh pr diff <N> --name-only` で確認する。
 
 ## 判定
 
@@ -116,7 +105,7 @@ gh api repos/OWNER/REPO/issues/{N} --jq '{state, closedAt, title}'
 
 ## 禁止事項
 
-- `gh pr list` の結果のみで state を信頼してはならない (必ず `gh api` で裏取り)
+- `gh pr list` の結果のみで state を信頼してはならない (スクリプトを使わず手で調べるときも、必ず `gh api` で裏取り)
 - 検証を省略して Edit / Write / git commit / gh pr create に進んではならない
 - B (OBSOLETE) / C (PARALLEL) 判定のまま**ユーザー確認なしに**作業を続行してはならない
 - 「多分大丈夫」という推測で SAFE 判定してはならない
