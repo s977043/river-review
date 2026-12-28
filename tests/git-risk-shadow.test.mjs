@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync, renameSync, symlinkSync } from 'node:fs';
+import {
+  readFileSync,
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+  rmSync,
+  renameSync,
+  symlinkSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { test } from 'node:test';
-import { observeGit } from '../scripts/experiments/git-risk-shadow.mjs';
+import { classifyPath, observeGit } from '../scripts/experiments/git-risk-shadow.mjs';
 
+import { evaluateShadow } from '../scripts/experiments/risk-shadow.mjs';
 test('compare committed changes, never the working tree or base-only files', (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'tier-git-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -87,8 +96,13 @@ test('compare committed changes, never the working tree or base-only files', (t)
   put('tests/new.test.mjs', 'modified');
   const edited = commit();
   assert.deepEqual(check(edited, ['add-test'], { base: deleted, mergeBase: deleted }), {
-    status: 'unknown',
-    observed: ['unknown'],
+    status: 'mismatch',
+    observed: ['edit-test'],
+    candidate: false,
+  });
+  assert.deepEqual(check(edited, ['edit-test'], { base: deleted, mergeBase: deleted }), {
+    status: 'match',
+    observed: ['edit-test'],
     candidate: false,
   });
   symlinkSync('old', join(cwd, 'tests/link.test.mjs'));
@@ -96,4 +110,53 @@ test('compare committed changes, never the working tree or base-only files', (t)
     check(commit(), ['add-test'], { base: edited, mergeBase: edited }).status,
     'unknown'
   );
+});
+
+// Public calibration set only. GitHub compare metadata, not review-time
+// snapshots. File modes were not collected. No risk or defect ground truth.
+test('nine calibration PRs: structural labels against frozen GitHub path/status', () => {
+  const examples = JSON.parse(
+    readFileSync(new URL('./fixtures/git-operation-control.json', import.meta.url), 'utf8')
+  );
+  assert.deepEqual(
+    examples.map((x) => x.pr),
+    [2518, 2339, 2428, 2678, 2435, 2561, 2863, 2602, 2290]
+  );
+  const rows = [];
+  let total = 0,
+    classified = 0;
+  for (const { pr, base, head, files } of examples) {
+    const operations = [];
+    for (const [status, path, category] of files) {
+      assert.ok(['added', 'modified'].includes(status));
+      const op = classifyPath(status === 'added' ? 'A' : 'M', path);
+      const expected =
+        category === 'other' ? 'unknown' : (status === 'added' ? 'add-' : 'edit-') + category;
+      assert.equal(op, expected, path);
+      operations.push(op);
+      total++;
+      if (op !== 'unknown') classified++;
+    }
+    // Overly permissive synthetic context isolates the operations check.
+    rows.push({
+      caseId: String(pr),
+      origin: 'synthetic',
+      base,
+      head,
+      mergeBase: base,
+      policy: base,
+      current: 'field',
+      plan: 'aligned',
+      operations,
+      evidence: { revision: head, complete: true },
+    });
+  }
+  const [group] = evaluateShadow(rows);
+  for (const row of group.cases) {
+    assert.equal(row.candidate, false);
+    assert.deepEqual(row.reasons, ['operation', 'hypothesis']);
+  }
+  assert.deepEqual([total, classified], [58, 57]);
+  assert.equal(classifyPath('D', 'src/file.mjs'), 'unknown');
+  assert.equal(classifyPath('M', 'scripts/build-plugin-dist.mjs'), 'protected');
 });
