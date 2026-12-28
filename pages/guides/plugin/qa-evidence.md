@@ -300,6 +300,149 @@ AC の値を、テストの配列の代わりに次の形で書くと、期待�
 
 **手で確かめた AC**: 目視や手動操作の結果も同じ形で書けます。観測だけなら `basis` を `explore` とし、手順と結果を残したファイルを artifact にして `logRef` で参照します。終了コードが無ければ `exitCode` を `null` とし、理由を `exitCodeSource` に書きます。試行の `startedAt`・`status`・`logRef`・`assertions` は省けません。省くと証拠全体が拒否されるので、件数が無ければ `assertions` を `null` と書きます。記録を残していない確認は試行にせず、`gaps.items` に書きます。
 
+### JUnit XML が無いときに手で書く
+
+JUnit XML を出さないスクリプトで確かめた AC や、人が操作して結果だけを渡す AC は、証拠 JSON を手で書きます。`/river-review:qa` は `--junit` が必須なので使えません。書いた証拠は[実行する](#実行する)の手順で監査に渡します。
+
+変更をコミットしてから確認を始め、監査が終わるまでコミットを足しません。まず、実行の記録をファイルに残します。開始時刻と終了コードは、この出力から書き写します。
+
+```bash
+mkdir -p qa-logs
+date -u +%Y-%m-%dT%H:%M:%SZ
+python3 scripts/check_config.py > qa-logs/ac-1.log 2>&1; echo "exit=$?"
+```
+
+人が操作する AC では、操作した人に、開始時刻・手順・結果をファイル（例では `qa-logs/ac-2.md`）に書いてもらいます。記録が無ければ試行にせず、`gaps.items` に書きます。
+
+すべての記録を書き終えたら、sha256 を求めます。後でファイルを直したときは求め直します。
+
+```bash
+shasum -a 256 qa-logs/ac-1.log qa-logs/ac-2.md docs/spec.md
+```
+
+次は 3 件の AC を書いた例です（合成データ）。
+
+- AC-1: スクリプトで判定した
+- AC-2: 人がブラウザで操作し、手順と結果を `qa-logs/ac-2.md` に残した
+- AC-3: SSO トークンが利用者の手元にしか無く、AI は実行できなかった
+
+```json
+{
+  "schemaVersion": "1",
+  "target": {
+    "repository": "owner/name",
+    "subjectRevision": "<git rev-parse HEAD の 40 桁>",
+    "acceptanceCriteria": [
+      {
+        "id": "AC-1",
+        "expected": {
+          "value": "the config check reports no missing key",
+          "source": "sourced",
+          "sourceRef": "spec"
+        }
+      },
+      {
+        "id": "AC-2",
+        "expected": {
+          "value": "the settings page shows the saved time zone",
+          "source": "sourced",
+          "sourceRef": "spec"
+        }
+      },
+      {
+        "id": "AC-3",
+        "expected": {
+          "value": "an SSO user lands on the dashboard after login",
+          "source": "sourced",
+          "sourceRef": "spec"
+        }
+      }
+    ]
+  },
+  "execution": { "runner": "python3 (AC-1), manual (AC-2)" },
+  "environment": { "os": "macOS 15" },
+  "verification": [
+    {
+      "acId": "AC-1",
+      "status": "PASS",
+      "basis": "verified",
+      "attempts": [
+        {
+          "startedAt": "2026-12-18T01:00:00Z",
+          "status": "PASS",
+          "logRef": "ac-1-log",
+          "assertions": null,
+          "command": "python3 scripts/check_config.py",
+          "exitCode": 0,
+          "exitCodeSource": "Printed by the shell right after the command, not through a pipe"
+        }
+      ]
+    },
+    {
+      "acId": "AC-2",
+      "status": "PASS",
+      "basis": "explore",
+      "attempts": [
+        {
+          "startedAt": "2026-12-18T01:10:00Z",
+          "status": "PASS",
+          "logRef": "ac-2-notes",
+          "assertions": null,
+          "exitCode": null,
+          "exitCodeSource": "Checked by a person in the browser; there is no exit code"
+        }
+      ]
+    },
+    { "acId": "AC-3", "status": "NOT_RUN", "notRunReason": "environment-unavailable" }
+  ],
+  "artifacts": {
+    "refs": [
+      {
+        "id": "ac-1-log",
+        "root": "repository",
+        "path": "qa-logs/ac-1.log",
+        "sha256": "<shasum -a 256 の 64 桁>"
+      },
+      {
+        "id": "ac-2-notes",
+        "root": "repository",
+        "path": "qa-logs/ac-2.md",
+        "sha256": "<shasum -a 256 の 64 桁>"
+      },
+      {
+        "id": "spec",
+        "root": "repository",
+        "path": "docs/spec.md",
+        "sha256": "<shasum -a 256 の 64 桁>"
+      }
+    ]
+  },
+  "gaps": {
+    "items": ["AC-3 needs an SSO token that only the user holds. Resume when the user runs it."]
+  }
+}
+```
+
+- `execution.runner` は証拠全体で 1 つの欄である。実行に使ったものの名前を書き、人の操作は `manual` のように書く。複数あれば例のように並べる。実行者を書いても、独立性の根拠にはならない
+- `environment.os` には、証拠を書いた環境ではなく、確認を実行した環境の OS を書く
+- スクリプトが assertion の件数を報告しなければ、`assertions` を `null` にする。出力の行数やスクリプトの数で代用しない
+- 同じ AC を複数回実行したときは、すべての試行を `startedAt` の古い順に書き、失敗した試行も省かない。`FAIL` の後に `PASS` した AC は flaky として扱われ、verified に数えない（`QA_VERIFICATION_FLAKY`）
+- AI が実行できない項目の `notRunReason` は、実行できない理由で選ぶ。トークン・端末・テスト用 DB などが無ければ `environment-unavailable`、実行を許可されていなければ `out-of-scope` とする。`requires-human-judgment` は、期待値を人に決めてもらう必要があるときの値である。人にしか操作できないだけの項目には使わない
+- 未実行で残す AC は、再開に必要なものを `gaps.items` に書く。後で人が実行したら、AC-2 の形に書き換える
+
+この例は受理されますが（`accepted: true`）、`PASS` の AC も `verified` は `false` です。`PASS` は利用者が報告した結果で、`verified` は監査が条件をすべて確かめたことを表します。追跡中のファイルに未コミットの変更が無く、HEAD が `subjectRevision` と一致する状態で、macOS で監査すると、次の理由コードが残ります。ほかに、記録だけの `QA_CONTROL_MISSING` が全 AC に出ます。
+
+| AC     | 残る理由コード                                                                                                                         | 減らし方                                                                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| すべて | `QA_AC_POPULATION_UNKNOWN`、`QA_INDEPENDENCE_UNKNOWN`、`QA_TARGET_EXPECTED_SOURCE_UNTRUSTED`                                           | 初版の制約なので、証拠を直しても消えない                                                 |
+| AC-1   | `QA_VERIFICATION_ASSERTIONS_MISSING`                                                                                                   | スクリプトが件数を報告するなら、その値を書く                                             |
+| AC-2   | `QA_VERIFICATION_EXPLORE_ONLY`、`QA_VERIFICATION_ASSERTIONS_MISSING`、`QA_EXECUTION_COMMAND_MISSING`、`QA_EXECUTION_EXIT_CODE_UNKNOWN` | assertion で判定するテストに置き換える。手で確かめたままなら残るので、値を作って埋めない |
+| AC-3   | `QA_VERIFICATION_NOT_PASS`                                                                                                             | 実行できる人が確かめる                                                                   |
+
+`expected` を省いた AC には、`QA_TARGET_EXPECTED_SOURCE_UNTRUSTED` の代わりに `QA_TARGET_EXPECTED_MISSING` と `QA_TARGET_EXPECTED_SOURCE_MISSING` が付きます。例のように `value` と出所を足せば、この 2 つは消えます。出所を示せない期待値を `sourced` とは書きません。
+
+macOS 11 以降でない環境では artifact を読めません。`QA_TARGET_EXPECTED_SOURCE_UNTRUSTED` は `QA_TARGET_EXPECTED_SOURCE_UNRESOLVED` に替わり、試行のある AC-1 と AC-2 には `QA_ARTIFACT_UNRESOLVED` が加わります。
+
 ### pytest の結果を照合する
 
 pytest の JUnit XML では、既定の `testsuite` 名がすべて `pytest` で、ファイル名とクラス名は `classname` にだけ入ります。変換器は `classname` を使わないので、照合には `test_login` か `pytest > test_login` を書きます。`parametrize` したテストは名前に `[admin]` のような部分が付くので、`{ "glob": "test_login[*" }` と書きます。
