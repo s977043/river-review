@@ -311,6 +311,15 @@ The matching key is then `test_login > <test name>`. One conversion reads one re
 
 In Claude Code one command builds the evidence, runs the audit and the completion assessment, and summarizes them. Run your tests first and keep the JUnit XML; the command does not run tests.
 
+Work in this order:
+
+1. Commit the change locally.
+2. Run the tests and write the JUnit XML.
+3. Run QA.
+4. Open the pull request.
+
+The audit checks that the evidence revision is HEAD and that no tracked file has uncommitted changes. With uncommitted changes, every AC gets `QA_TARGET_REVISION_UNOBSERVED`. A commit added after QA moves HEAD, so the same evidence becomes `QA_TARGET_REVISION_STALE`; start again from the tests.
+
 ```text
 /river-review:qa --junit junit.xml --map map.json --tasks tasks.md --started-at 2026-12-11T01:02:03Z
 ```
@@ -321,7 +330,9 @@ In Claude Code one command builds the evidence, runs the audit and the completio
 - For `--exit-code`, give the number the test command itself returned, not one read through a pipe. Variables such as `$status` are not expanded in slash command arguments.
 - Without `--repository owner/name`, it is taken from `git remote get-url origin`; if that fails, the command asks.
 - When the JUnit XML is outside the repository, the command passes its directory to the audit as `--qa-artifacts`. A directory that contains the repository (as with `../junit.xml`) cannot be used; put the file in a directory of its own.
-- Output goes to `.river/qa/<UTC time>/` as `qa-evidence.json`, `qa-audit.json`, and `qa-completion.json`. The evidence holds the `--command` value as is, so do not commit `.river/qa/`.
+- When a tracked file has uncommitted changes, the command lists the changed files, stops, and asks whether to commit and start again or to go on as is. It never makes a commit.
+- Output goes to `.river/qa/<UTC time>/` as `qa-evidence.json`, `qa-audit.json`, and `qa-completion.json`. With `--out-dir <dir>` it goes to `<dir>/<UTC time>/`, which can be outside the repository. Give an absolute or relative path: `~` and variables such as `$HOME` are not expanded. When the JUnit XML is outside the repository, the output cannot go under its directory.
+- The evidence holds the `--command` value as is, so do not commit output written inside the repository.
 - The summary (the state of each AC, the completion assessment, and the next steps) is written in Japanese.
 
 Codex does not receive slash commands. In Codex, ask the agent to follow the steps below.

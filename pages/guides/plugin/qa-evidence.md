@@ -316,6 +316,15 @@ pytest tests/test_login.py -o junit_suite_name=test_login --junit-xml=junit-logi
 
 Claude Code では、証拠の作成から監査・完了判定・要約までを 1 つのコマンドで実行できます。テストは先に自分で実行し、JUnit XML を用意しておきます（コマンドはテストを実行しません）。
 
+次の順に進めてください。
+
+1. 変更をローカルでコミットする
+2. テストを実行し、JUnit XML を出力する
+3. QA を実行する
+4. PR を作成する
+
+監査は、証拠の revision が HEAD と一致し、追跡中のファイルに未コミットの変更が無いことを確かめます。未コミットの変更があると、すべての AC に `QA_TARGET_REVISION_UNOBSERVED` が付きます。QA の後にコミットを足すと HEAD が変わり、同じ証拠は `QA_TARGET_REVISION_STALE` になるので、テストからやり直してください。
+
 ```text
 /river-review:qa --junit junit.xml --map map.json --tasks tasks.md --started-at 2026-12-11T01:02:03Z
 ```
@@ -326,7 +335,9 @@ Claude Code では、証拠の作成から監査・完了判定・要約まで�
 - `--exit-code` には、パイプ越しではないテストコマンド自身の終了コードを数値で渡す。スラッシュコマンドの引数では `$status` などの変数は展開されない
 - `--repository owner/name` を省くと、`git remote get-url origin` から求める。求められなければ尋ねる
 - JUnit XML がリポジトリの外にあるときは、そのディレクトリを `--qa-artifacts` として監査に渡す。リポジトリを含むディレクトリ（`../junit.xml` など）は使えないので、専用のディレクトリに置く
-- 出力は `.river/qa/<UTC の時刻>/` に `qa-evidence.json`・`qa-audit.json`・`qa-completion.json` として書く。証拠には `--command` の値がそのまま入るので、`.river/qa/` はコミットしない
+- 追跡中のファイルに未コミットの変更があると、変更のあるファイルを挙げて止まり、コミットしてからやり直すか、このまま続けるかを尋ねる。コマンドがコミットを作ることはない
+- 出力は `.river/qa/<UTC の時刻>/` に `qa-evidence.json`・`qa-audit.json`・`qa-completion.json` として書く。`--out-dir <dir>` を付けると `<dir>/<UTC の時刻>/` に書き、リポジトリの外も指定できる。`~` や `$HOME` などの変数は展開されないので、絶対パスか相対パスで渡す。JUnit XML がリポジトリの外にあるときは、そのディレクトリの配下を指定できない
+- 証拠には `--command` の値がそのまま入るので、出力をリポジトリの中に書いたときはコミットしない
 - 結果は AC ごとの状態・完了判定・次の行動として日本語で要約される
 
 Codex にはスラッシュコマンドが配布されません。Codex では次の手順をエージェントに依頼してください。
