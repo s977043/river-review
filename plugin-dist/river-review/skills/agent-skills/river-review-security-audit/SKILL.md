@@ -109,6 +109,8 @@ The following responsibilities remain outside this skill:
 
 ## Audit Flow
 
+Steps 8, 10, and 11 name validator modules under `src/lib/`. The installed plugin package does not ship them; when they are absent, follow the fallback under References before starting those steps.
+
 ### 1. Select mode and freeze scope
 
 State the selected mode and the audit boundary before collecting findings.
