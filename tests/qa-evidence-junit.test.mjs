@@ -1110,6 +1110,65 @@ describe('buildQaEvidenceSkeleton', () => {
     }
   });
 
+  test('a mapping gives its ACs as NOT_RUN, with their tests in gaps and expected kept', () => {
+    const { ok, evidence } = buildQaEvidenceSkeleton({
+      repository: REPOSITORY,
+      subjectRevision: REVISION,
+      mapping: {
+        'AC-1': ['login > ok', { glob: 'api > *' }],
+        'AC-2': [],
+        'AC-3': {
+          tests: ['x'],
+          expected: { value: 'v', source: 'sourced', sourcePath: 'docs/spec.md' },
+          basis: 'verified',
+        },
+      },
+      readSource: () => Buffer.from('spec'),
+    });
+    assert.equal(ok, true);
+    assertAccepted(evidence);
+    assert.deepEqual(evidence.verification, [
+      { acId: 'AC-1', status: 'NOT_RUN' },
+      { acId: 'AC-2', status: 'NOT_RUN' },
+      { acId: 'AC-3', status: 'NOT_RUN' },
+    ]);
+    assert.deepEqual(evidence.target.acceptanceCriteria, [
+      { id: 'AC-1' },
+      { id: 'AC-2' },
+      { id: 'AC-3', expected: { value: 'v', source: 'sourced', sourceRef: 'expected-source-1' } },
+    ]);
+    assert.deepEqual(evidence.artifacts.refs, [
+      {
+        id: 'expected-source-1',
+        root: 'repository',
+        path: 'docs/spec.md',
+        sha256: createHash('sha256').update('spec').digest('hex'),
+      },
+    ]);
+    assert.match(evidence.gaps.items[0], /basis in the mapping is not recorded/);
+    assert.deepEqual(evidence.gaps.items.slice(1), [
+      'AC-1: NOT_RUN. mapped tests: login > ok; glob api > *',
+      'AC-2: NOT_RUN. no test is mapped',
+      'AC-3: NOT_RUN. mapped tests: x',
+    ]);
+  });
+
+  test('an invalid mapping or an unreadable source is rejected', () => {
+    const codeFor = (mapping) =>
+      buildQaEvidenceSkeleton({
+        repository: REPOSITORY,
+        subjectRevision: REVISION,
+        mapping,
+        readSource: () => {
+          throw new Error('missing');
+        },
+      }).errors[0].code;
+    assert.equal(codeFor({}), 'JUNIT_MAPPING_INVALID');
+    assert.equal(codeFor(null), 'JUNIT_MAPPING_INVALID');
+    const expected = { value: 'v', source: 'sourced', sourcePath: 'spec.md' };
+    assert.equal(codeFor({ 'AC-1': { tests: [], expected } }), 'JUNIT_SOURCE_UNREADABLE');
+  });
+
   test('a short SHA is reported with the validator reasonCode', () => {
     const result = buildQaEvidenceSkeleton({
       repository: REPOSITORY,
@@ -1295,6 +1354,20 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
     const { code, stdout } = run(['--skeleton', ...target, '--ac', 'AC-1', '--ac', 'AC-2']);
     assert.equal(code, 0);
     assert.equal(JSON.parse(stdout).verification.length, 2);
+  });
+
+  test('--skeleton --map lists the mapped ACs as NOT_RUN without a JUnit report', () => {
+    const { code, stdout, stderr } = run(['--skeleton', '--map', mapPath, ...target]);
+    assert.equal(code, 0);
+    assert.equal(stderr, '');
+    const evidence = JSON.parse(stdout);
+    assertAccepted(evidence);
+    assert.deepEqual(evidence.verification, [{ acId: 'AC-1', status: 'NOT_RUN' }]);
+    assert.equal(
+      evidence.gaps.items[1],
+      'AC-1: NOT_RUN. mapped tests: login > accepts valid password'
+    );
+    assert.equal(run(['--skeleton', '--map', join(dir, 'absent.json'), ...target]).code, 1);
   });
 
   test('--map converts the report and writes a new --output file', () => {
@@ -1486,7 +1559,15 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
 
   const usage = {
     'no mode': [...target],
-    'both modes': ['--skeleton', '--map', mapPath, ...target, '--ac', 'AC-1'],
+    '--skeleton with --map and --ac': ['--skeleton', '--map', mapPath, ...target, '--ac', 'AC-1'],
+    '--skeleton --map with --junit': [
+      '--skeleton',
+      '--map',
+      mapPath,
+      ...target,
+      '--junit',
+      junitPath,
+    ],
     'no revision': ['--skeleton', '--repository', REPOSITORY, '--ac', 'AC-1'],
     'unknown option': ['--skeleton', ...target, '--ac', 'AC-1', '--bogus'],
     '--junit given twice': [

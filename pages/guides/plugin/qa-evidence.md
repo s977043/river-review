@@ -54,6 +54,10 @@ QA を実行できるのは、ランチャー `scripts/plugin-river.mjs` を同�
 node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --skeleton --repository owner/name \
   --revision "$(git rev-parse HEAD)" --ac AC-1 --ac AC-2 --output ./qa-evidence.json
 
+# 対応表だけから: map.json の AC をすべて NOT_RUN にした証拠
+node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --skeleton --map ./map.json \
+  --repository owner/name --revision "$(git rev-parse HEAD)" --output ./qa-evidence.json
+
 # JUnit XML から: map.json は {"AC-1": ["suite > test name"], "AC-2": [{"glob": "login > *"}]}
 node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json --junit junit.xml \
   --runner unittest --os windows \
@@ -61,6 +65,7 @@ node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json -
 ```
 
 - 照合キーは `<testcase name>` または祖先の `<testsuite name>` をすべて前後に半角スペースを 1 つずつ入れた `>` でつないだ末尾に testcase の名前を付けたもの。文字列は完全一致、`{ "glob": "..." }` は `*` のみをワイルドカードとした一致で、`classname` やルートの `<testsuites name>` は使わない。
+- JUnit XML が無くテストを実行できないときは、`--skeleton` に `--map` を渡すと、どの AC が未検証かを一覧にできる。対応づけたテストの名前は `gaps` に、`map.json` に書いた期待値は証拠に残る。実行していないので `basis` は書かれない。`--ac` とは一緒に使えない
 - AC とテストの対応は `map.json` だけで決まる。対応表が挙げたテストのうち JUnit から欠けたものは `NOT_RUN`、skipped は `SKIP`、failure と error は `FAIL` になる
 - 期待値と `basis` は、根拠がある場合だけ [`map.json` に書く](#期待値と-basis-を-mapjson-に書く)。`--runner` は `execution.runner` に、`--os` は `environment.os` に記録される
 - `--junit` に渡せるファイルは 1 つだけで、2 回指定すると終了コード 2 で止まる。テストを分けて実行したときは、1 つの JUnit XML にまとめる

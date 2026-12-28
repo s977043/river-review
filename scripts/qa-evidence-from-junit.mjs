@@ -3,12 +3,14 @@
 // The conversion rules live in src/lib/qa-evidence-junit.mjs.
 //
 //   node scripts/qa-evidence-from-junit.mjs --skeleton --repository owner/name \
-//     --revision <40-hex> --ac AC-1 --ac AC-2 [--output qa-evidence.json]
+//     --revision <40-hex> (--ac AC-1 --ac AC-2 | --map map.json) [--output qa-evidence.json]
 //   node scripts/qa-evidence-from-junit.mjs --map map.json --repository owner/name \
 //     --revision <40-hex> [--junit junit.xml] [--artifact-root repository|artifacts]
 //     [--artifact-path <path>] [--started-at <RFC 3339 with offset>] [--command <string>]
 //     [--exit-code <integer>] [--runner <name>] [--os <name>] [--output qa-evidence.json]
 //
+// --skeleton with --map reads no JUnit report: every AC in the map is NOT_RUN, with its mapped
+// tests in gaps.
 // --started-at is the run's start time for testcases whose testsuite has no timestamp (the
 // node:test reporter writes none). It is never defaulted; without it those give no attempts.
 // --command and --exit-code are the command that ran the tests and the exit code of that whole
@@ -62,7 +64,8 @@ const OPTIONS = {
 
 const USAGE = [
   'Usage:',
-  '  qa-evidence-from-junit --skeleton --repository <owner/name> --revision <sha> --ac <id>...',
+  '  qa-evidence-from-junit --skeleton --repository <owner/name> --revision <sha>',
+  '    (--ac <id>... | --map <map.json>)  with --map, list its ACs and tests as not run',
   '  qa-evidence-from-junit --map <map.json> --repository <owner/name> --revision <sha>',
   '    [--junit <file>] [--artifact-root repository|artifacts] [--artifact-path <path>]',
   '    [--runner <name>] [--os <name>]  actual test environment, never inferred from this host',
@@ -124,8 +127,8 @@ export function main(argv, io = {}) {
     stderr(`--repository and --revision are required\n${USAGE}\n`);
     return 2;
   }
-  if (values.skeleton === Boolean(values.map)) {
-    stderr(`Give exactly one of --skeleton and --map\n${USAGE}\n`);
+  if (!values.skeleton && !values.map) {
+    stderr(`Give --skeleton or --map\n${USAGE}\n`);
     return 2;
   }
   const given = (name) =>
@@ -171,24 +174,30 @@ export function main(argv, io = {}) {
     return 2;
   }
 
+  const junitPath = values.junit?.[0] ?? CWD_DEFAULTS.junit;
+  let junit;
+  let mapping;
+  try {
+    if (!values.skeleton) junit = readBounded(junitPath, JUNIT_LIMITS.bytes);
+    if (values.map !== undefined) {
+      mapping = JSON.parse(readBounded(values.map, JUNIT_LIMITS.mappingBytes).toString('utf8'));
+    }
+  } catch (error) {
+    stderr(`Cannot read the input: ${error.message}\n`);
+    return 1;
+  }
+  const readSource = (file) => readBounded(file, JUNIT_LIMITS.bytes);
+
   let result;
   if (values.skeleton) {
     result = buildQaEvidenceSkeleton({
       repository: values.repository,
       subjectRevision: values.revision,
       acIds: values.ac,
+      mapping,
+      readSource,
     });
   } else {
-    const junitPath = values.junit?.[0] ?? CWD_DEFAULTS.junit;
-    let junit;
-    let mapping;
-    try {
-      junit = readBounded(junitPath, JUNIT_LIMITS.bytes);
-      mapping = JSON.parse(readBounded(values.map, JUNIT_LIMITS.mappingBytes).toString('utf8'));
-    } catch (error) {
-      stderr(`Cannot read the input: ${error.message}\n`);
-      return 1;
-    }
     result = convertJunitToQaEvidence({
       junit,
       mapping,
@@ -198,7 +207,7 @@ export function main(argv, io = {}) {
         root: values['artifact-root'] ?? 'repository',
         path: values['artifact-path'] ?? junitPath,
       },
-      readSource: (file) => readBounded(file, JUNIT_LIMITS.bytes),
+      readSource,
       runner: values.runner,
       os: values.os,
       showMatchExamples: values['show-match-examples'],

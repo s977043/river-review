@@ -696,6 +696,8 @@ Issue #2994 の PoC で足した節。異常系の検証を選ぶときの候補
 証拠は `src/lib/qa-evidence-junit.mjs` が組み立て、CLI は `scripts/qa-evidence-from-junit.mjs` とする。出力は返す前に `checkQaEvidence` で検証する。
 
 - 雛形（`--skeleton`）: 各 AC の `status` を `NOT_RUN` とし、`notRunReason` を書かない。5 つの理由はどれも「実行していない原因」を主張するため、生成側は選べない。欠落は `QA_VERIFICATION_REASON_MISSING`（記録のみ）であり、AC はもともと数えない（§3.4）
+  - AC は `--ac` か `--map` のどちらか一方で渡す。両方なら使用法の誤りとして終了コード 2 で止まる
+  - `--map` には、下の JUnit からの変換と同じ対応表を渡す。JUnit のファイルは読まず、対応表のすべての AC を `NOT_RUN` とする。対応づけたテストの名前を AC ごとに gaps へ残し、`expected` は変換と同じ規則で書く。`basis` は、実行した AC が無いので書かず、書かなかったことを先頭の gap に残す。gaps は 100 件までなので、AC が 100 件以上なら後ろの AC のテスト名は省かれ、省いた件数が最後の gap に残る（`verification` にはすべての AC が残る）
 - JUnit からの変換（`--map`）: AC とテストケースの対応は、利用者が渡す対応表だけで決める。テスト名から AC を推測しない
   - テストケースの名前は `name` か、親の `testsuite` の名前を前後に空白を付けた `>` でつないだもの（例: `api > auth > rejects expired token`）。文字列はこの 2 種類の名前と完全一致する。`classname` とルートの `testsuites` の名前は照合に使わない。`{ "glob": "..." }` の `*` は任意の文字列に一致する
   - `failure` と `error` は `FAIL`、`skipped` は `SKIP`、対応表が挙げたテストのうちレポートから欠けたものは `NOT_RUN` とする。AC の `status` は、対応するテストの最も悪い結果とする（§3.4.1 の順）

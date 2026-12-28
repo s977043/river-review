@@ -17143,12 +17143,89 @@ function targetFor(repository, subjectRevision, acIds) {
   };
 }
 
+// One artifact per distinct `expected.sourcePath`, keyed by that path.
+function readSourceRefs(criteria, readSource) {
+  const sourceRefs = new Map();
+  for (const { expected } of criteria) {
+    const path = expected?.sourcePath;
+    if (path === undefined || sourceRefs.has(path)) continue;
+    let sha256;
+    try {
+      sha256 = sha256Hex(readSource(path));
+    } catch (error) {
+      return failure(
+        'JUNIT_SOURCE_UNREADABLE',
+        `Cannot read expected.sourcePath: ${error.message}`
+      );
+    }
+    const id = `expected-source-${sourceRefs.size + 1}`;
+    sourceRefs.set(path, { id, root: 'repository', path, sha256 });
+  }
+  return { ok: true, sourceRefs };
+}
+
+function targetWithExpected(repository, subjectRevision, criteria, sourceRefs) {
+  const target = targetFor(
+    repository,
+    subjectRevision,
+    criteria.map(({ acId }) => acId)
+  );
+  criteria.forEach(({ expected }, index) => {
+    if (expected === undefined) return;
+    const { sourcePath, ...given } = expected;
+    target.acceptanceCriteria[index].expected =
+      sourcePath === undefined ? given : { ...given, sourceRef: sourceRefs.get(sourcePath).id };
+  });
+  return target;
+}
+
+function buildSkeletonFromMapping({ repository, subjectRevision, mapping, readSource }) {
+  const normalized = normalizeMapping(mapping);
+  if (!normalized.ok) return normalized;
+  const { criteria } = normalized;
+  const sources = readSourceRefs(criteria, readSource);
+  if (!sources.ok) return sources;
+  const { sourceRefs } = sources;
+  return validated({
+    schemaVersion: '1',
+    target: targetWithExpected(repository, subjectRevision, criteria, sourceRefs),
+    verification: criteria.map(({ acId }) => ({ acId, status: 'NOT_RUN' })),
+    ...(sourceRefs.size === 0 ? {} : { artifacts: { refs: [...sourceRefs.values()] } }),
+    gaps: {
+      items: boundedGaps([
+        'Skeleton from the mapping: no QA result is recorded yet, and no test report was read. ' +
+          'Fill each AC with its status, basis, attempts or notRunReason, any missing expected ' +
+          'value and source, and execution.runner and environment.os.' +
+          (criteria.some(({ basis }) => basis !== undefined)
+            ? ' The basis in the mapping is not recorded, because no AC has run.'
+            : ''),
+        ...criteria.map(({ acId, entries }) =>
+          entries.length === 0
+            ? `${acId}: NOT_RUN. no test is mapped`
+            : `${acId}: NOT_RUN. mapped tests: ${entries.map(describeEntry).join('; ')}`
+        ),
+      ]),
+    },
+  });
+}
+
 /**
- * Evidence with every AC `NOT_RUN` and every self-reported field unfilled.
+ * Evidence with every AC `NOT_RUN`. The ACs come from `acIds`, or from `mapping` (the one
+ * `convertJunitToQaEvidence` takes), whose tests go to `gaps` and whose `expected` is kept.
  *
- * @param {{ repository: string, subjectRevision: string, acIds: string[] }} input
+ * @param {{ repository: string, subjectRevision: string, acIds?: string[], mapping?: object,
+ *   readSource?: (path: string) => Buffer }} input
  */
-function buildQaEvidenceSkeleton({ repository, subjectRevision, acIds }) {
+function buildQaEvidenceSkeleton({
+  repository,
+  subjectRevision,
+  acIds,
+  mapping,
+  readSource,
+}) {
+  if (mapping !== undefined) {
+    return buildSkeletonFromMapping({ repository, subjectRevision, mapping, readSource });
+  }
   if (
     !Array.isArray(acIds) ||
     acIds.length === 0 ||
@@ -17275,22 +17352,9 @@ function convertJunitToQaEvidence({
     );
   }
 
-  const sourceRefs = new Map();
-  for (const { expected } of normalized.criteria) {
-    const path = expected?.sourcePath;
-    if (path === undefined || sourceRefs.has(path)) continue;
-    let sha256;
-    try {
-      sha256 = sha256Hex(readSource(path));
-    } catch (error) {
-      return failure(
-        'JUNIT_SOURCE_UNREADABLE',
-        `Cannot read expected.sourcePath: ${error.message}`
-      );
-    }
-    const id = `expected-source-${sourceRefs.size + 1}`;
-    sourceRefs.set(path, { id, root: 'repository', path, sha256 });
-  }
+  const sources = readSourceRefs(normalized.criteria, readSource);
+  if (!sources.ok) return sources;
+  const { sourceRefs } = sources;
 
   const gaps = [];
   const matchedLines = [];
@@ -17441,17 +17505,7 @@ function convertJunitToQaEvidence({
   // Problems come first so that clipping to the gap limit drops the matched lists before them.
   gaps.push(...matchedLines);
 
-  const target = targetFor(
-    repository,
-    subjectRevision,
-    normalized.criteria.map(({ acId }) => acId)
-  );
-  normalized.criteria.forEach(({ expected }, index) => {
-    if (expected === undefined) return;
-    const { sourcePath, ...given } = expected;
-    target.acceptanceCriteria[index].expected =
-      sourcePath === undefined ? given : { ...given, sourceRef: sourceRefs.get(sourcePath).id };
-  });
+  const target = targetWithExpected(repository, subjectRevision, normalized.criteria, sourceRefs);
 
   const result = validated({
     schemaVersion: '1',
@@ -17532,12 +17586,14 @@ function isDirectRun(importMetaUrl) {
 // The conversion rules live in src/lib/qa-evidence-junit.mjs.
 //
 //   node scripts/qa-evidence-from-junit.mjs --skeleton --repository owner/name \
-//     --revision <40-hex> --ac AC-1 --ac AC-2 [--output qa-evidence.json]
+//     --revision <40-hex> (--ac AC-1 --ac AC-2 | --map map.json) [--output qa-evidence.json]
 //   node scripts/qa-evidence-from-junit.mjs --map map.json --repository owner/name \
 //     --revision <40-hex> [--junit junit.xml] [--artifact-root repository|artifacts]
 //     [--artifact-path <path>] [--started-at <RFC 3339 with offset>] [--command <string>]
 //     [--exit-code <integer>] [--runner <name>] [--os <name>] [--output qa-evidence.json]
 //
+// --skeleton with --map reads no JUnit report: every AC in the map is NOT_RUN, with its mapped
+// tests in gaps.
 // --started-at is the run's start time for testcases whose testsuite has no timestamp (the
 // node:test reporter writes none). It is never defaulted; without it those give no attempts.
 // --command and --exit-code are the command that ran the tests and the exit code of that whole
@@ -17576,7 +17632,8 @@ const OPTIONS = {
 
 const USAGE = [
   'Usage:',
-  '  qa-evidence-from-junit --skeleton --repository <owner/name> --revision <sha> --ac <id>...',
+  '  qa-evidence-from-junit --skeleton --repository <owner/name> --revision <sha>',
+  '    (--ac <id>... | --map <map.json>)  with --map, list its ACs and tests as not run',
   '  qa-evidence-from-junit --map <map.json> --repository <owner/name> --revision <sha>',
   '    [--junit <file>] [--artifact-root repository|artifacts] [--artifact-path <path>]',
   '    [--runner <name>] [--os <name>]  actual test environment, never inferred from this host',
@@ -17638,8 +17695,8 @@ function main(argv, io = {}) {
     stderr(`--repository and --revision are required\n${USAGE}\n`);
     return 2;
   }
-  if (values.skeleton === Boolean(values.map)) {
-    stderr(`Give exactly one of --skeleton and --map\n${USAGE}\n`);
+  if (!values.skeleton && !values.map) {
+    stderr(`Give --skeleton or --map\n${USAGE}\n`);
     return 2;
   }
   const given = (name) =>
@@ -17685,24 +17742,30 @@ function main(argv, io = {}) {
     return 2;
   }
 
+  const junitPath = values.junit?.[0] ?? CWD_DEFAULTS.junit;
+  let junit;
+  let mapping;
+  try {
+    if (!values.skeleton) junit = readBounded(junitPath, JUNIT_LIMITS.bytes);
+    if (values.map !== undefined) {
+      mapping = JSON.parse(readBounded(values.map, JUNIT_LIMITS.mappingBytes).toString('utf8'));
+    }
+  } catch (error) {
+    stderr(`Cannot read the input: ${error.message}\n`);
+    return 1;
+  }
+  const readSource = (file) => readBounded(file, JUNIT_LIMITS.bytes);
+
   let result;
   if (values.skeleton) {
     result = buildQaEvidenceSkeleton({
       repository: values.repository,
       subjectRevision: values.revision,
       acIds: values.ac,
+      mapping,
+      readSource,
     });
   } else {
-    const junitPath = values.junit?.[0] ?? CWD_DEFAULTS.junit;
-    let junit;
-    let mapping;
-    try {
-      junit = readBounded(junitPath, JUNIT_LIMITS.bytes);
-      mapping = JSON.parse(readBounded(values.map, JUNIT_LIMITS.mappingBytes).toString('utf8'));
-    } catch (error) {
-      stderr(`Cannot read the input: ${error.message}\n`);
-      return 1;
-    }
     result = convertJunitToQaEvidence({
       junit,
       mapping,
@@ -17712,7 +17775,7 @@ function main(argv, io = {}) {
         root: values['artifact-root'] ?? 'repository',
         path: values['artifact-path'] ?? junitPath,
       },
-      readSource: (file) => readBounded(file, JUNIT_LIMITS.bytes),
+      readSource,
       runner: values.runner,
       os: values.os,
       showMatchExamples: values['show-match-examples'],
