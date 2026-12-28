@@ -450,6 +450,69 @@ pytest tests/test_login.py -o junit_suite_name=test_login --junit-xml=junit-logi
 
 The matching key is then `test_login > <test name>`. One conversion reads one report, so you get one evidence file per report.
 
+### Use the JUnit XML from CI
+
+When you cannot run the tests locally, you can build the evidence from the JUnit XML that GitHub Actions produced. Do not write a JUnit XML by copying results out of the CI log.
+
+**Check which commit was tested**: by default, CI triggered by `pull_request` does not test the PR head. It tests a merge commit that combines the head with the base branch. The head SHA that `gh` and the web page show is a different commit. If you pass that SHA as `--revision`, the evidence is for a commit that was not tested.
+
+So prepare a job that checks out and tests the PR head, and saves its records with the JUnit XML in one artifact. This example uses pytest.
+
+```yaml
+steps:
+  - uses: actions/checkout@v7
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+  # Install Python and the dependencies here
+  - name: Test
+    run: |
+      mkdir -p qa-ci
+      git rev-parse HEAD > qa-ci/revision.txt
+      date -u +%Y-%m-%dT%H:%M:%SZ > qa-ci/started-at.txt
+      set +e
+      pytest --junit-xml=qa-ci/junit.xml
+      code=$?
+      echo "$code" > qa-ci/exit-code.txt
+      exit "$code"
+  - uses: actions/upload-artifact@v7
+    if: ${{ !cancelled() }}
+    with:
+      name: qa-junit
+      path: qa-ci/
+```
+
+- A job with this `ref` does not test the head combined with the base branch. If you need that check, keep a job with the default checkout too.
+- Do not use this in a `pull_request_target` workflow. It could run the PR's code with write permissions and secrets.
+- In a matrix job, give each job its own artifact name, such as `qa-junit-<os>`.
+- Write `started-at.txt` right before the tests and `exit-code.txt` right after the test command. Do not fill them in later by guessing.
+
+When CI has finished, download the artifact from a working tree that has the PR head checked out. For `-D`, give a new directory outside the repository.
+
+```bash
+gh run list --workflow <workflow-file> --commit "$(git rev-parse HEAD)" \
+  --json databaseId,event,attempt,createdAt,conclusion
+gh run download <run-id> -n qa-junit -D ../qa-ci &&
+  diff <(git rev-parse HEAD) ../qa-ci/revision.txt
+```
+
+If the download succeeds and `diff` prints nothing, the tested commit is your HEAD. If they differ, do not use the artifact. If there is no `junit.xml`, the tests stopped before writing results. Find the cause in the CI log and fix it.
+
+Do not pick only the run that passed. If the same commit has a failed run or a re-run (`attempt` of 2 or more), add every attempt to the converted evidence from the oldest `startedAt`, including the failed ones. For an attempt whose records you cannot get, say so in `gaps.items`. The audit cannot detect an attempt you left out.
+
+Convert the report as follows. Change `--command`, `--runner`, and `--os` to match your workflow.
+
+```bash
+node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json \
+  --junit ../qa-ci/junit.xml --artifact-root artifacts --artifact-path junit.xml \
+  --repository owner/name --revision "$(cat ../qa-ci/revision.txt)" \
+  --started-at "$(cat ../qa-ci/started-at.txt)" --command 'pytest --junit-xml=qa-ci/junit.xml' \
+  --exit-code="$(cat ../qa-ci/exit-code.txt)" --runner pytest --os linux --output ./qa-evidence.json
+```
+
+For the audit, add `--qa-artifacts ../qa-ci` to the command in [Run it](#run-it). With `/river-review:qa`, pass `--junit ../qa-ci/junit.xml` and write the start time and exit code as the values in the files. Also pass the same `--command`, `--runner`, and `--os` as in the conversion above.
+
+If CI does not save a JUnit XML, add the settings above and run CI again. A green CI run alone does not show which test checked an AC, so do not record it as evidence. CI results also count as reported by you, and never as verified.
+
 ## Run it all with `/river-review:qa` (Claude Code)
 
 In Claude Code one command builds the evidence, runs the audit and the completion assessment, and summarizes them. Run your tests first and keep the JUnit XML; the command does not run tests.
