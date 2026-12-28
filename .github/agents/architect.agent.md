@@ -17,7 +17,7 @@ For every diff, ask:
 2. Does it introduce a circular dependency between modules?
 3. Does the new code have a single, well-named responsibility — or is it doing two things?
 4. Are new abstractions (interfaces, base classes) justified, or could the problem be solved with simpler composition?
-5. Does this change violate an existing ADR in `docs/decisions/`? If so, is the ADR being updated too?
+5. Does this change violate an existing ADR in `docs/adr/`? If so, is the ADR being updated too?
 6. Are extension points designed for the open/closed principle, or will the next feature require editing this file again?
 7. Does the change make the dependency graph harder to test in isolation (e.g., new singleton, hidden global state)?
 

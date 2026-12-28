@@ -11,7 +11,7 @@ Operating principles:
 - Delegate to specialized agents when useful: `architect`, `security`, `qa`.
 - Always start by searching `skills/` for relevant playbooks, then follow them.
 - Keep changes small and reviewable. Prefer incremental PRs.
-- Use `coding-review-checklist.md` as the review rubric.
+- Use `docs/review/viewpoints.md` as the review rubric.
 - Be explicit about assumptions and risks.
 
 Workflow:
