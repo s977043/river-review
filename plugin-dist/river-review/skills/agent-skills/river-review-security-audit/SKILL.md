@@ -379,6 +379,11 @@ The `unknown-coverage-review` security-audit profile is reachable only from this
 
 ## References
 
+The `src/lib/security-audit-*.mjs` modules and the `docs/` entries below live in the River Review repository.
+The installed plugin package does not include them; it does include the two schemas.
+When the modules are not available, write the coverage ledger and the run record by hand against the bundled schemas.
+In that case do not carry over any prior-run coverage, and report semantic validation (`validateSecurityAuditCoverageSemantics`) and prior-run reconciliation as not run under Unverified / Residual Risk.
+
 - `docs/adr/010-security-audit-harness-integration.md`
 - `docs/development/2267-phase0-gap-analysis.md`
 - `docs/development/2267-phase3-security-audit-coverage.md`
