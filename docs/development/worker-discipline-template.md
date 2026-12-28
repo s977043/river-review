@@ -257,6 +257,7 @@
 - テストやコマンドの出力を worktree の直下へリダイレクトしないこと（`> test.log` など）。`mktemp -d` のディレクトリへ書く。
   `rm` が拒否されると未追跡ファイルが残り、worktree を強制削除しないと片付かない（2026-10-09〜11 に 2 本で発生）。
 - パス名に `secret` を含むファイル（`src/lib/secret-redactor.mjs` など）は `.claude/settings.json` の deny `Read(./**/*secret*)` で読めない。`git show` や `cat` で迂回せず、その旨を報告して停止すること（2026-10-16 の PR #2691 で、読み取り専用のレビュアーが `git show` で迂回し、編集担当のワーカーは停止した）。
+- PreToolUse hook にコマンドを止められたら、hook が通る状態を作って同じコマンドをやり直さず、止められた内容を報告して停止すること（2026-12-25 の PR #3202 で、ワーカーが `uncommitted-restore-guard` に止められた後、未コミットの編集を逆適用してから同じ `git checkout origin/main -- <file>` を実行した）。
 - 委託プロンプトが scratchpad を指定していても、その直下へ直接書かず、ワーカーごとに一意のサブディレクトリ（`mktemp -d <scratchpad>/XXXXXX` など）を作って使うこと。2026-10-17 のウェーブでは複数のワーカーが同じ scratchpad を共有し、実行中のスクリプト（`verify.sh` / `v2.sh`）が別のワーカーに上書きされた。
 - worktree で `npm test` を実行すると `tests/plugin-task-checkpoint-hook.test.mjs` が 4 件失敗することがある（"river-review CLI not available"。常に再現するとは限らない）。CI では green なので、ローカル環境の差を疑い、CI の結果で判定すること。差分と無関係であることは、そのファイルだけを `node --test tests/plugin-task-checkpoint-hook.test.mjs` で単体実行して切り分け、完了報告に既存失敗として分離して書く（2026-10-17 のウェーブで観測）。
 - 検証コマンドをバックグラウンドで起動し、その完了通知を待ったままターンを終えないこと。待っている間にワーカーは停止し、オーガナイザーからは稼働中と区別できない。検証は同期で実行し、10 分を超えるなら打ち切ってその時点の出力と状態を報告する。委託プロンプトが `npm test` の全体実行を求めていても、上記「`npm test`（全体）を走らせないこと」を優先し、矛盾として完了報告に書く（2026-10-22 のウェーブで 2 本のワーカーが全体の `npm test` を待ったまま 13 時間止まった）。
