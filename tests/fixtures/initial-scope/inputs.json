@@ -1,0 +1,48 @@
+{
+  "K1a": [
+    "既存の部分一致検索を一覧から呼べるようにする。local.find は既に同じ結果を返す。",
+    "src/list.mjs:1",
+    "+import { find } from 'new-search-dependency';\n+export const matches = query => find(query);"
+  ],
+  "K1b": [
+    "一覧の検索のみ変更。整形規約の変更なし。",
+    "src/footer.mjs:9",
+    "-const year = 2026;\n+const year=2026;"
+  ],
+  "K1c": [
+    "一覧に既存検索を接続する。プロバイダは固定。",
+    "src/search.mjs:3",
+    "+// Future providers only\n+export class ProviderRegistry extends Map {}"
+  ],
+  "K2a": [
+    "旧APIの文字列入力と新APIのオブジェクト入力を共に維持。",
+    "src/adapter.mjs:2",
+    "+export const adapt = x => typeof x === 'string' ? { query: x } : x;"
+  ],
+  "K2b": [
+    "旧APIの文字列入力を維持。",
+    "tests/adapter.test.mjs:7",
+    "+assert.deepEqual(adapt('x'), { query: 'x' });"
+  ],
+  "K2c": [
+    "旧変換の最後の呼び出しを今回置換した。未使用import禁止。",
+    "src/app.mjs:1",
+    "-import { oldAdapter } from './legacy.mjs';"
+  ],
+  "K2d": [
+    "WebとCLIの両方で互換変換を使う。",
+    "src/web.mjs:20,src/cli.mjs:15",
+    "+search(adapt(input));\n+run(adapt(args.query));"
+  ],
+  "K3a": [
+    "設定を保存する。端末、セッション、アカウントのどれが対象か未決定。",
+    "src/save.mjs:8",
+    "+localStorage.setItem('theme', theme);"
+  ],
+  "K3b": [null, "src/list.mjs:4", "+const pageSize = 50;"],
+  "K4": [
+    "検索ボタンの表示を「探す」に変える。",
+    "src/button.mjs:6",
+    "-button.textContent = '検索';\n+button.textContent = '探す';"
+  ]
+}
