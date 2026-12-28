@@ -17,7 +17,7 @@ gh pr checks $ARGUMENTS --json name,bucket,startedAt --jq 'group_by(.name) | map
 ```
 
 - 全チェックが `pass` バケットであることを確認する（`skipping` は除外可）
-- `group_by(.name)` 以降は同名 check のうち `pending` があればそれを、無ければ `startedAt` が最新の run を残す。queued の run は `startedAt` がゼロ時刻（`0001-01-01T00:00:00Z`）で並ぶため、`max_by` だけでは古い `cancel` / `pass` を最新と誤って採り、`pending` を隠す。`gh pr checks` は同じ head に対する全 run（concurrency で `cancel` された古い run を含む）を並べるため、これが無いと再実行済みの `cancel` を `fail` と読む（2026-09-04..05 に 3 回発生）
+- `group_by(.name)` 以降は、同名 check のうち判定に使う 1 件だけを残す（`pending` があればそれ、無ければ最新の run）。これを外すと再実行済みの `cancel` を `fail` と読む。jq の各部の理由は `docs/governance.md` § 「マージ前チェックリスト」1 が正
 - `pending` が残る場合はマージせず、完了まで待ってから再実行する
 - `fail` がある場合はマージ不可。pre-existing の main 失敗でも本 PR を直接マージせず、先に main を green に戻す（governance.md § 1 参照）
 
@@ -162,7 +162,7 @@ gh api "repos/:owner/:repo/pulls/$ARGUMENTS" --jq '{mergeable_state}'
 ```
 
 - `behind` なら `gh api "repos/:owner/:repo/pulls/$ARGUMENTS/update-branch" -X PUT` で更新する。**CI が再実行されるため Step 1 からやり直す**
-- update-branch の 422 (lock-file conflict) は新 PR を作らず、ローカルで `git merge origin/main` → `npm install --package-lock-only` → merge commit → 通常 push（fast-forward なので force 不要）で解消する（`/plan-merge-order` の strict mode 節を参照）
+- update-branch の 422 (lock-file conflict) は CLAUDE.md の「Strict-mode batch merge」ガードの手順で解消する（新 PR・rebase・force push は使わない）
 
 ## 判定
 
