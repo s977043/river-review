@@ -231,4 +231,4 @@ river review route . [--format json|markdown] [--base <branch>]
 
 - [Skill Metadata](./metadata-fields.md)：スキルメタデータの仕様
 - [Design Philosophy](../explanation/design-philosophy.md)：River Review の設計思想
-- [River Architecture](../explanation/river-architecture.md)：全体アーキテクチャ
+- [River Review のアーキテクチャ](../explanation/river-architecture.md)：全体アーキテクチャ

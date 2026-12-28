@@ -14,13 +14,13 @@ River Review は **context engineering framework** です。スキル・差分�
 
 ```mermaid
 flowchart LR
-  Diff[Git diff / PR diff] --> Optimizer[Diff optimizer]
-  Optimizer --> Loader[Skill loader]
-  Loader --> Filter{phase/applyTo\ninputContext/dependencies}
-  Filter -->|selected| Planner[Skill planner\n(optional)]
-  Filter -->|skipped + reasons| Skipped[Skipped list]
-  Planner --> Runner[Review runner]
-  Runner --> Output[Output schema\nfindings[] + summary]
+  Diff["Git diff / PR diff"] --> Optimizer["Diff optimizer"]
+  Optimizer --> Loader["Skill loader"]
+  Loader --> Filter{"phase/applyTo<br/>inputContext/dependencies"}
+  Filter -->|selected| Planner["Skill planner<br/>(optional)"]
+  Filter -->|skipped + reasons| Skipped["Skipped list"]
+  Planner --> Runner["Review runner"]
+  Runner --> Output["Output schema<br/>findings[] + summary"]
 ```
 
 ## Review Team（観点別レビュアーの並列実行）
@@ -36,14 +36,14 @@ Review runner は単一の汎用レビューに加えて、**観点別レビュ�
 
 ```mermaid
 flowchart LR
-  Diff[Diff + chunks] --> Select[selectRolesAuto\n--reviewers auto]
-  Select --> R1[bug-hunter]
-  Select --> R2[security-scanner]
-  Select --> R3[test-gap / dependency /\nfrontend / ci-cd]
-  R1 --> Merge[mergeFindings\nconnected-components]
+  Diff["Diff + chunks"] --> Select["selectRolesAuto<br/>--reviewers auto"]
+  Select --> R1["bug-hunter"]
+  Select --> R2["security-scanner"]
+  Select --> R3["test-gap / dependency /<br/>frontend / ci-cd"]
+  R1 --> Merge["mergeFindings<br/>connected-components"]
   R2 --> Merge
   R3 --> Merge
-  Merge --> Findings[findings[] + summary]
+  Merge --> Findings["findings[] + summary"]
 ```
 
 ## Execution Strategy と Review Team の境界

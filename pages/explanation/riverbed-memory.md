@@ -17,7 +17,22 @@ Riverbed Memory v1 は既に実装されています (#474, `src/lib/riverbed-me
 
 Riverbed Memory は、コンテキストを保持するためのレイヤーです。川底が過去の流れの痕跡を保持するように、アーキテクチャ上の決定、WontFix 項目、過去のレビュー結果を記憶し、River Review が PR やリリース間で一貫性を保てるようにします。流れを安定させる軽量で監査可能な記憶層と捉えてください。
 
-実装と運用手順は `pages/guides/use-riverbed-memory.md`、ストレージ詳細は `pages/reference/riverbed-storage.md` を参照してください。
+実装と運用手順は [Riverbed Memory を使用する](../guides/use-riverbed-memory.md)、ストレージ詳細は [Riverbed Memory ストレージ設計](../reference/riverbed-storage.md) を参照してください。
+
+## 記憶のループ
+
+次の図は記憶の循環を示します。レビュー結果に対する人の判断を Riverbed Memory に記録し、次のレビューはそれを読み込んで同じ判断の繰り返しを避けます。
+
+```mermaid
+flowchart LR
+  Review["レビュー実行<br/>river run"] --> Findings["findings"]
+  Findings --> Judge["人の判断<br/>誤検出・受容済みリスク"]
+  Judge -->|river suppression add| Index[".river/memory/index.json"]
+  Index -->|次のレビューで読み込み| Review
+```
+
+- 書き込み: `river suppression add` が抑制エントリを追記する（`src/lib/suppression.mjs`）。eval 結果は `npm run eval:all -- --persist-memory` で追記できる。
+- 読み込み: `river run` のレビュー実行時に `.river/memory/index.json` を読み込む（`src/lib/memory-context.mjs` の `loadReviewMemory`）。抑制エントリは findings に適用される（`src/lib/suppression-apply.mjs`）。
 
 ## スコープ (v0 → v1 → v2)
 

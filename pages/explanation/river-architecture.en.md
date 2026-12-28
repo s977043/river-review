@@ -1,4 +1,4 @@
-# The River Architecture
+# The River Review Architecture
 
 River Review flows with your development process.
 
@@ -16,13 +16,13 @@ River Review is a **context engineering framework**. It systematically selects, 
 
 ```mermaid
 flowchart LR
-  Diff[Git diff / PR diff] --> Optimizer[Diff optimizer]
-  Optimizer --> Loader[Skill loader]
-  Loader --> Filter{phase/applyTo\ninputContext/dependencies}
-  Filter -->|selected| Planner[Skill planner\n(optional)]
-  Filter -->|skipped + reasons| Skipped[Skipped list]
-  Planner --> Runner[Review runner]
-  Runner --> Output[Output schema\nfindings[] + summary]
+  Diff["Git diff / PR diff"] --> Optimizer["Diff optimizer"]
+  Optimizer --> Loader["Skill loader"]
+  Loader --> Filter{"phase/applyTo<br/>inputContext/dependencies"}
+  Filter -->|selected| Planner["Skill planner<br/>(optional)"]
+  Filter -->|skipped + reasons| Skipped["Skipped list"]
+  Planner --> Runner["Review runner"]
+  Runner --> Output["Output schema<br/>findings[] + summary"]
 ```
 
 ## Review Team (parallel perspective-based reviewers)
@@ -38,14 +38,14 @@ This is a single orchestrator running perspective-based roles in parallel and me
 
 ```mermaid
 flowchart LR
-  Diff[Diff + chunks] --> Select[selectRolesAuto\n--reviewers auto]
-  Select --> R1[bug-hunter]
-  Select --> R2[security-scanner]
-  Select --> R3[test-gap / dependency /\nfrontend / ci-cd]
-  R1 --> Merge[mergeFindings\nconnected-components]
+  Diff["Diff + chunks"] --> Select["selectRolesAuto<br/>--reviewers auto"]
+  Select --> R1["bug-hunter"]
+  Select --> R2["security-scanner"]
+  Select --> R3["test-gap / dependency /<br/>frontend / ci-cd"]
+  R1 --> Merge["mergeFindings<br/>connected-components"]
   R2 --> Merge
   R3 --> Merge
-  Merge --> Findings[findings[] + summary]
+  Merge --> Findings["findings[] + summary"]
 ```
 
 ## Execution Strategy versus Review Team
