@@ -13,6 +13,8 @@
 // node:test reporter writes none). It is never defaulted; without it those give no attempts.
 // --command and --exit-code are the command that ran the tests and the exit code of that whole
 // run, written to every attempt. Neither is defaulted.
+// An AC in the map is an array of tests, or { "tests": [...], "expected": { "value", "source",
+// "sourcePath" }, "basis" } to record the caller's claims about it as well.
 //
 // Exit codes: 0 written, 1 the input could not be converted, 2 usage error.
 import {
@@ -196,6 +198,7 @@ export function main(argv, io = {}) {
         root: values['artifact-root'] ?? 'repository',
         path: values['artifact-path'] ?? junitPath,
       },
+      readSource: (file) => readBounded(file, JUNIT_LIMITS.bytes),
       runner: values.runner,
       os: values.os,
       showMatchExamples: values['show-match-examples'],

@@ -96,7 +96,7 @@ node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map map.json --j
   --command 'python -m unittest fixture_auth' --exit-code 0 --output qa-evidence.json
 ```
 
-For real QA, pass the recorded test command, exit code, and target revision. Supply tasks when running QA Flow. After conversion, fill only fields supported by the original execution records.
+For real QA, pass the recorded test command, exit code, and target revision. Supply tasks when running QA Flow. After conversion, fill only fields supported by the original execution records. You can also write the expected value and `basis` in `map.json` before you convert.
 
 | Field                                                                   | Reason that can be cleared                                                                                                           |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -197,6 +197,30 @@ In a repository checkout, `node --test tests/qa-minimal-input.test.mjs` audits t
 | Unit test also assuming trusted provenance (not the production path) | `QA_AC_POPULATION_UNKNOWN`, `QA_INDEPENDENCE_UNKNOWN`                                                                   |
 
 All have `accepted: true` and `verified: false`. `QA_CONTROL_MISSING` is record-only. Do not self-report trust or independence to reduce the count to two. Actual environments or revisions may add reasons.
+
+### Write the expected value and basis in map.json
+
+An AC can take the following form instead of an array of tests. The expected value, its source and `basis` then go into the evidence. Everything but `tests` is optional, and you can mix both forms.
+
+```json
+{
+  "AC-1": {
+    "tests": ["api > auth > returns 200"],
+    "expected": {
+      "value": "a valid token returns HTTP 200",
+      "source": "sourced",
+      "sourcePath": "docs/spec.md"
+    },
+    "basis": "verified"
+  },
+  "AC-2": ["api > auth > rejects expired token"]
+}
+```
+
+- `expected` needs a `value`. `source` is `sourced`, `reproduced` or `derived`, and `basis` is `verified` or `explore`.
+- `sourcePath` is the path of the source file relative to the repository, so run the converter from the repository root. The converter computes the file's sha256 and writes `sourceRef` and the artifact. A file it cannot read stops it with exit code 1.
+- An AC that ends up `SKIP` or `NOT_RUN` gets no `basis`.
+- These are recorded as your own claims and do not relax the audit. The converter writes the assertion count as `null`, so an AC with every field filled in still does not count as verified.
 
 ### Choose field values
 

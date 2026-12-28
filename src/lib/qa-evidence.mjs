@@ -138,8 +138,8 @@ const REJECT_ORDER = Object.freeze(
 const ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
 const COMMIT_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
-const BASIS_VALUES = new Set(['verified', 'explore']);
-const SOURCE_VALUES = new Set(['sourced', 'reproduced', 'derived']);
+export const BASIS_VALUES = new Set(['verified', 'explore']);
+export const SOURCE_VALUES = new Set(['sourced', 'reproduced', 'derived']);
 const NOT_RUN_REASONS = new Set([
   'criteria-ambiguous',
   'environment-unavailable',
