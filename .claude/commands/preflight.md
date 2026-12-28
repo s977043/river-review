@@ -1,5 +1,5 @@
 ---
-description: 引き継いだタスク、複数 PR のマージ、main や CI の修正、workflow の pin 変更に着手する前に、対象タスクが obsolete / 並行実施中でないか検証する。ユーザーがこのセッションで直接依頼した単発の変更には使わない
+description: 引き継いだタスク、複数 PR のマージ、main や CI の修正、workflow の node-version / action pin / permissions の変更に着手する前に、対象タスクが obsolete / 並行実施中でないか検証する。これらに当たらない、ユーザーが直接依頼した単発の変更には使わない
 argument-hint: '<keyword or PR numbers> [additional context]'
 allowed-tools: Bash(scripts/preflight.sh:*), Bash(gh pr list:*), Bash(gh pr view:*), Bash(gh api:*), Bash(gh issue view:*), Bash(git fetch:*), Bash(git log:*)
 ---
