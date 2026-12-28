@@ -13545,8 +13545,8 @@ const ALLOWLIST_TOKENS = Object.freeze([
   'fake-key',
 ]);
 
-// Only a complete sample value exempts a password assignment (#2203).
-const PASSWORD_SAMPLES = new Set([...ALLOWLIST_TOKENS, 'example-value']);
+// Only a complete sample value exempts a password or env assignment (#2203).
+const ASSIGNMENT_SAMPLES = new Set([...ALLOWLIST_TOKENS, 'example-value']);
 
 const ALLOWLIST_RE = new RegExp(
   ALLOWLIST_TOKENS.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'),
@@ -13704,7 +13704,7 @@ const ASSIGNMENT_PATTERNS = [
       if (!isCredentialLiteral(value, sep, declaration)) return null;
       const valueQuote = value[0];
       const quoted = (valueQuote === '"' || valueQuote === "'") && value.endsWith(valueQuote);
-      if (PASSWORD_SAMPLES.has((quoted ? value.slice(1, -1) : value).toLowerCase())) return null;
+      if (ASSIGNMENT_SAMPLES.has((quoted ? value.slice(1, -1) : value).toLowerCase())) return null;
       const replacement = REPLACEMENT('passwordAssignment');
       return `${declaration ?? ''}${quote}${name}${quote}${sep}${quoted ? valueQuote : ''}${replacement}${quoted ? valueQuote : ''}`;
     },
@@ -13933,14 +13933,19 @@ function redactText(text, opts = {}) {
 
   const firstPassCategories = new Set(hits.keys());
   out = out.replace(ENV_VAR_RE, (full, name, value) => {
-    if (skipMatch(full)) return full;
-    if (!SENSITIVE_NAME_RE.test(name)) return full;
-    if (!value || value.trim().length < 8) return full;
+    if (!SENSITIVE_NAME_RE.test(name) || extraAllow?.test(full)) return full;
+    const trimmed = value.trim();
+    if (trimmed.length < 8) return full;
+    // Built-in exemptions only cover whole values, never names or substrings.
+    const quote = trimmed[0];
+    const quoted = (quote === '"' || quote === "'") && trimmed.endsWith(quote);
+    if (ASSIGNMENT_SAMPLES.has((quoted ? trimmed.slice(1, -1) : trimmed).toLowerCase()))
+      return full;
     // Only a category detected by a named pass in THIS invocation can skip
     // another env hit. A marker supplied by the caller is not such evidence.
     // When original text already has the same marker, conservatively mask
     // again rather than mistake attacker-controlled text for provenance.
-    const complete = COMPLETE_REDACTED_VALUE_RE.exec(value.trim());
+    const complete = COMPLETE_REDACTED_VALUE_RE.exec(trimmed);
     if (
       complete &&
       firstPassCategories.has(complete[2]) &&

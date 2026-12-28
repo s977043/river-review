@@ -295,6 +295,149 @@ Use these criteria for the fields you fill in by hand after conversion. When uns
 
 **An AC you checked by hand**: record visual or manual checks in the same form. If you only observed the behavior, set `basis` to `explore`, save the steps and the result to a file, and reference that artifact from `logRef`. With no exit code, set `exitCode` to `null` and give the reason in `exitCodeSource`. An attempt always needs `startedAt`, `status`, `logRef`, and `assertions`; without any of them the whole document is rejected, so write `"assertions": null` when there is no count. If you kept no record of a check, do not write an attempt; note it in `gaps.items`.
 
+### Write it by hand without JUnit XML
+
+Write the evidence JSON by hand for an AC you checked with a script that produces no JUnit XML, or one that a person checked and only reports the result of. `/river-review:qa` cannot be used here because it requires `--junit`. Pass the evidence to the audit as described in [Run it](#run-it).
+
+Commit the change before you start checking, and add no commit until the audit is done. First keep a record of the run in files. Copy the start time and the exit code from this output.
+
+```bash
+mkdir -p qa-logs
+date -u +%Y-%m-%dT%H:%M:%SZ
+python3 scripts/check_config.py > qa-logs/ac-1.log 2>&1; echo "exit=$?"
+```
+
+For an AC that a person checks, ask that person to write the start time, the steps, and the result to a file (`qa-logs/ac-2.md` in the example). Without a record, do not write an attempt; note it in `gaps.items`.
+
+Once every record is written, compute the sha256 values. Compute them again if you edit a file later.
+
+```bash
+shasum -a 256 qa-logs/ac-1.log qa-logs/ac-2.md docs/spec.md
+```
+
+This synthetic example has three ACs.
+
+- AC-1: a script decided the result.
+- AC-2: a person checked it in the browser and kept the steps and the result in `qa-logs/ac-2.md`.
+- AC-3: it needs an SSO token that only the user holds, so the AI could not run it.
+
+```json
+{
+  "schemaVersion": "1",
+  "target": {
+    "repository": "owner/name",
+    "subjectRevision": "<the 40 hex digits of git rev-parse HEAD>",
+    "acceptanceCriteria": [
+      {
+        "id": "AC-1",
+        "expected": {
+          "value": "the config check reports no missing key",
+          "source": "sourced",
+          "sourceRef": "spec"
+        }
+      },
+      {
+        "id": "AC-2",
+        "expected": {
+          "value": "the settings page shows the saved time zone",
+          "source": "sourced",
+          "sourceRef": "spec"
+        }
+      },
+      {
+        "id": "AC-3",
+        "expected": {
+          "value": "an SSO user lands on the dashboard after login",
+          "source": "sourced",
+          "sourceRef": "spec"
+        }
+      }
+    ]
+  },
+  "execution": { "runner": "python3 (AC-1), manual (AC-2)" },
+  "environment": { "os": "macOS 15" },
+  "verification": [
+    {
+      "acId": "AC-1",
+      "status": "PASS",
+      "basis": "verified",
+      "attempts": [
+        {
+          "startedAt": "2026-12-18T01:00:00Z",
+          "status": "PASS",
+          "logRef": "ac-1-log",
+          "assertions": null,
+          "command": "python3 scripts/check_config.py",
+          "exitCode": 0,
+          "exitCodeSource": "Printed by the shell right after the command, not through a pipe"
+        }
+      ]
+    },
+    {
+      "acId": "AC-2",
+      "status": "PASS",
+      "basis": "explore",
+      "attempts": [
+        {
+          "startedAt": "2026-12-18T01:10:00Z",
+          "status": "PASS",
+          "logRef": "ac-2-notes",
+          "assertions": null,
+          "exitCode": null,
+          "exitCodeSource": "Checked by a person in the browser; there is no exit code"
+        }
+      ]
+    },
+    { "acId": "AC-3", "status": "NOT_RUN", "notRunReason": "environment-unavailable" }
+  ],
+  "artifacts": {
+    "refs": [
+      {
+        "id": "ac-1-log",
+        "root": "repository",
+        "path": "qa-logs/ac-1.log",
+        "sha256": "<the 64 hex digits of shasum -a 256>"
+      },
+      {
+        "id": "ac-2-notes",
+        "root": "repository",
+        "path": "qa-logs/ac-2.md",
+        "sha256": "<the 64 hex digits of shasum -a 256>"
+      },
+      {
+        "id": "spec",
+        "root": "repository",
+        "path": "docs/spec.md",
+        "sha256": "<the 64 hex digits of shasum -a 256>"
+      }
+    ]
+  },
+  "gaps": {
+    "items": ["AC-3 needs an SSO token that only the user holds. Resume when the user runs it."]
+  }
+}
+```
+
+- `execution.runner` is one field for the whole evidence. Name what ran the checks, and write something like `manual` for checks by a person. If there are several, list them as in the example. Naming who ran a check does not establish independence.
+- `environment.os` is the OS the checks ran on, not the one you wrote the evidence on.
+- If the script reports no assertion count, set `assertions` to `null`. Do not use the number of output lines or scripts instead.
+- If you ran the same AC more than once, list every attempt from the oldest `startedAt`, including the failed ones. An AC that went from `FAIL` to `PASS` is treated as flaky and does not count as verified (`QA_VERIFICATION_FLAKY`).
+- When the AI cannot run a check, choose `notRunReason` by why it cannot. Use `environment-unavailable` when a token, a device, or a test database is missing, and `out-of-scope` when it is not permitted to run it. `requires-human-judgment` means that a person must decide the expected value, so do not use it just because only a person can operate the check.
+- For an AC left as not run, note in `gaps.items` what is needed to resume. Once a person has run it, rewrite it in the form of AC-2.
+
+The audit accepts this example (`accepted: true`), but `verified` is `false` even for the `PASS` ACs. `PASS` is the result you reported; `verified` means that the audit confirmed every condition. When no tracked file has uncommitted changes and HEAD matches `subjectRevision`, an audit on macOS leaves the reason codes below. Every AC also gets `QA_CONTROL_MISSING`, which is record-only.
+
+| AC   | Remaining reason codes                                                                                                                 | How to reduce them                                                                                                                   |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| All  | `QA_AC_POPULATION_UNKNOWN`, `QA_INDEPENDENCE_UNKNOWN`, `QA_TARGET_EXPECTED_SOURCE_UNTRUSTED`                                           | These are limits of the first version; editing the evidence does not clear them                                                      |
+| AC-1 | `QA_VERIFICATION_ASSERTIONS_MISSING`                                                                                                   | Write the count if the script reports one                                                                                            |
+| AC-2 | `QA_VERIFICATION_EXPLORE_ONLY`, `QA_VERIFICATION_ASSERTIONS_MISSING`, `QA_EXECUTION_COMMAND_MISSING`, `QA_EXECUTION_EXIT_CODE_UNKNOWN` | Replace the check with a test that decides by assertions. They stay as long as the check is manual; do not make up values to fill in |
+| AC-3 | `QA_VERIFICATION_NOT_PASS`                                                                                                             | Have someone who can run it check it                                                                                                 |
+
+An AC without `expected` gets `QA_TARGET_EXPECTED_MISSING` and `QA_TARGET_EXPECTED_SOURCE_MISSING` instead of `QA_TARGET_EXPECTED_SOURCE_UNTRUSTED`. Adding `value` and its source as in the example clears these two. Do not write `sourced` for an expected value whose source you cannot show.
+
+Artifacts can be read only on macOS 11 or later. Elsewhere `QA_TARGET_EXPECTED_SOURCE_UNRESOLVED` replaces `QA_TARGET_EXPECTED_SOURCE_UNTRUSTED`, and AC-1 and AC-2, which have attempts, also get `QA_ARTIFACT_UNRESOLVED`.
+
 ### Match pytest results
 
 By default, every `testsuite` in a pytest JUnit report is named `pytest`, and the file and class names appear only in `classname`. The converter ignores `classname`, so match with `test_login` or `pytest > test_login`. A parametrized test has a suffix such as `[admin]` in its name, so match it with `{ "glob": "test_login[*" }`.
@@ -311,6 +454,15 @@ The matching key is then `test_login > <test name>`. One conversion reads one re
 
 In Claude Code one command builds the evidence, runs the audit and the completion assessment, and summarizes them. Run your tests first and keep the JUnit XML; the command does not run tests.
 
+Work in this order:
+
+1. Commit the change locally.
+2. Run the tests and write the JUnit XML.
+3. Run QA.
+4. Open the pull request.
+
+The audit checks that the evidence revision is HEAD and that no tracked file has uncommitted changes. With uncommitted changes, every AC gets `QA_TARGET_REVISION_UNOBSERVED`. A commit added after QA moves HEAD, so the same evidence becomes `QA_TARGET_REVISION_STALE`; start again from the tests.
+
 ```text
 /river-review:qa --junit junit.xml --map map.json --tasks tasks.md --started-at 2026-12-11T01:02:03Z
 ```
@@ -321,7 +473,9 @@ In Claude Code one command builds the evidence, runs the audit and the completio
 - For `--exit-code`, give the number the test command itself returned, not one read through a pipe. Variables such as `$status` are not expanded in slash command arguments.
 - Without `--repository owner/name`, it is taken from `git remote get-url origin`; if that fails, the command asks.
 - When the JUnit XML is outside the repository, the command passes its directory to the audit as `--qa-artifacts`. A directory that contains the repository (as with `../junit.xml`) cannot be used; put the file in a directory of its own.
-- Output goes to `.river/qa/<UTC time>/` as `qa-evidence.json`, `qa-audit.json`, and `qa-completion.json`. The evidence holds the `--command` value as is, so do not commit `.river/qa/`.
+- When a tracked file has uncommitted changes, the command lists the changed files, stops, and asks whether to commit and start again or to go on as is. It never makes a commit.
+- Output goes to `.river/qa/<UTC time>/` as `qa-evidence.json`, `qa-audit.json`, and `qa-completion.json`. With `--out-dir <dir>` it goes to `<dir>/<UTC time>/`, which can be outside the repository. Give an absolute or relative path: `~` and variables such as `$HOME` are not expanded. When the JUnit XML is outside the repository, the output cannot go under its directory.
+- The evidence holds the `--command` value as is, so do not commit output written inside the repository.
 - The summary (the state of each AC, the completion assessment, and the next steps) is written in Japanese.
 
 Codex does not receive slash commands. In Codex, ask the agent to follow the steps below.
