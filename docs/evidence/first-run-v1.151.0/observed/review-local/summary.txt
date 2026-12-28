@@ -1,0 +1,9 @@
+positive | exit=0 | start=2026-12-28T10:03:46Z | end=2026-12-28T10:04:38Z | diff_sha=d732101738c1db58b55204f13841d449dc2a7acb35ac6a874db65e73e236445b | numstat=10 2 src/api/users.js; | worktree=unchanged
+negative | exit=0 | start=2026-12-28T10:05:07Z | end=2026-12-28T10:05:50Z | diff_sha=1eec5389bf108773161a1204be6d688c6bf0cea8bc7ed44656613b5998c4173b | numstat=6 1 src/api/users.js;15 0 tests/users.test.js; | worktree=unchanged
+insufficient | exit=0 | start=2026-12-28T10:05:53Z | end=2026-12-28T10:06:38Z | diff_sha=68cdd2df20aff143ae42ebbd05f8ffa105ad0c7c625f230fb52ff1579ce39e2a | numstat=1 1 src/db/users.js; | worktree=unchanged
+clean-noremote | exit=0 | start=2026-12-28T10:06:39Z | end=2026-12-28T10:06:55Z | diff_sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 | numstat= | worktree=unchanged
+clean-origin | exit=0 | start=2026-12-28T10:06:56Z | end=2026-12-28T10:07:13Z | diff_sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 | numstat= | worktree=unchanged
+untracked-origin | exit=0 | start=2026-12-28T10:07:13Z | end=2026-12-28T10:07:31Z | diff_sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 | numstat= | worktree=unchanged
+hook-noprettier | exit=0 | start=2026-12-28T10:08:27Z | end=2026-12-28T10:08:38Z | diff_sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 | numstat= | worktree=changed
+hook-prettier | exit=0 | start=2026-12-28T10:08:39Z | end=2026-12-28T10:08:59Z | diff_sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 | numstat= | worktree=changed
+hook-noplugin | exit=0 | start=2026-12-28T10:09:00Z | end=2026-12-28T10:09:07Z | diff_sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 | numstat= | worktree=changed

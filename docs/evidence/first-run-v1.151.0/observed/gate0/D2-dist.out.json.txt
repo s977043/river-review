@@ -1,0 +1,53 @@
+{
+  "issues": [],
+  "summary": {
+    "issueCountBySeverity": {
+      "info": 0,
+      "minor": 0,
+      "major": 0,
+      "critical": 0
+    },
+    "issueCountByPhase": {
+      "upstream": 0,
+      "midstream": 0,
+      "downstream": 0
+    },
+    "prioritySummary": {
+      "counts": {
+        "P1": 0,
+        "P2": 0,
+        "P3": 0,
+        "P4": 0
+      },
+      "requiresImmediateAttention": false
+    }
+  },
+  "decision": "auto-approve",
+  "gate": {
+    "decision": "GO",
+    "reasonCode": "CONVERGED_CLEAN",
+    "tier": "field",
+    "inputs": {
+      "loopSignal": "CONVERGED",
+      "decision": "auto-approve",
+      "humanApprovalRequired": false,
+      "humanApprovalMode": null,
+      "riskAction": "comment_only",
+      "blockingFindings": 0,
+      "gateConfigChanged": false,
+      "reviewExecuted": true,
+      "artifactStatus": "ok",
+      "riskMapPresent": false,
+      "riskMapDigest": null,
+      "strictBlock": false,
+      "deterministicUnrunnable": false
+    },
+    "inputsHash": "6a8782d067d92821",
+    "configSnapshot": {
+      "expiresInHours": 72,
+      "maxConsecutiveAutoGo": 5
+    },
+    "schemaVersion": "1"
+  },
+  "llmNotExecuted": true
+}

@@ -1,0 +1,71 @@
+{
+  "issues": [
+    {
+      "id": "rr-1",
+      "ruleId": "security-basic",
+      "title": "秘密情報（トークン/キー）の直書きの可能性がある",
+      "message": "Finding: 秘密情報（トークン/キー）の直書きの可能性がある Evidence: トークン/キーらしい文字列が追加されている Impact: 漏洩時に不正利用やインシデントにつながる Fix: 環境変数（GitHub Secrets等）へ移し、漏洩時はローテーションも検討する Severity: blocker Confidence: high",
+      "severity": "critical",
+      "confidence": "high",
+      "status": "open",
+      "evidence": [
+        "トークン/キーらしい文字列が追加されている"
+      ],
+      "phase": "midstream",
+      "file": "src/x.js",
+      "line": 2,
+      "suggestion": "環境変数（GitHub Secrets等）へ移し、漏洩時はローテーションも検討する",
+      "scope": "in-diff"
+    }
+  ],
+  "summary": {
+    "issueCountBySeverity": {
+      "info": 0,
+      "minor": 0,
+      "major": 0,
+      "critical": 1
+    },
+    "issueCountByPhase": {
+      "upstream": 0,
+      "midstream": 1,
+      "downstream": 0
+    },
+    "prioritySummary": {
+      "counts": {
+        "P1": 1,
+        "P2": 0,
+        "P3": 0,
+        "P4": 0
+      },
+      "requiresImmediateAttention": true
+    }
+  },
+  "decision": "human-review-required",
+  "gate": {
+    "decision": "ESCALATE",
+    "reasonCode": "DECISION_ESCALATED",
+    "tier": "cliff",
+    "inputs": {
+      "loopSignal": "ESCALATE_HUMAN",
+      "decision": "human-review-required",
+      "humanApprovalRequired": false,
+      "humanApprovalMode": null,
+      "riskAction": "comment_only",
+      "blockingFindings": 1,
+      "gateConfigChanged": false,
+      "reviewExecuted": true,
+      "artifactStatus": "ok",
+      "riskMapPresent": false,
+      "riskMapDigest": null,
+      "strictBlock": false,
+      "deterministicUnrunnable": false
+    },
+    "inputsHash": "cbec11b188b0afe7",
+    "configSnapshot": {
+      "expiresInHours": 72,
+      "maxConsecutiveAutoGo": 5
+    },
+    "schemaVersion": "1"
+  },
+  "llmNotExecuted": true
+}
