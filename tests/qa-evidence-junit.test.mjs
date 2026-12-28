@@ -1153,6 +1153,22 @@ describe('buildQaEvidenceSkeleton', () => {
     ]);
   });
 
+  test('a mapping of 100 ACs keeps every result and says how many gap items were omitted', () => {
+    const mapping = Object.fromEntries(
+      Array.from({ length: 100 }, (_, index) => [`AC-${index + 1}`, ['x']])
+    );
+    const { evidence } = buildQaEvidenceSkeleton({
+      repository: REPOSITORY,
+      subjectRevision: REVISION,
+      mapping,
+    });
+    assertAccepted(evidence);
+    assert.equal(evidence.verification.length, 100);
+    assert.equal(evidence.gaps.items.length, JUNIT_LIMITS.gapItems);
+    assert.equal(evidence.gaps.items.at(-1), '2 more gap items were omitted');
+    assert.doesNotMatch(evidence.gaps.items[0], /basis in the mapping/);
+  });
+
   test('an invalid mapping or an unreadable source is rejected', () => {
     const codeFor = (mapping) =>
       buildQaEvidenceSkeleton({
@@ -1368,6 +1384,14 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
       'AC-1: NOT_RUN. mapped tests: login > accepts valid password'
     );
     assert.equal(run(['--skeleton', '--map', join(dir, 'absent.json'), ...target]).code, 1);
+
+    const withSource = join(dir, 'map-skeleton-source.json');
+    const expected = { value: 'ok', source: 'sourced', sourcePath: 'package.json' };
+    writeFileSync(withSource, JSON.stringify({ 'AC-1': { tests: ['x'], expected } }));
+    const sourced = run(['--skeleton', '--map', withSource, ...target]);
+    assert.equal(sourced.code, 0);
+    const sha256 = createHash('sha256').update(readFileSync('package.json')).digest('hex');
+    assert.equal(JSON.parse(sourced.stdout).artifacts.refs[0].sha256, sha256);
   });
 
   test('--map converts the report and writes a new --output file', () => {
@@ -1560,6 +1584,7 @@ describe('scripts/qa-evidence-from-junit.mjs', () => {
   const usage = {
     'no mode': [...target],
     '--skeleton with --map and --ac': ['--skeleton', '--map', mapPath, ...target, '--ac', 'AC-1'],
+    '--skeleton --ac with an empty --map': ['--skeleton', '--map', '', ...target, '--ac', 'AC-1'],
     '--skeleton --map with --junit': [
       '--skeleton',
       '--map',

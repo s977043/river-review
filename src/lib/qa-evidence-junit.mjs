@@ -2,9 +2,9 @@
 //
 // Both produce evidence for docs/development/qa-evidence-contract.md (§N below points there) and
 // leave every field the consumer must self-report unfilled: `expected`, `basis`, `command`,
-// `exitCode`, `execution.runner` and `environment.os` are left out or null. The converter records
-// them only when supplied, and never infers one. `assertions` stays null, so no output is counted
-// as verified.
+// `exitCode`, `execution.runner` and `environment.os` are left out or null. They are
+// recorded only when supplied (the skeleton takes only `expected`), and never inferred.
+// `assertions` stays null, so no output is counted as verified.
 // Each output is checked with `checkQaEvidence` before it is returned.
 //
 // The JUnit reader handles only the elements a JUnit report needs (testsuites / testsuite /

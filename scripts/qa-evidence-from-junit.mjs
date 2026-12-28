@@ -127,8 +127,8 @@ export function main(argv, io = {}) {
     stderr(`--repository and --revision are required\n${USAGE}\n`);
     return 2;
   }
-  if (!values.skeleton && !values.map) {
-    stderr(`Give --skeleton or --map\n${USAGE}\n`);
+  if (values.map === '' || (!values.skeleton && values.map === undefined)) {
+    stderr(`Give --skeleton or --map <file>\n${USAGE}\n`);
     return 2;
   }
   const given = (name) =>
