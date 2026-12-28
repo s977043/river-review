@@ -27,7 +27,7 @@ AI によって「作る速度」は上がった。一方で「何を信頼し�
 
 | 層                  | 表現                                              | 役割                                     |
 | ------------------- | ------------------------------------------------- | ---------------------------------------- |
-| Tagline             | レビューを、組織の判断資産へ                      | 価値を一言で伝える                       |
+| Tagline             | チームの判断基準を、コードに                      | 価値を一言で伝える                       |
 | Core Mechanism      | Review Judgment as Code                           | 中核思想。仕組みの説明はここに集約する   |
 | Current Product     | Review Judgment Platform / Team-owned Audit Layer | いま提供しているものの呼び方             |
 | Long-term Direction | Engineering Judgment Infrastructure               | 長期の拡張方向であり、現在の看板ではない |

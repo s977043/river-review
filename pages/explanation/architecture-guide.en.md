@@ -2,7 +2,7 @@
 title: Architecture guide and reference
 ---
 
-**Turn review into an organizational judgment asset.**
+**Codify your team’s review criteria.**
 
 River Review (RR) is an open-source framework for reviewing AI-assisted development artifacts against standards your team owns. This guide connects its design principles, execution paths, decision boundaries, and the process for developing team-specific skills.
 
