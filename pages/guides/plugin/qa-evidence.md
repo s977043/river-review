@@ -513,7 +513,7 @@ node "<plugin root>/scripts/plugin-river.mjs" run . \
 - `globalReasonCodes`: 証拠全体に掛かる理由（`QA_AC_POPULATION_UNKNOWN` など）
 - `skillFindings`: `qaEvidence` を読む skill が証拠を読み終えたときだけ加わる所見である。`--dry-run` など LLM を呼ばない実行では欄自体が無い
 
-監査結果を書いた行の後に、stderr へ要約が出ます。検出した理由コードの上位 5 件（件数と AC の id）と、理由コードごとの次の行動です。全件は監査結果のファイルにあります。監査結果では、長いパスなどが秘密値とみなされ `<REDACTED:highEntropy>` に置き換わることがあります。設定の `security.redact.allowlist` では避けられません。手元の証拠ファイルは書き換わりません。
+監査結果を書いた行の後に、stderr へ要約が出ます。検出した理由コードの上位 5 件（件数と AC の id）と、理由コードごとの次の行動です。全件は監査結果のファイルにあります。監査結果では、長いパスなどが秘密値とみなされ `<REDACTED:highEntropy>` に置き換わることがあります。設定の `security.redact.allowlist` では避けられません。手元の証拠ファイルは書き換わりません。`revision.changedFiles` に `<restricted-artifact>` と出たときは、`restricted` の artifact に未コミットの変更があります。どのファイルかは `git status` で確かめます。
 
 ```text
 QA evidence audit findings (top 5 of 9 reason codes):

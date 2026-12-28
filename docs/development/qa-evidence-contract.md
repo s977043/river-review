@@ -206,7 +206,7 @@ host が渡していない場合、`root: artifacts` の参照は `QA_ARTIFACT_U
 
 - パスは NFC に正規化し、絶対パス・`..` を含むパスは拒否する
 - パスのすべての成分を実体まで解決し、指定したルートの中に収まることを確かめる。途中の成分を含め、symlink は拒否する
-- `.git/` 配下と、既存の除外規則（`src/lib/repo-context.mjs:82` が使う `shouldExcludeForContext`）に当たるパスは、読む前に拒否する。除外規則は再実装せず import する
+- `.git/` 配下と、既存の除外規則（`src/lib/repo-context.mjs:82` が使う `shouldExcludeForContext`）に当たるパスは、読む前に拒否する。除外規則は再実装せず import する。判定の前に、HFS+ がファイル名の比較で無視する文字（U+200C〜200F、U+202A〜202E、U+206A〜206F、U+FEFF）を取り除く
 - 通常ファイルだけを読む。FIFO・デバイス・ディレクトリは拒否する。ハードリンク（リンク数 2 以上）も拒否する
 - 開いたファイル記述子から種類とリンク数を確かめ、同じ記述子から hash を計算する（検査と読み取りの間の差し替えを防ぐ）
 - 成分ごとの検査を終えてから開くまでの間に、途中のディレクトリを symlink に差し替えられると、リポジトリの外のファイルを開けてしまう。開く時点まで symlink を拒否できる方式（ルートから成分ごとに symlink を辿らずに開く、など）を実装の要件とし、差し替えの競合を再現する fixture を置く。そうした方式を実装できない環境では、artifact を読まずに `QA_ARTIFACT_UNRESOLVED` とする。初版の実装（`src/lib/qa-evidence.mjs`）でこの要件を満たすのは、macOS 11 以降の `O_NOFOLLOW_ANY` だけである。Node 22 には Linux でこれに当たる方式が無いので、Linux を含むほかの環境では artifact を開かない
@@ -219,6 +219,7 @@ artifact は、River Review の監査が終わるまで残す。
 CI の artifact ストアの保存期間が監査より短い場合も同じ扱いになる。
 
 `sensitivity: restricted` の artifact は、出力に id だけを出し、パスとサイズを出さない。
+そのファイルに未コミットの変更があるときは、監査結果の `revision.changedFiles` のパスも `<restricted-artifact>` に置き換える（大文字と小文字は区別せずに比べる）。`root: artifacts` の参照は、host がそのディレクトリを渡した場合だけ置き換える。
 River Review は artifact の本文を出力しない。trace やログの中の秘密情報は、利用者が取り除く。
 
 ### 3.6 gaps

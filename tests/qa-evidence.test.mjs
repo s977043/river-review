@@ -36,6 +36,7 @@ import {
   checkQaEvidence,
   determineAcPopulation,
   evaluateQaEvidence,
+  isArtifactPathRejected,
   judgeQaEvidence,
   resolveQaArtifacts,
 } from '../src/lib/qa-evidence.mjs';
@@ -666,6 +667,73 @@ describe('redaction and output (§3.5, §7)', () => {
     }
   });
 
+  test('changedFiles hides restricted artifacts and keeps every other file', () => {
+    const result = judgeFixture(
+      buildInput({
+        evidencePatch: [{ op: 'set', path: '/artifacts/refs/1/sensitivity', value: 'public' }],
+        contextPatch: [
+          {
+            op: 'set',
+            path: '/observed/changedFiles',
+            value: [
+              'logs/pass.txt',
+              'Logs/Control.txt',
+              'logs/fail.txt',
+              'ci/pass.txt',
+              'src/a.js',
+            ],
+          },
+        ],
+      })
+    );
+    assert.deepEqual(result.revision.changedFiles, [
+      '<restricted-artifact>',
+      '<restricted-artifact>',
+      'logs/fail.txt',
+      // `ci-pass` is under the artifacts root, which is not inside this repository.
+      'ci/pass.txt',
+      'src/a.js',
+    ]);
+  });
+
+  test('changedFiles hides a restricted artifact of an artifacts root inside the repository', async () => {
+    const input = buildInput({
+      contextPatch: [
+        {
+          op: 'set',
+          path: '/observed/changedFiles',
+          value: ['host-artifacts/ci/pass.txt', 'a.js'],
+        },
+      ],
+    });
+    input.roots = {
+      repository: fileURLToPath(FIXTURES),
+      artifacts: fileURLToPath(new URL('host-artifacts', FIXTURES)),
+    };
+    const result = await evaluateQaEvidence(input);
+    assert.deepEqual(result.revision.changedFiles, ['<restricted-artifact>', 'a.js']);
+  });
+
+  test('changedFiles hides a restricted artifact whose artifacts root was deleted or differs in case', async (t) => {
+    const top = realpathSync(mkdtempSync(join(tmpdir(), 'qa-roots-')));
+    t.after(() => rmSync(top, { recursive: true, force: true }));
+    mkdirSync(join(top, 'Repo'));
+    symlinkSync(join(top, 'Repo'), join(top, 'link'));
+    const changedFilesFor = async (artifacts, path) => {
+      const input = buildInput({
+        evidencePatch: [{ op: 'set', path: '/artifacts/refs/4/path', value: path }],
+        contextPatch: [{ op: 'set', path: '/observed/changedFiles', value: ['gone/a.txt'] }],
+      });
+      input.roots = { repository: join(top, 'Repo'), artifacts };
+      return (await evaluateQaEvidence(input)).revision.changedFiles;
+    };
+    assert.deepEqual(await changedFilesFor(join(top, 'link', 'gone'), 'a.txt'), [
+      '<restricted-artifact>',
+    ]);
+    assert.deepEqual(await changedFilesFor(top, 'repo/gone/a.txt'), ['<restricted-artifact>']);
+    assert.deepEqual(await changedFilesFor(top, 'other/gone/a.txt'), ['gone/a.txt']);
+  });
+
   test('a public path is output after redaction', () => {
     const result = judgeFixture(
       buildInput({
@@ -751,6 +819,15 @@ describe('artifact read rules (§3.5)', () => {
     assert.deepEqual(await resolveOne('.git/config', { openFile }), UNRESOLVED);
     assert.deepEqual(await resolveOne('logs/a.txt', { openFile, platform: 'linux' }), UNRESOLVED);
     assert.deepEqual(calls, []);
+  });
+
+  test('characters HFS+ ignores in names do not hide a refused path', () => {
+    for (const char of ['\u200c', '\u200f', '\u202a', '\u202e', '\u206a', '\u206f', '\ufeff']) {
+      const label = `U+${char.codePointAt(0).toString(16)}`;
+      assert.equal(isArtifactPathRejected(`.g${char}it/config`), true, label);
+      assert.equal(isArtifactPathRejected(`keys/dummy.p${char}12`), true, label);
+      assert.equal(isArtifactPathRejected(`logs/a${char}b.txt`), false, label);
+    }
   });
 
   test('the open spy sees a readable file, so the empty result above is not vacuous', async () => {

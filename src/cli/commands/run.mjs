@@ -495,7 +495,8 @@ function qaSkillReadCompleted(result) {
  * The content is written whole to a temporary file and renamed over the audit file, so the
  * audit written before stays until the replacement is complete. The rename happens only while the
  * path still names the file `writeQaEvidenceAudit` created (same device and inode as the
- * descriptor it kept), so a path swapped in the meantime is refused, not replaced.
+ * descriptor it kept). The check is best effort: Node has no compare-and-rename, so a file swapped
+ * in between the check and the rename is overwritten.
  *
  * @returns {boolean} false when the file could not be replaced
  */
