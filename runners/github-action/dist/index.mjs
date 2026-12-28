@@ -52062,7 +52062,9 @@ function redactText(text, opts = {}) {
   if (highEntropy) {
     out = out.replace(HIGH_ENTROPY_TOKEN_RE, (m) => {
       if (m.length < MIN_HIGH_ENTROPY_LENGTH) return m;
-      if (skipMatch(m)) return m;
+      // Built-in sample words are shorter than the minimum token length.
+      // Their presence inside a longer token must not bypass entropy checks.
+      if (extraAllow?.test(m)) return m;
       // Skip tokens that are still mid-replacement (we already redacted nearby).
       if (m.includes('REDACTED')) return m;
       const h = shannonEntropy(m);
