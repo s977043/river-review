@@ -143,8 +143,8 @@ function evaluateSkill(skill, options) {
   };
 }
 
-// The gate runs only the commands of selected skills, so dropping one because the LLM is off
-// would let the gate pass without running it.
+// The gate never sees a skill dropped by `selectSkills`, so dropping one because the LLM is off
+// would let the gate pass without running its command.
 function runsDeterministicCommand(meta) {
   return Boolean(meta.deterministicGate?.command) && isDeterministicExecEnabled(process.env);
 }
@@ -390,8 +390,14 @@ export async function buildExecutionPlan(options) {
     const ranked = fallback
       ? rankByImpactTags(selection.selected, impactTags, preferredModelHint)
       : planned;
+    // The planner's choice must not decide whether a gate command runs. These stay out of
+    // `selected`, whose order and severities shape the review.
+    const prunedGateSkills = selection.selected.filter(
+      (skill) => runsDeterministicCommand(getMeta(skill)) && !ranked.includes(skill)
+    );
     return {
       selected: ranked,
+      ...(prunedGateSkills.length ? { prunedGateSkills } : {}),
       skipped: selection.skipped,
       selectionRequests: selection.selectionRequests,
       plannerMode: effectivePlannerMode,

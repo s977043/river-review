@@ -8,11 +8,15 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import {
   isDeterministicExecEnabled,
   runDeterministicExecGateIfEnabled,
 } from '../src/lib/deterministic-exec-gate.mjs';
+import { planLocalReview, runLocalReview } from '../src/lib/local-runner.mjs';
+import { createTempGitRepo } from './helpers/temp-repo.mjs';
 
 const ON_ENV = { RIVER_DETERMINISTIC_EXEC: '1', RIVER_TRUSTED_TREE: '/base' };
 
@@ -113,4 +117,33 @@ describe('runDeterministicExecGateIfEnabled — wiring + fail-safe (P2 #1434)', 
     });
     assert.deepEqual(result, { strictBlock: false, deterministicUnrunnable: true });
   });
+});
+
+test('runLocalReview runs the command of a skill that planner prune left out', async (t) => {
+  const { dir, cleanup } = await createTempGitRepo({
+    prefix: 'river-pruned-gate-',
+    initialFiles: { 'src/app.js': 'export const value = 1;\n' },
+    changedFiles: { 'src/app.js': 'export const value = 2;\n' },
+  });
+  t.after(cleanup);
+  const trusted = await createTempGitRepo({ prefix: 'river-pruned-gate-trusted-' });
+  t.after(trusted.cleanup);
+  // A missing binary makes the gate unrunnable on every platform, which shows it was started.
+  const command = '/nonexistent/river-gate';
+  mkdirSync(join(trusted.dir, '.river'));
+  writeFileSync(
+    join(trusted.dir, '.river/deterministic-allowlist.yaml'),
+    `version: 1\ncommands:\n  - command: ${command}\n    selfContained: true\n`
+  );
+  const saved = { ...process.env };
+  t.after(() => {
+    process.env = saved;
+  });
+  process.env = { ...saved, RIVER_DETERMINISTIC_EXEC: '1', RIVER_TRUSTED_TREE: trusted.dir };
+
+  const context = await planLocalReview({ cwd: dir, dryRun: true });
+  const run = (plan) => runLocalReview({ cwd: dir, dryRun: true, context: { ...context, plan } });
+  const prunedGateSkills = [{ metadata: { id: 'gate-skill', deterministicGate: { command } } }];
+  assert.equal((await run(context.plan)).deterministicUnrunnable, false);
+  assert.equal((await run({ ...context.plan, prunedGateSkills })).deterministicUnrunnable, true);
 });
