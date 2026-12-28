@@ -1,12 +1,12 @@
 ---
-description: 多 PR マージや引き継ぎ作業を開始する前に、対象タスクが obsolete / 並行実施中でないか検証する
+description: 引き継いだタスク、複数 PR のマージ、main や CI の修正、workflow の pin 変更に着手する前に、対象タスクが obsolete / 並行実施中でないか検証する。ユーザーがこのセッションで直接依頼した単発の変更には使わない
 argument-hint: '<keyword or PR numbers> [additional context]'
 allowed-tools: Bash(scripts/preflight.sh:*), Bash(gh pr list:*), Bash(gh pr view:*), Bash(gh api:*), Bash(gh issue view:*), Bash(git fetch:*), Bash(git log:*)
 ---
 
 作業開始前の検証: 「$ARGUMENTS」に関連するタスクが既に完了/不要/並行実施されていないか確認する。
 
-このスキルは書き込み系ツール (Edit / Write / git commit / gh pr create) を実行する **最初の tool call の直前** に呼び出すことを想定している。抽象的な注意喚起ではなく、検証コマンドを具体的に実行して判定まで行う。
+下の作業シグナルに当たるタスクで、書き込み系ツール (Edit / Write / git commit / gh pr create) を実行する **最初の tool call の直前** に呼び出すことを想定している。抽象的な注意喚起ではなく、検証コマンドを具体的に実行して判定まで行う。
 
 ## 前提
 
@@ -14,9 +14,11 @@ allowed-tools: Bash(scripts/preflight.sh:*), Bash(gh pr list:*), Bash(gh pr view
 
 - 引き継ぎ情報として複数 PR のマージ指示を受けた
 - main 修正 / CI 失敗の解消タスクを開始しようとしている
-- 新しい PR を作成しようとしている
+- 引き継ぎ・carry-over・issue を起点に、新しい PR を作成しようとしている（別のセッションや人が同じ作業を済ませているか、進めている可能性があるため）
 - `gh pr list` の結果を信頼して作業計画を立てようとしている
 - `.github/workflows/*.yml` の `node-version` / action pin / `permissions` を変更する PR を作ろうとしている（Node baseline / action version / permissions 系の並行 PR と衝突しやすい）
+
+ユーザーがこのセッションで直接依頼した単発の変更（誤字修正など、上のどれにも当たらないもの）は対象外とする。
 
 ## 調査手順
 
