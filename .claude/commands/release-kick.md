@@ -1,10 +1,10 @@
 ---
-description: release-please のリリース PR を BLOCKED 解除 → CI green 確認 → マージ依頼 → リリース公開検証まで一貫実行する（v1.44.0〜v1.53.0 の11リリースで実証済みの型）
+description: release-please のリリース PR を BLOCKED の診断と解除依頼 → CI green 確認 → マージ依頼 → リリース公開検証まで一貫実行する（v1.44.0〜v1.53.0 の11リリースで実証済みの型）
 argument-hint: '<release PR number>'
-allowed-tools: Bash(gh api user:*), Bash(gh auth switch:*), Bash(gh pr view:*), Bash(gh pr checks:*), Bash(gh pr edit:*), Bash(gh issue view:*), Bash(gh api:*), Bash(gh run list:*), Bash(gh release view:*), Bash(git ls-remote:*), Bash(git fetch:*), Bash(git diff:*), Bash(scripts/release-please-kick.sh:*), Bash(bash scripts/release-please-kick.sh:*)
+allowed-tools: Bash(gh api user:*), Bash(gh auth switch -u s977043:*), Bash(gh pr view:*), Bash(gh pr checks:*), Bash(gh pr edit:*), Bash(gh issue view:*), Bash(gh api:*), Bash(gh run list:*), Bash(gh release view:*), Bash(git ls-remote:*), Bash(git fetch:*), Bash(git diff:*)
 ---
 
-release PR #$ARGUMENTS を、BLOCKED 解除からマージ依頼、リリース公開の検証まで一貫して実行する。ADR-016 の段階 1 では、エージェントはマージしない（Step 7）。
+release PR #$ARGUMENTS を、BLOCKED の診断からマージ依頼、リリース公開の検証まで一貫して実行する。ADR-016 の段階 1 では、エージェントは BLOCKED の解除（update-branch と kick。Step 3〜4）もマージ（Step 7）も実行せず、人間に依頼する。
 
 release-please が生成するリリース PR の head は `GITHUB_TOKEN` push であるため、通常は `mergeStateStatus: BLOCKED`（"N of N required checks are expected"）になる（CLAUDE.md「`N of N required checks are expected` = bot/GITHUB_TOKEN push」ガード参照）。この BLOCKED の原因は `docs/runbook/bot-pushed-head-kick.md` が SSoT。kick の正規手順は `scripts/release-please-kick.sh` である（`workflow_dispatch` 版は #2709 で削除。経緯は #1807）。本コマンドはそれを前提に、人間にマージを依頼し、公開を確認するまでの実行手順を1コマンド化したもの。矛盾があれば runbook を正とし、本コマンドを修正する。
 
@@ -42,28 +42,30 @@ gh api "repos/:owner/:repo/compare/main...$releaseBranch" --jq '{status, ahead_b
 
 BLOCKED の場合は `behind_by` の値で次に打つ手が変わる。`mergeable_state` は単一の値しか返さず BEHIND と BLOCKED の複合状態を見分けられないため、compare の `behind_by` で判定する。
 
-| `behind_by` | 状態             | 次に進む Step           | 空コミット kick       |
-| ----------- | ---------------- | ----------------------- | --------------------- |
-| `> 0`       | BEHIND + BLOCKED | Step 3（update-branch） | CI が実発火すれば不要 |
-| `0`         | 純 BLOCKED       | Step 4（kick）          | 必要                  |
+| `behind_by` | 状態             | 次に進む Step                  | 空コミット kick       |
+| ----------- | ---------------- | ------------------------------ | --------------------- |
+| `> 0`       | BEHIND + BLOCKED | Step 3（update-branch の依頼） | CI が実発火すれば不要 |
+| `0`         | 純 BLOCKED       | Step 4（kick の依頼）          | 必要                  |
 
 分岐の根拠と実証ケースは `docs/runbook/bot-pushed-head-kick.md`（SSoT）を参照。
 
-### Step 3. BEHIND の場合: update-branch を先に実行
+Step 3 と Step 4 の操作（bot が push した head からの脱出としての update-branch と、`scripts/release-please-kick.sh` の実行）は、[ADR-016](../../docs/adr/016-repo-operation-risk-tiers.md) の崖の操作である。エージェントは実行しない。Step 2 の診断結果（`mergeStateStatus`、`behind_by`、head SHA）と、実行してほしいコマンドを人間に示して止まる。人間の実行を確認したら Step 5 へ進む。
 
-`behind_by > 0` のときだけ実行する。
+### Step 3. BEHIND の場合: update-branch を人間に依頼する
+
+`behind_by > 0` のときに依頼する。人間が実行するコマンド:
 
 ```bash
 gh api "repos/:owner/:repo/pulls/$ARGUMENTS/update-branch" -X PUT
 ```
 
-update-branch が作るマージコミットは自アカウントのトークンで push されるため、bot トークンの no-recursion 制約を受けない。実ユーザー push として全ワークフローが発火するので、Step 4 の空コミット kick は飛ばして Step 5 へ進む。実発火すれば空コミット1本と CI 1周を節約できる。
+update-branch が作るマージコミットは実行した人のトークンで push されるため、bot トークンの no-recursion 制約を受けない。実ユーザー push として全ワークフローが発火するので、Step 4 の空コミット kick は飛ばして Step 5 へ進む。実発火すれば空コミット1本と CI 1周を節約できる。
 
 Step 5 で `action_required` のまま止まっていた場合だけ Step 4 に戻る。`behind_by == 0` の状態で実行すると 422 が返るため、そのときは Step 4 が正。
 
-### Step 4. release-please-kick の実行
+### Step 4. release-please-kick を人間に依頼する
 
-`behind_by == 0`（純 BLOCKED）のとき、または Step 3 の update-branch 後も CI が発火しなかったときに実行する。
+`behind_by == 0`（純 BLOCKED）のとき、または Step 3 の update-branch 後も CI が発火しなかったときに依頼する。人間が実行するコマンド:
 
 ```bash
 bash scripts/release-please-kick.sh
@@ -135,7 +137,7 @@ gh api "repos/:owner/:repo/pulls/$ARGUMENTS" --jq .body | grep -i 'closes\|fixes
 
 確認が済んだら、エージェントはマージせず、人間に依頼して止まる。[ADR-016](../../docs/adr/016-repo-operation-risk-tiers.md) の段階 1 では、エージェントは階層を問わずマージしない（`docs/governance.md` のマージ前チェックリスト 7）。`gh api` のマージ endpoint（`pulls/N/merge`）も実行しない。依頼には PR 番号、head SHA、Step 6 の CI 結果、closing keyword の確認結果、major 判定の結果を添える。人間は `gh pr merge $ARGUMENTS --squash --delete-branch` でマージする。
 
-人間のマージを待つ間に main が進んで再び BEHIND になった場合は、Step 3 の update-branch を実行してから Step 6 のポーリングをやり直し、改めて依頼する。人間のマージを確認したら Step 8 へ進む。
+人間のマージを待つ間に main が進んで再び BEHIND になった場合は、Step 2 の判定からやり直す（update-branch は Step 3 のとおり人間に依頼する）。新しい head で Step 6 のポーリングをやり直し、改めてマージを依頼する。人間のマージを確認したら Step 8 へ進む。
 
 ### Step 8. 検証
 
@@ -158,6 +160,7 @@ release-please は CHANGELOG に commit subject しか載せないため、利�
 - `git push --force`
 - `git reset --hard`
 - `gh pr merge --admin`（`enforce_admins: true` の場合はそもそも BLOCKED を回避できない）
+- エージェントによる update-branch（bot が push した head からの脱出）と `scripts/release-please-kick.sh` / `scripts/pr-unstall.sh --execute` の実行（ADR-016 の崖の操作。人間に依頼する）
 - release PR の内容（CHANGELOG / バージョン番号等）へのファイル編集。本コマンドは release-please が生成した内容のままマージを依頼する手順であり、内容修正が必要な場合は release-please の設定側を直す
 
 ## 参照
