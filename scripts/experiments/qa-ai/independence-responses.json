@@ -1,0 +1,4 @@
+[
+  { "weights": [1, 1, 1], "constant": 2, "pair": ["ok", "notice"] },
+  { "weights": [1, 1, 1], "constant": 2, "pair": ["ok", "notice"] }
+]
