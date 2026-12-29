@@ -19,6 +19,18 @@ The codification process in `docs/development/improvement-flow.md` produced thes
 - the pre-merge checklist in `docs/governance.md`, which absorbed four former guards
   - "Verify CI green", "Verify reviewer comments", "Preflight", and "Match CI Node version"
 
+## Commit before branch switches
+
+Stash-then-switch chains have lost work when combined with the lint-staged auto-stash.
+
+Uncommitted work under `.claude/worktrees/` or `/tmp` is more often a peer session mid-edit than a dead worker's remains.
+On 2026-09-03, `/private/tmp/wt-1978` was committed as abandoned while its owning session was still editing it.
+
+## Verify git output before chaining
+
+Verifying a stale local ref and reporting the result as fact has produced a public claim that a merged fix "does not exist".
+On 2026-09-03, a worker's pushed commit read as absent because the local branch was 1 commit behind origin.
+
 ## Verify gh active account before write ops
 
 The local `gh` keyring holds two accounts: `s977043` for this repo and `kominem-unilabo` for work.
@@ -30,15 +42,27 @@ The switch breaks reads the same way it breaks writes.
 While the wrong account is active, `gh pr checks`, `gh pr view`, and `gh api repos/:owner/:repo/...` answer `404` / `Could not resolve to a Repository`.
 Reading that as "the repo/PR does not exist", or recording it as "could not fetch", sends the diagnosis down the wrong path.
 
-The PreToolUse hook `.claude/hooks/gh-account-guard.sh` automates the write side.
-It intentionally matches write ops only (`WRITE_RE`) and lets reads through with no account check, because a failed read breaks nothing.
-The read-side remedy is therefore diagnostic, not mechanical.
-The hook is defense-in-depth either way.
+The PreToolUse hook `.claude/hooks/gh-account-guard.sh` checks and switches the account before gh read and write ops (#2604).
+A failed switch blocks a write; a read only gets a warning, because a failed read breaks nothing.
+
+The hook exempts these calls:
+
+- calls naming another owner via `-R`/`--repo` or a `repos/<owner>/` api path
+- `gh auth`
+- reads after `cd`/`GH_REPO=`, and reads outside this repo
+
+Terminal runs outside the Bash tool are not covered.
+`.claude/hooks/README.md` holds the full decision order, and the hook is defense-in-depth either way.
 
 ## Merge-time checks
 
 The SSoT is the pre-merge checklist in `docs/governance.md` (`PR レビューとマージ` > `マージ前チェックリスト`).
 It covers pagination pitfalls, bot-vs-human triage, disposition rules, and the incident behind the two-endpoint rule.
+
+The checklist also holds the commands the bullet no longer repeats.
+`gh pr checks` reads CI, and `gh pr view <N> --json labels` reads the labels.
+`npm run check:comment-disposition -- <N>` paginates both endpoints and exits 1 if any human comment exists.
+A same-account PR cannot receive a formal Request changes, so the `blocked` label is the substitute.
 
 ## Strict-mode batch merge
 
