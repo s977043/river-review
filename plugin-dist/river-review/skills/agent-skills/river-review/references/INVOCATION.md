@@ -16,6 +16,8 @@ Claude Code プラグインとしてインストールされている場合、`r
 3. echo の出力が空、または echo が拒否・失敗したときに `<root>/skills/agent-skills/river-review/SKILL.md` を使ってよいのは、river-review リポジトリ内で動かす場合だけである。リポジトリ内かどうかは、`git rev-parse --show-toplevel` で得たリポジトリのルート `<root>`（サブディレクトリから起動してもルートを指す）を基準に判定する。`<root>/skills/agent-skills/river-review/SKILL.md` と `<root>/agents/river-review.md` の両方があり、かつ `<root>/package.json` の `name` が `river-review` であればリポジトリ内とみなす。同名のファイルを vendor した利用側リポジトリを内と誤判定しないため、`name` も条件に含める（例: Bash で `root="$(git rev-parse --show-toplevel)" && test -f "$root/skills/agent-skills/river-review/SKILL.md" && test -f "$root/agents/river-review.md" && grep -q '"name": "river-review"' "$root/package.json" && echo "$root"`）。このコマンドが失敗したとき（git リポジトリでない、`package.json` が無いなど）はリポジトリ外として扱う。
 4. それでも読めなければレビューに進まず、代替基準でのレビューもしない。「Skill Registry が未解決のためレビューを実行できない」と報告して止まる。報告には、試したパスと失敗の理由、Read が作業ディレクトリ外として拒否された場合の `--add-dir <plugin root>`（または `permissions.additionalDirectories`）の案内、依頼文で SKILL.md の絶対パスを指定する回避策を含める。
 
+plugin root の求め方: 上の手順で SKILL.md を読めた絶対パスから、末尾の `/skills/agent-skills/river-review/SKILL.md` を除いた部分を plugin root とする（手順 3 で読めた場合は `<root>`）。絶対パスが得られないときは plugin root を推測せず、求められなかったことと試したパスを報告する。
+
 ## Codex スキルとして
 
 Codex では `skills/agent-skills/` 配下のスキルとして直接利用できる。
