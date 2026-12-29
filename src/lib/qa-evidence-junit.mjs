@@ -2,9 +2,9 @@
 //
 // Both produce evidence for docs/development/qa-evidence-contract.md (§N below points there) and
 // leave every field the consumer must self-report unfilled: `expected`, `basis`, `command`,
-// `exitCode`, `execution.runner` and `environment.os` are left out or null. The converter records
-// them only when supplied, and never infers one. `assertions` stays null, so no output is counted
-// as verified.
+// `exitCode`, `execution.runner` and `environment.os` are left out or null. They are
+// recorded only when supplied (the skeleton takes only `expected`), and never inferred.
+// `assertions` stays null, so no output is counted as verified.
 // Each output is checked with `checkQaEvidence` before it is returned.
 //
 // The JUnit reader handles only the elements a JUnit report needs (testsuites / testsuite /
@@ -490,12 +490,89 @@ function targetFor(repository, subjectRevision, acIds) {
   };
 }
 
+// One artifact per distinct `expected.sourcePath`, keyed by that path.
+function readSourceRefs(criteria, readSource) {
+  const sourceRefs = new Map();
+  for (const { expected } of criteria) {
+    const path = expected?.sourcePath;
+    if (path === undefined || sourceRefs.has(path)) continue;
+    let sha256;
+    try {
+      sha256 = sha256Hex(readSource(path));
+    } catch (error) {
+      return failure(
+        'JUNIT_SOURCE_UNREADABLE',
+        `Cannot read expected.sourcePath: ${error.message}`
+      );
+    }
+    const id = `expected-source-${sourceRefs.size + 1}`;
+    sourceRefs.set(path, { id, root: 'repository', path, sha256 });
+  }
+  return { ok: true, sourceRefs };
+}
+
+function targetWithExpected(repository, subjectRevision, criteria, sourceRefs) {
+  const target = targetFor(
+    repository,
+    subjectRevision,
+    criteria.map(({ acId }) => acId)
+  );
+  criteria.forEach(({ expected }, index) => {
+    if (expected === undefined) return;
+    const { sourcePath, ...given } = expected;
+    target.acceptanceCriteria[index].expected =
+      sourcePath === undefined ? given : { ...given, sourceRef: sourceRefs.get(sourcePath).id };
+  });
+  return target;
+}
+
+function buildSkeletonFromMapping({ repository, subjectRevision, mapping, readSource }) {
+  const normalized = normalizeMapping(mapping);
+  if (!normalized.ok) return normalized;
+  const { criteria } = normalized;
+  const sources = readSourceRefs(criteria, readSource);
+  if (!sources.ok) return sources;
+  const { sourceRefs } = sources;
+  return validated({
+    schemaVersion: '1',
+    target: targetWithExpected(repository, subjectRevision, criteria, sourceRefs),
+    verification: criteria.map(({ acId }) => ({ acId, status: 'NOT_RUN' })),
+    ...(sourceRefs.size === 0 ? {} : { artifacts: { refs: [...sourceRefs.values()] } }),
+    gaps: {
+      items: boundedGaps([
+        'Skeleton from the mapping: no QA result is recorded yet, and no test report was read. ' +
+          'Fill each AC with its status, basis, attempts or notRunReason, any missing expected ' +
+          'value and source, and execution.runner and environment.os.' +
+          (criteria.some(({ basis }) => basis !== undefined)
+            ? ' The basis in the mapping is not recorded, because no AC has run.'
+            : ''),
+        ...criteria.map(({ acId, entries }) =>
+          entries.length === 0
+            ? `${acId}: NOT_RUN. no test is mapped`
+            : `${acId}: NOT_RUN. mapped tests: ${entries.map(describeEntry).join('; ')}`
+        ),
+      ]),
+    },
+  });
+}
+
 /**
- * Evidence with every AC `NOT_RUN` and every self-reported field unfilled.
+ * Evidence with every AC `NOT_RUN`. The ACs come from `acIds`, or from `mapping` (the one
+ * `convertJunitToQaEvidence` takes), whose tests go to `gaps` and whose `expected` is kept.
  *
- * @param {{ repository: string, subjectRevision: string, acIds: string[] }} input
+ * @param {{ repository: string, subjectRevision: string, acIds?: string[], mapping?: object,
+ *   readSource?: (path: string) => Buffer }} input
  */
-export function buildQaEvidenceSkeleton({ repository, subjectRevision, acIds }) {
+export function buildQaEvidenceSkeleton({
+  repository,
+  subjectRevision,
+  acIds,
+  mapping,
+  readSource,
+}) {
+  if (mapping !== undefined) {
+    return buildSkeletonFromMapping({ repository, subjectRevision, mapping, readSource });
+  }
   if (
     !Array.isArray(acIds) ||
     acIds.length === 0 ||
@@ -622,22 +699,9 @@ export function convertJunitToQaEvidence({
     );
   }
 
-  const sourceRefs = new Map();
-  for (const { expected } of normalized.criteria) {
-    const path = expected?.sourcePath;
-    if (path === undefined || sourceRefs.has(path)) continue;
-    let sha256;
-    try {
-      sha256 = sha256Hex(readSource(path));
-    } catch (error) {
-      return failure(
-        'JUNIT_SOURCE_UNREADABLE',
-        `Cannot read expected.sourcePath: ${error.message}`
-      );
-    }
-    const id = `expected-source-${sourceRefs.size + 1}`;
-    sourceRefs.set(path, { id, root: 'repository', path, sha256 });
-  }
+  const sources = readSourceRefs(normalized.criteria, readSource);
+  if (!sources.ok) return sources;
+  const { sourceRefs } = sources;
 
   const gaps = [];
   const matchedLines = [];
@@ -788,17 +852,7 @@ export function convertJunitToQaEvidence({
   // Problems come first so that clipping to the gap limit drops the matched lists before them.
   gaps.push(...matchedLines);
 
-  const target = targetFor(
-    repository,
-    subjectRevision,
-    normalized.criteria.map(({ acId }) => acId)
-  );
-  normalized.criteria.forEach(({ expected }, index) => {
-    if (expected === undefined) return;
-    const { sourcePath, ...given } = expected;
-    target.acceptanceCriteria[index].expected =
-      sourcePath === undefined ? given : { ...given, sourceRef: sourceRefs.get(sourcePath).id };
-  });
+  const target = targetWithExpected(repository, subjectRevision, normalized.criteria, sourceRefs);
 
   const result = validated({
     schemaVersion: '1',

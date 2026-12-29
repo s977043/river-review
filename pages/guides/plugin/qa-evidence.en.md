@@ -54,6 +54,10 @@ The example uses `--runner unittest --os windows` for tests run with unittest on
 node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --skeleton --repository owner/name \
   --revision "$(git rev-parse HEAD)" --ac AC-1 --ac AC-2 --output ./qa-evidence.json
 
+# From the map alone: every AC in map.json is NOT_RUN
+node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --skeleton --map ./map.json \
+  --repository owner/name --revision "$(git rev-parse HEAD)" --output ./qa-evidence.json
+
 # From JUnit XML: map.json is {"AC-1": ["suite > test name"], "AC-2": [{"glob": "login > *"}]}
 node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json --junit junit.xml \
   --runner unittest --os windows \
@@ -62,6 +66,7 @@ node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json -
 
 - Match an exact testcase `name` or the ancestor `testsuite` names and testcase `name` joined by `>` with one space on each side. A `{ "glob": "..." }` entry matches either name with `*` as the only wildcard. Neither `classname` nor the root `testsuites` name is used.
 - `--junit` takes one file; giving it twice stops with exit code 2. If you ran the tests in parts, merge the reports into one JUnit XML.
+- When you have no JUnit XML and cannot run the tests, pass `--map` with `--skeleton` to list which ACs are unverified. The mapped test names go to `gaps`, and any expected value in `map.json` is kept. `basis` is not written because nothing has run. It cannot be combined with `--ac`.
 - Only `map.json` links ACs to tests. A mapped test missing from the JUnit report is `NOT_RUN`, skipped is `SKIP`, and failure or error is `FAIL`.
 - The nearest usable ancestor testsuite timestamp takes precedence. It must be RFC 3339 with a time-zone offset. The node:test JUnit reporter writes no timestamp; pass the recorded start time as `--started-at`. If any matched testcase has neither time, that AC has no attempt and gaps records why.
 - JUnit does not record the command or the exit code either. Pass the command that ran the tests as `--command "npm test"` and the exit code of that whole run as `--exit-code "$status"`; both are written to every attempt. Without them the AC counts as unverified (`QA_EXECUTION_COMMAND_MISSING`, `QA_EXECUTION_EXIT_CODE_UNKNOWN`). A value that starts with `-` needs the `--command=<value>` or `--exit-code=<value>` form. The `--command` value is written as is, so leave out tokens and other secrets.
