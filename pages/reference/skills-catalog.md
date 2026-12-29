@@ -999,10 +999,9 @@ requirements.`
 ### `review-team`
 
 - 名前: `review-team`
-- 概要: `6つの専門レビュアーロールを並列実行し、consensusLevel（複数ロールの合意度）と Tech Lead レポート（top3指摘・blindSpots・consensusSummary）で結果を統合する
-マルチエージェントレビュー entry skill。 Parallel multi-role review with consensus scoring (consensusLevel) and Tech Lead
-report. Use when a major release needs exhaustive multi-angle review; or when a single-perspective review is
-not enough and you want confidence that no reviewer angle was missed（重要リリース前の網羅レビュー・多視点の確証が 欲しいとき）。`
+- 概要: `6 つの専門レビュアーロールを並列実行し、consensusLevel（ロール間の合意度）と Tech Lead レポートで結果を統合するマルチエージェントレビュー。重要リリース前の
+網羅レビューや、単一視点では足りないときに使う。通常のレビューは river-review を使う。 Parallel multi-role review with consensus scoring. Use
+before a major release or when a single-perspective review is not enough.`
 - 対象:
   - `**/*`
 - 重要度: major
@@ -1017,8 +1016,8 @@ not enough and you want confidence that no reviewer angle was missed（重要リ
 ### `river-review`
 
 - 名前: `river-review`
-- 概要: `River Review のメインエントリポイント。 レビュー依頼の intent classification → 専門 skill 選択 → 実行 → finding verification → feedback
-classification → fixture / reference / suppression への還元までを束ねる improvement-loop orchestrator。`
+- 概要: `River Review のメインエントリポイント。レビュー依頼の意図を分類して専門 skill を選び、 実行、finding の検証、フィードバックの分類と fixture / reference /
+suppression への還元までを束ねる。 コード・PR・設計のレビューを依頼されたら、まずこれを使う。6 ロール並列の網羅レビューは review-team を使う。`
 - 対象:
   - `**/*`
 - 重要度: minor
@@ -1111,10 +1110,8 @@ across services.`
 ### `unknown-coverage-review`
 
 - 名前: `unknown-coverage-review`
-- 概要: `完成した差分・PR・検証証拠に残る Unknown（未確認の前提・調査されていない影響・ 不足している証拠）を横断合成する evidence-sufficiency のメタ観点。個別 defect の 検出は既存
-skill へ委譲し、本 skill は「そのリスク種別を調査した証拠が残っているか」 の meta 評価のみを行う。通常は finding verification 後の generic 合成ステップとして、 明示的
-Security Audit では SecurityAuditCoverage 専用 profile として report-only で実行する。 残存 Unknown は既存 Unknown Coverage
-構造へ出力し、新しい語彙・schema は作らない。`
+- 概要: `差分・PR・検証証拠に残る Unknown（未確認の前提・調査されていない影響・不足している証拠）を 横断合成する report-only のメタ観点。river-review が finding
+verification の後に委譲するほか、 明示的な Security Audit の証拠充足の評価にも使う。個別の不具合検出には使わない（専門 skill が担う）。`
 - 対象:
   - `src/**/*.{ts,tsx,js,jsx,mjs}`
   - `runners/**/*.{ts,js,mjs}`
@@ -2170,10 +2167,9 @@ heuristic-review.mjs の決定論検出器、リファクタと機能追加の�
 ### `review-team`
 
 - 名前: `review-team`
-- 概要: `6つの専門レビュアーロールを並列実行し、consensusLevel（複数ロールの合意度）と Tech Lead レポート（top3指摘・blindSpots・consensusSummary）で結果を統合する
-マルチエージェントレビュー entry skill。 Parallel multi-role review with consensus scoring (consensusLevel) and Tech Lead
-report. Use when a major release needs exhaustive multi-angle review; or when a single-perspective review is
-not enough and you want confidence that no reviewer angle was missed（重要リリース前の網羅レビュー・多視点の確証が 欲しいとき）。`
+- 概要: `6 つの専門レビュアーロールを並列実行し、consensusLevel（ロール間の合意度）と Tech Lead レポートで結果を統合するマルチエージェントレビュー。重要リリース前の
+網羅レビューや、単一視点では足りないときに使う。通常のレビューは river-review を使う。 Parallel multi-role review with consensus scoring. Use
+before a major release or when a single-perspective review is not enough.`
 - 対象:
   - `**/*`
 - 重要度: major
@@ -2188,8 +2184,8 @@ not enough and you want confidence that no reviewer angle was missed（重要リ
 ### `river-review`
 
 - 名前: `river-review`
-- 概要: `River Review のメインエントリポイント。 レビュー依頼の intent classification → 専門 skill 選択 → 実行 → finding verification → feedback
-classification → fixture / reference / suppression への還元までを束ねる improvement-loop orchestrator。`
+- 概要: `River Review のメインエントリポイント。レビュー依頼の意図を分類して専門 skill を選び、 実行、finding の検証、フィードバックの分類と fixture / reference /
+suppression への還元までを束ねる。 コード・PR・設計のレビューを依頼されたら、まずこれを使う。6 ロール並列の網羅レビューは review-team を使う。`
 - 対象:
   - `**/*`
 - 重要度: minor
@@ -2204,7 +2200,8 @@ classification → fixture / reference / suppression への還元までを束ね
 ### `river-review-code`
 
 - 名前: `river-review-code`
-- 概要: `一般コード品質のレビューエージェント。デフォルトのフォールバック先。 可読性、保守性、型安全性、ロギング等の個別スキルへルーティングする。`
+- 概要: `一般コード品質のレビュー。可読性、保守性、型安全性、ロギング等の個別スキルへルーティングする。 river-review が観点の指定がない依頼を回すフォールバック先でもある。観点が決まっていない レビュー依頼は
+river-review から始める。`
 - 対象:
   - `src/**/*.{ts,tsx,js,jsx,mjs,cjs}`
   - `app/**/*.{ts,tsx,js,jsx,mjs,cjs}`
@@ -2503,10 +2500,8 @@ under different names; or different concepts sharing a name).`
 ### `unknown-coverage-review`
 
 - 名前: `unknown-coverage-review`
-- 概要: `完成した差分・PR・検証証拠に残る Unknown（未確認の前提・調査されていない影響・ 不足している証拠）を横断合成する evidence-sufficiency のメタ観点。個別 defect の 検出は既存
-skill へ委譲し、本 skill は「そのリスク種別を調査した証拠が残っているか」 の meta 評価のみを行う。通常は finding verification 後の generic 合成ステップとして、 明示的
-Security Audit では SecurityAuditCoverage 専用 profile として report-only で実行する。 残存 Unknown は既存 Unknown Coverage
-構造へ出力し、新しい語彙・schema は作らない。`
+- 概要: `差分・PR・検証証拠に残る Unknown（未確認の前提・調査されていない影響・不足している証拠）を 横断合成する report-only のメタ観点。river-review が finding
+verification の後に委譲するほか、 明示的な Security Audit の証拠充足の評価にも使う。個別の不具合検出には使わない（専門 skill が担う）。`
 - 対象:
   - `src/**/*.{ts,tsx,js,jsx,mjs}`
   - `runners/**/*.{ts,js,mjs}`
@@ -2654,10 +2649,9 @@ untrusted checkout; over-broad GITHUB_TOKEN permissions; and unpinned third-part
 ### `review-team`
 
 - 名前: `review-team`
-- 概要: `6つの専門レビュアーロールを並列実行し、consensusLevel（複数ロールの合意度）と Tech Lead レポート（top3指摘・blindSpots・consensusSummary）で結果を統合する
-マルチエージェントレビュー entry skill。 Parallel multi-role review with consensus scoring (consensusLevel) and Tech Lead
-report. Use when a major release needs exhaustive multi-angle review; or when a single-perspective review is
-not enough and you want confidence that no reviewer angle was missed（重要リリース前の網羅レビュー・多視点の確証が 欲しいとき）。`
+- 概要: `6 つの専門レビュアーロールを並列実行し、consensusLevel（ロール間の合意度）と Tech Lead レポートで結果を統合するマルチエージェントレビュー。重要リリース前の
+網羅レビューや、単一視点では足りないときに使う。通常のレビューは river-review を使う。 Parallel multi-role review with consensus scoring. Use
+before a major release or when a single-perspective review is not enough.`
 - 対象:
   - `**/*`
 - 重要度: major
@@ -2672,8 +2666,8 @@ not enough and you want confidence that no reviewer angle was missed（重要リ
 ### `river-review`
 
 - 名前: `river-review`
-- 概要: `River Review のメインエントリポイント。 レビュー依頼の intent classification → 専門 skill 選択 → 実行 → finding verification → feedback
-classification → fixture / reference / suppression への還元までを束ねる improvement-loop orchestrator。`
+- 概要: `River Review のメインエントリポイント。レビュー依頼の意図を分類して専門 skill を選び、 実行、finding の検証、フィードバックの分類と fixture / reference /
+suppression への還元までを束ねる。 コード・PR・設計のレビューを依頼されたら、まずこれを使う。6 ロール並列の網羅レビューは review-team を使う。`
 - 対象:
   - `**/*`
 - 重要度: minor
@@ -2788,10 +2782,8 @@ resolves / rejects は vitest-mock-isolation、tdd-ledger artifact ベースの 
 ### `unknown-coverage-review`
 
 - 名前: `unknown-coverage-review`
-- 概要: `完成した差分・PR・検証証拠に残る Unknown（未確認の前提・調査されていない影響・ 不足している証拠）を横断合成する evidence-sufficiency のメタ観点。個別 defect の 検出は既存
-skill へ委譲し、本 skill は「そのリスク種別を調査した証拠が残っているか」 の meta 評価のみを行う。通常は finding verification 後の generic 合成ステップとして、 明示的
-Security Audit では SecurityAuditCoverage 専用 profile として report-only で実行する。 残存 Unknown は既存 Unknown Coverage
-構造へ出力し、新しい語彙・schema は作らない。`
+- 概要: `差分・PR・検証証拠に残る Unknown（未確認の前提・調査されていない影響・不足している証拠）を 横断合成する report-only のメタ観点。river-review が finding
+verification の後に委譲するほか、 明示的な Security Audit の証拠充足の評価にも使う。個別の不具合検出には使わない（専門 skill が担う）。`
 - 対象:
   - `src/**/*.{ts,tsx,js,jsx,mjs}`
   - `runners/**/*.{ts,js,mjs}`
