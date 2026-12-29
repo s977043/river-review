@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.154.0](https://github.com/s977043/river-review/compare/v1.153.0...v1.154.0) (2026-12-29)
+
+
+### Features
+
+* **qa:** --skeleton で --map を受け取り、対応表から未検証の一覧を出す ([#3071](https://github.com/s977043/river-review/issues/3071)) ([#3249](https://github.com/s977043/river-review/issues/3249)) ([2c9d672](https://github.com/s977043/river-review/commit/2c9d6720b693d44db43aec1cfdad3ebfba2db8ab))
+
+
+### Bug Fixes
+
+* **deps:** RenderKid 配下の domutils を互換性のある組み合わせに更新する ([#3253](https://github.com/s977043/river-review/issues/3253)) ([28f23e0](https://github.com/s977043/river-review/commit/28f23e08ee00f97485b420528d34e6af0ee31538))
+* **qa:** 監査結果の restricted のパスを伏せ、artifact のパスの拒否判定を揃える ([#3256](https://github.com/s977043/river-review/issues/3256)) ([6de0d72](https://github.com/s977043/river-review/commit/6de0d72fc4e9638daa0cbfdf3e83b84daea0d680))
+
 ## [1.153.0](https://github.com/s977043/river-review/compare/v1.152.0...v1.153.0) (2026-12-28)
 
 
