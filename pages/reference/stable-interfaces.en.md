@@ -133,6 +133,39 @@ Gate-decision exit codes map directly onto CI job success or failure. If the mea
 
 Usage-error exit codes carry no review result. They only report that the arguments were not accepted, and their detection layer and granularity move every time a gap in misuse detection is closed. They therefore follow **Internal**, the label of the CLI surface as a whole. Concretely, #1709 unified argument errors from exit 0 to exit 1 across every command, and the granularity was then split into `1` for the parse layer and `3` for handler-layer configuration errors. Those changes shipped in the minor releases v1.71.0 (#1735) and v1.72.0 (#1746).
 
+### QA Evidence Guarantees {#qa-evidence-stability}
+
+The QA evidence schema (`schemas/qa-evidence.schema.json`) and the `river run` flags `--qa-evidence`, `--qa-artifacts` and `--qa-audit-output` are currently Beta. This section applies from the release that promotes them to Stable. The CLI surface as a whole stays Internal, and only the following becomes Stable.
+
+Changing any of these requires a major version bump:
+
+- The names of the three flags and the meaning of their values
+- Accepting the call `river run <path> --qa-evidence <file> --qa-audit-output <file>`, with or without `--qa-artifacts <dir>`
+- In those calls, continuing to accept, within the same major version, `schemaVersion: "1"` evidence that the promoting release or a later one accepted. The security fixes described below are the only exception
+- The meaning of each evidence field
+- Writing the audit result to the `--qa-audit-output` path before the review, whether the evidence is accepted or rejected. A file that already exists at that point is not overwritten, and a failed write stops the run with exit code 1. The same run may replace the file it wrote after the review
+- Keeping the audit result and findings about the QA evidence (`QA-EVIDENCE`) out of review findings, score, `decision`, and gate, and not changing the exit code merely because evidence was rejected or because of per-AC results
+
+The guarantee does not cover:
+
+- Other `river run` flags, other commands, usage-error exit codes, and stderr wording
+- The format of the audit result file, including `accepted`, reason codes, and the verified judgment (Experimental). There is therefore no stable machine-readable way yet to tell whether evidence was accepted
+- The QA entries, `--qa-completion-output`, and `/river-review:qa` (Beta), and the format of the completion assessment file (Experimental)
+- The JUnit XML converter script, and where the bundled launcher file is located
+- Which operating systems can read artifacts
+- LLM review findings being identical to a run without evidence. When a skill that reads the evidence is selected, accepted evidence is also passed to the review prompt
+
+If matching against a confirmed AC list is added later, it will run only when the user asks for it. Evidence that does not match the list may then be rejected.
+
+#### Security fixes that narrow what is accepted
+
+Rejecting evidence that was accepted before is normally a breaking change. A security fix that meets all of the following is not treated as one and ships in a minor or patch release:
+
+- Continuing to accept the input could read files that are not allowed, expose secrets or the paths of `restricted` artifacts, or exhaust resources
+- It rejects no more than is needed to prevent that problem
+- It adds no required field, changes no field's type or meaning, and removes no `enum` value
+- The release notes state which inputs are now rejected and how to fix them. Details that would help an attacker may be left out until they can be disclosed
+
 ## GitHub Actions (`river-review`) Reference (Minimal)
 
 ### inputs (Stable)
@@ -205,6 +238,7 @@ The following are not treated as breaking changes and ship in a minor or patch r
 
 - Changing a usage-error exit code (failure to interpret arguments); it follows the Internal label of the CLI surface as a whole
 - Narrowing which surfaces accept an option, where the dropped surfaces never consumed its value (#2065). On a surface that stopped accepting the flag, the call itself now fails as a usage error and exits 1, so that surface no longer runs. Because the value was never read, dropping the flag from the call reproduces the previous result exactly, which makes the migration a one-line edit at the call site — so narrowing acceptance is not breaking. The affected surfaces and the migration steps are listed in the [Runner / CLI reference](./runner-cli-reference.en.md#base-acceptance-scope). Resolving a trailing subcommand word (#2081) is the exception: dropping the flag from `river skills --base main import` does not bring back the review of `import/`, and `river skills --output json import`, which carries no `--base`, runs as the subcommand in the same way. Write a directory that shares a subcommand's name as `river skills ./import`
+- A security fix that narrows which QA evidence is accepted, when it meets every condition in [QA Evidence Guarantees](#qa-evidence-stability)
 
 For stable Action behavior, we recommend **pinning to a release tag** (e.g., `@v1.22.0`) instead of `@main`.
 
@@ -216,5 +250,6 @@ JSON Schema files under `schemas/` carry a `version` or `schemaVersion` field (f
 - Breaking changes (new required fields, changing an existing field's type or meaning, removing `enum` values) follow one of:
   1. Create a new schema file (e.g. `review-artifact.v2.schema.json`), assign `version: const "2"`, and keep the old schema for at least one major version.
   2. Use `oneOf` in the existing schema so old and new versions coexist. Discriminate on the `version` or `schemaVersion` field so a single `$ref` can handle multiple versions.
+- As an exception, a security fix that meets every condition in [QA Evidence Guarantees](#qa-evidence-stability) is made in the same schema file, keeping `schemaVersion: "1"`.
 
 When a new schema is added under `schemas/`, add a row for it to the Component Stability Labels table above. The trigger for that row is **publication, not the arrival of a production caller**: a schema whose execution engine or writer is not wired yet is still registered as Experimental, with that fact stated in its Notes column. `schemas/flow.schema.json` and `schemas/security-audit-run-record.schema.json` are the precedents. Update the related documentation (`pages/reference/_meta.json`, etc.) as well, and add the same row to both the ja and en tables in the same PR.
