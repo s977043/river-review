@@ -161,8 +161,8 @@ branch protection が `strict: true` の場合（このリポジトリの main �
 gh api "repos/:owner/:repo/pulls/$ARGUMENTS" --jq '{mergeable_state}'
 ```
 
-- `behind` なら、次の項目（bot が push した head）に当たらないことを確かめたうえで `gh api "repos/:owner/:repo/pulls/$ARGUMENTS/update-branch" -X PUT` で更新する。**CI が再実行されるため Step 1 からやり直す**。main への追従（base 揃え）としての update-branch は ADR-016 の崖に含まれないため（`docs/adr/016-repo-operation-risk-tiers.md` の階層表）、エージェントが実行してよい
-- Step 1〜7 がすべて pass しているのに `blocked` のとき（`gh pr merge` なら `N of N required status checks are expected` と拒否される状態）は、bot が head を push したことを疑う。その脱出としての update-branch は崖なので、`behind` が同時に出ていてもエージェントは実行しない。CLAUDE.md の「`N of N required checks are expected` = bot/GITHUB_TOKEN push」ガードと `docs/runbook/bot-pushed-head-kick.md` のとおり診断結果を報告し、人間に依頼して止まる
+- `behind` なら、次の項目に当たらないことを確かめたうえで `gh api "repos/:owner/:repo/pulls/$ARGUMENTS/update-branch" -X PUT` で更新する。**CI が再実行されるため Step 1 からやり直す**。main への追従（base 揃え）としての update-branch は ADR-016 の崖に含まれないため（`docs/adr/016-repo-operation-risk-tiers.md` の階層表）、エージェントが実行してよい
+- 次のどちらかに当たるときは、bot が head を push して CI が発火していない状態である。(a) head SHA の workflow run が `action_required` のまま止まっている（`gh api "repos/:owner/:repo/actions/runs?head_sha=<40 文字の head SHA>"` で確かめる）。(b) Step 1〜7 がすべて pass しているのに `blocked` である（`gh pr merge` なら `N of N required status checks are expected` と拒否される状態）。その脱出としての update-branch は崖なので、`mergeable_state` が `behind` でもエージェントは実行しない。CLAUDE.md の「`N of N required checks are expected` = bot/GITHUB_TOKEN push」ガードと `docs/runbook/bot-pushed-head-kick.md` のとおり診断結果を報告し、人間に依頼して止まる
 - update-branch の 422 (lock-file conflict) は CLAUDE.md の「Strict-mode batch merge」ガードの手順で解消する（新 PR・rebase・force push は使わない）。lockfile の再生成は崖の変更なので、エージェントは人間の承認を得てから行う
 
 ## 判定
