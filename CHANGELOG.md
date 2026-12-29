@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.153.0](https://github.com/s977043/river-review/compare/v1.152.0...v1.153.0) (2026-12-28)
+
+
+### Features
+
+* **qa:** /river-review:qa に --out-dir を足し、未コミットの変更があれば止まって選ばせる ([#3238](https://github.com/s977043/river-review/issues/3238)) ([fc989c0](https://github.com/s977043/river-review/commit/fc989c0df205aaaef5090596da1fdaf7ca32ccd5))
+
+
+### Bug Fixes
+
+* **redaction:** サンプル語を含む長いトークンもエントロピー判定に通す ([#3239](https://github.com/s977043/river-review/issues/3239)) ([10d33c7](https://github.com/s977043/river-review/commit/10d33c79a37002d9c133e79c81a1a45550dd5f70))
+* **redaction:** 機密環境変数の組み込み除外を値全体の一致に限定する ([#3240](https://github.com/s977043/river-review/issues/3240)) ([50583a2](https://github.com/s977043/river-review/commit/50583a25f86f408cafdd0ea0be51806fb8cfe184))
+
 ## [1.152.0](https://github.com/s977043/river-review/compare/v1.151.0...v1.152.0) (2026-12-28)
 
 
