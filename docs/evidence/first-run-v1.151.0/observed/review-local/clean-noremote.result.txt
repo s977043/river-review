@@ -1,0 +1,11 @@
+対象を決められないため、レビューは実行していません。
+
+- 未コミットの変更（`git diff` と `git diff --cached`）は空です。
+- フォールバックの `git diff <base>...HEAD` は、`<base>` を解決できませんでした。このリポジトリには remote がなく、`gh repo view` は「no git remotes found」、`git symbolic-ref --short refs/remotes/origin/HEAD` は「not a symbolic ref」で失敗しています。
+
+コミットは `e9ceec0 baseline` の 1 件だけで、作業ツリーも clean です。
+
+レビューするには、次のいずれかが必要です。
+
+- 変更を加えてから再実行する（untracked のファイルは `git add` するまで対象外）。
+- `origin` を設定して、デフォルトブランチとの差分を取れるようにする。

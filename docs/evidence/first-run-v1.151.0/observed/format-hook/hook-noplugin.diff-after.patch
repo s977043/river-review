@@ -1,0 +1,10 @@
+diff --git a/src/a.js b/src/a.js
+index dd37048..77bae94 100644
+--- a/src/a.js
++++ b/src/a.js
+@@ -1,4 +1,4 @@
+-// teh helper
++// the helper
+ function add( a,b ){return a+b}
+ const obj = {x:1,y:2}
+ module.exports={add,obj}

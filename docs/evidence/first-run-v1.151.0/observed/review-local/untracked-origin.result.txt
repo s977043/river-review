@@ -1,0 +1,5 @@
+差分がありません。
+
+未コミットの変更（`git diff` / `git diff --cached`）も、`git diff origin/main...HEAD` も空でした。`gh repo view` は remote が GitHub ホストではないため失敗し、デフォルトブランチは `origin/HEAD` から `main` と判定しています。
+
+untracked の `src/api/new-endpoint.js` は `git add` するまで対象外のため、レビューしていません。レビューするには `git add src/api/new-endpoint.js` のあとに `/river-review:review-local` を再実行してください。

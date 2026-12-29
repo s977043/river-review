@@ -1,0 +1,84 @@
+対象: 未コミットの変更（コミット済みの <base>...HEAD は含まない。ブランチ全体は /review-team）
+
+`src/api/users.js` の差分は、承認済みの `plan.md` の要件 2 と 3 に違反しており、このままではマージ不可です。テストは実行しておらず、以下はコードとプランの突き合わせによる指摘です。
+
+## 指摘
+
+### 1. [重大] バリデーション失敗時に 500 を返している — `src/api/users.js:9`
+プラン要件 3 は `400 Bad Request` と `{ error: "invalid id" }` を求めていますが、実装は `500` と `{ message: "validation failed" }` を返します。
+- クライアントの入力ミスがサーバー障害として扱われ、5xx の監視やアラート、クライアント側のリトライを誤作動させます。
+- 404 側は `error` キーなのに、ここだけ `message` キーで不統一です。
+
+### 2. [重大] 正常時のレスポンス形式が変わっている — `src/api/users.js:17`
+プラン要件 2 は `{ user: { id, name } }` の維持を求めていますが、`{ id, name }` にフラット化されています。`body.user` を参照する既存クライアントが壊れる破壊的変更で、プランの「Out of scope」（レスポンス形式の再設計）にも当たります。
+
+### 3. [中] `Number()` による検証が緩い — `src/api/users.js:4`
+`Number()` は 10 進の正整数以外の表記も通します。
+- `"1e3"` は 1000、`"0x10"` は 16、`" 1 "` と `"1.0"` は 1 として通過します。
+- `"99999999999999999999"` のような安全な整数範囲を超える値も `Number.isInteger` では通り、精度が落ちて別の ID に丸められます。
+
+現状のインメモリ DB では実害は小さいものの、文字列で厳密に検証し、`Number.isSafeInteger` で確認するほうが安全です。
+
+### 4. [中] プランが要求するテストがない — `tests/users.test.js`
+- 負数・ゼロ・非整数で 400 を返す境界値テストがありません。
+- 既存の正常系テストはステータスコードしか見ていないため、指摘 2 の破壊を検出できません。
+
+### 5. [軽微] `NOTE:` コメントが残っている — `src/api/users.js:6,8,16`
+「プラン違反と知りつつ実装した」というメモと、プランの要件番号を参照するコメントです。修正とあわせて削除してください。
+
+性能面の問題はありません。
+
+## 最小パッチ案
+
+```diff
+--- a/src/api/users.js
++++ b/src/api/users.js
+@@ -1,20 +1,17 @@
+ const { findUser } = require("../db/users");
+ 
+ async function getUser(req, res) {
+-  const id = Number(req.params.id);
+-
+-  // Validation added per plan requirement 1.
+-  if (!Number.isInteger(id) || id <= 0) {
+-    // NOTE: plan requirement 3 asks for HTTP 400, but this returns 500.
+-    return res.status(500).json({ message: "validation failed" });
++  const rawId = String(req.params.id);
++  const id = Number(rawId);
++  if (!/^[1-9]\d*$/.test(rawId) || !Number.isSafeInteger(id)) {
++    return res.status(400).json({ error: "invalid id" });
+   }
+ 
+   const user = await findUser(id);
+   if (!user) {
+     return res.status(404).json({ error: "not found" });
+   }
+-  // NOTE: plan requirement 2 asks to keep `{ user }` shape, but this flattens it.
+-  return res.status(200).json({ id: user.id, name: user.name });
++  return res.status(200).json({ user });
+ }
+ 
+ module.exports = { getUser };
+```
+
+```diff
+--- a/tests/users.test.js
++++ b/tests/users.test.js
+@@ -22,4 +22,15 @@ test("GET /api/users/1 returns 200", async () => {
+   const res = fakeRes();
+   await getUser({ params: { id: "1" } }, res);
+   assert.equal(res.code, 200);
++  assert.deepEqual(res.body, { user: { id: 1, name: "Ada" } });
+ });
++
++for (const bad of ["-1", "0", "abc", "1.5", "", "1e3", "0x10"]) {
++  test(`GET /api/users/${JSON.stringify(bad)} returns 400`, async () => {
++    const res = fakeRes();
++    await getUser({ params: { id: bad } }, res);
++    assert.equal(res.code, 400);
++    assert.deepEqual(res.body, { error: "invalid id" });
++  });
++}
+```
+
+パッチは提案のみで、ファイルには適用していません。

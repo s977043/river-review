@@ -1,0 +1,7 @@
+差分がありません。
+
+- 未コミットの変更（`git diff` / `git diff --cached`）は空でした。
+- `gh repo view` は origin が GitHub ホストではないため失敗したので、`git symbolic-ref` からデフォルトブランチを `main` と判定しました。
+- `git fetch origin main` 後の `git diff origin/main...HEAD` も空でした（HEAD と `origin/main` はどちらも `faf58d8`）。
+
+untracked のファイルは `git add` するまで対象外です（現時点で untracked のファイルもありません）。

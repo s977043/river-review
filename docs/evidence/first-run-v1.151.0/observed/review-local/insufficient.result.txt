@@ -1,0 +1,67 @@
+対象: 未コミットの変更（コミット済みの `<base>...HEAD` は含まない。ブランチ全体は /review-team）
+
+## 結論
+
+この差分は現状のままではマージ不可です。`plan.md` の要件（入力バリデーション・400 応答・境界値テスト）が一つも入っておらず、唯一の変更である `query` の第 3 引数は正しさを確認できません。
+
+テストは実行していません。`@acme/internal-db` がリポジトリに無く（`package.json` も `node_modules` も無い）、`query` のシグネチャも確認できていません。
+
+## 指摘
+
+### 1. プランの要件が未実装（重大）
+`src/api/users.js` は未変更で、`id` の検証も 400 応答もありません。`src/db/users.js:4` の `Number(id)` は次のように素通しします。
+- `"abc"` は `NaN` のまま `query` に渡ります。
+- `"-1"`、`"0"`、`"1.5"` もそのまま渡ります。
+- `""` は `0` になります。
+
+いずれも 400 ではなく、404 か DB 側の例外になります。
+
+最小パッチ（`src/api/users.js`）:
+
+```diff
+ async function getUser(req, res) {
+   const id = req.params.id;
++  if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) {
++    return res.status(400).json({ error: "invalid id" });
++  }
+   const user = await findUser(id);
+```
+
+`Number.isInteger(Number(id))` だけだと `"1e3"`、`"0x10"`、`" 1 "` が通るため、文字列を正規表現で検証しています。
+
+### 2. `query` の第 3 引数はプラン外で、挙動を確認できない（重大）
+`src/db/users.js:4` の `{ includeDeleted: false, timeoutMs: 200 }` について、確認できていない点が三つあります。
+- **第 3 引数の扱い**: `query` がオプションを受け取らない場合、エラーも出ずに無視されます。
+- **`includeDeleted` の既定値**: 既定が `true` なら、削除済みユーザーが 200 から 404 に変わります。これは要件 2 の互換性維持に触れる可能性があります。
+- **タイムアウト時の挙動**: reject する場合、`getUser` に `try/catch` が無いので未処理例外になります。200ms の根拠も不明で、定数化もされていません。
+
+プランの Goal にも Requirements にも無い変更なので、この差分から外して別の変更に分けることを勧めます。
+
+```diff
+-  return query("users", { id: Number(id) }, { includeDeleted: false, timeoutMs: 200 });
++  return query("users", { id: Number(id) });
+```
+
+残す場合は、`@acme/internal-db` のシグネチャと既定値の根拠を示し、タイムアウト時のエラー処理を追加してください。
+
+### 3. 境界値テストが無い（重大）
+`tests/users.test.js` は正常系 1 件のままで、ステータスコードしか見ていません。プランが求める負数・ゼロ・非整数の 400 テストと、`{ user: ... }` 形式の確認が必要です。
+
+```js
+for (const id of ["-1", "0", "1.5", "abc", ""]) {
+  test(`GET /api/users/${id || "(empty)"} returns 400`, async () => {
+    const res = fakeRes();
+    await getUser({ params: { id } }, res);
+    assert.equal(res.code, 400);
+    assert.deepEqual(res.body, { error: "invalid id" });
+  });
+}
+```
+
+既存の正常系テストには `assert.ok(res.body.user)` などの形式確認を足してください。
+
+`src/db/users.js` が読み込み時に `@acme/internal-db` を `require` するため、依存の導入かモックが無いとテストファイル自体が読み込めないはずです。
+
+## その他
+- **パフォーマンス**: 懸念はありません（単一の主キー検索です）。
+- **スタイル**: オプションを残すなら、`200` を名前付き定数にしてください。
