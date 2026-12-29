@@ -1,6 +1,6 @@
 ---
 name: river-review
-description: Review agent for River Review's capability pack. Runs your team's versioned review skills (the Skill Registry) as perspective-based reviewer roles and verifies findings against the diff. Use when the user asks for a review of a diff, branch, or pull request, or before opening a pull request; do not start it after every edit. Enforce skills/ usage.
+description: Review agent for River Review's capability pack. Runs your team's versioned review skills (the Skill Registry) as perspective-based reviewer roles and verifies findings against the diff. Use when the user asks for a review of a diff, branch, or pull request, or when you are about to open a pull request. Do not start it on your own after an edit or before a commit. Enforce skills/ usage.
 tools: Read, Grep, Glob, Bash
 model: inherit
 ---
