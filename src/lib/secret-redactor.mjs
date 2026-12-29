@@ -374,6 +374,8 @@ export const REDACTION_PATTERN_IDS = Object.freeze([
 
 const MIN_HIGH_ENTROPY_LENGTH = 24;
 const DEFAULT_HIGH_ENTROPY_THRESHOLD = 4.5;
+// Mask delimiters (<, :, >) split generated markers into short fragments.
+// The word REDACTED within a longer token is not itself a marker (#2203).
 const HIGH_ENTROPY_TOKEN_RE = /[A-Za-z0-9+/=_-]{24,}/g;
 
 /**
@@ -513,8 +515,6 @@ export function redactText(text, opts = {}) {
       // Built-in sample words are shorter than the minimum token length.
       // Their presence inside a longer token must not bypass entropy checks.
       if (extraAllow?.test(m)) return m;
-      // Skip tokens that are still mid-replacement (we already redacted nearby).
-      if (m.includes('REDACTED')) return m;
       const h = shannonEntropy(m);
       if (h < entropyThreshold) return m;
       bump('highEntropy');
