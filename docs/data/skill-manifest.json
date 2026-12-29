@@ -618,13 +618,13 @@
     {
       "id": "review-team",
       "path": "skills/agent-skills/review-team",
-      "checksum": "sha256:daac44e613bae35815b340dac757ba8adb71c72c8918a0170bb1614cf8cebc52",
+      "checksum": "sha256:4887a2dc07480d3de481a11b78d1c2569702b67b08d6e5e1e7b7221d443f65cf",
       "files": 1
     },
     {
       "id": "river-review",
       "path": "skills/agent-skills/river-review",
-      "checksum": "sha256:1567ebb1c4678ab8a57dbaf6d9959a0efdbc21cdf0e28bd4edbca2d9cff39657",
+      "checksum": "sha256:70d12b5072dfbe12e77833baabe81ca752e5b5cd445bfa34391ea24b7454e703",
       "files": 13
     },
     {
@@ -636,7 +636,7 @@
     {
       "id": "river-review-code",
       "path": "skills/agent-skills/river-review-code",
-      "checksum": "sha256:9cf52572d968c22dfdbecd769450dc6b6801cec86fc9b39f8ffde595abed8551",
+      "checksum": "sha256:8738bc909d870fe5d9a3d3a0b746ea7442d0a21029698df8637ca52ed2b2cccb",
       "files": 4
     },
     {
@@ -774,7 +774,7 @@
     {
       "id": "unknown-coverage-review",
       "path": "skills/agent-skills/unknown-coverage-review",
-      "checksum": "sha256:cd15fca818142b9c24f1e259de4920a6449ddf8f6d025aba2c9146d66d3151a3",
+      "checksum": "sha256:93063e844d88800c217b19971886a1cfe32b39c64432d65744ddbb929e906e76",
       "files": 12
     },
     {

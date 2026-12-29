@@ -2,10 +2,9 @@
 id: river-review
 name: river-review
 description: |
-  River Review のメインエントリポイント。
-  レビュー依頼の intent classification → 専門 skill 選択 → 実行 → finding verification →
-  feedback classification → fixture / reference / suppression への還元までを束ねる
-  improvement-loop orchestrator。
+  River Review のメインエントリポイント。レビュー依頼の意図を分類して専門 skill を選び、
+  実行、finding の検証、フィードバックの分類と fixture / reference / suppression への還元までを束ねる。
+  コード・PR・設計のレビューを依頼されたら、まずこれを使う。6 ロール並列の網羅レビューは review-team を使う。
 phase: [upstream, midstream, downstream]
 severity: minor
 applyTo: ['**/*']

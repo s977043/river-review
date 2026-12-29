@@ -2,14 +2,11 @@
 id: review-team
 name: review-team
 description: |
-  6つの専門レビュアーロールを並列実行し、consensusLevel（複数ロールの合意度）と
-  Tech Lead レポート（top3指摘・blindSpots・consensusSummary）で結果を統合する
-  マルチエージェントレビュー entry skill。
-  Parallel multi-role review with consensus scoring (consensusLevel) and Tech
-  Lead report. Use when a major release needs exhaustive multi-angle review,
-  or when a single-perspective review is not enough and you want confidence
-  that no reviewer angle was missed（重要リリース前の網羅レビュー・多視点の確証が
-  欲しいとき）。
+  6 つの専門レビュアーロールを並列実行し、consensusLevel（ロール間の合意度）と
+  Tech Lead レポートで結果を統合するマルチエージェントレビュー。重要リリース前の
+  網羅レビューや、単一視点では足りないときに使う。通常のレビューは river-review を使う。
+  Parallel multi-role review with consensus scoring. Use before a major release
+  or when a single-perspective review is not enough.
 phase: [upstream, midstream, downstream]
 severity: major
 applyTo: ['**/*']
