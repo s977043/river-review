@@ -33,8 +33,6 @@ Pin the release tag available at the time when you need a reproducible installat
 
 The target is uncommitted changes to tracked files; untracked files are excluded until you `git add` them. For what happens, and what is contacted, when nothing is uncommitted, see "Check that it works" in [Install the plugin](./plugin/install.en.md).
 
-The inputs, observed output, run conditions, and what was not checked for a run of v1.151.0 in throwaway repositories are in the [first-run record](https://github.com/s977043/river-review/blob/main/docs/evidence/first-run-v1.151.0/README.md) (Japanese). That run loaded the plugin for the session only; steps 1 and 2 above (installing from the marketplace) are not covered.
-
 For focused review, bundled Skills include `river-review-security`, `river-review-performance`, `river-review-architecture`, and `river-review-testing`.
 
 > Normal plugin usage needs **no additional River Review LLM API key**. Claude Code's own model applies the Skills.

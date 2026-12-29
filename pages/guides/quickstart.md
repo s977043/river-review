@@ -33,8 +33,6 @@ Claude Code 版を入れると、ファイル編集の後に導入先プロジ�
 
 対象は追跡中のファイルの未コミットの変更で、未追跡のファイルは `git add` するまで対象外です。未コミットの変更が無いときの動作と通信は、[プラグインを導入する](./plugin/install.md) の「動作を確認する」で説明しています。
 
-v1.151.0 を使い捨てのリポジトリで動かしたときの入力、実測の出力、実行条件、確かめていない範囲は、[初回実走の記録](https://github.com/s977043/river-review/blob/main/docs/evidence/first-run-v1.151.0/README.md) にあります。この記録はプラグインをセッション限定で読み込んだもので、上の手順 1・2（マーケットプレイス経由の導入）は含みません。
-
 より専門的な観点が必要なら、`river-review-security` / `river-review-performance` / `river-review-architecture` / `river-review-testing` などの同梱 Skill を利用できます。
 
 > 通常のプラグイン利用では **River Review 用の追加 LLM API キーは不要**です。Claude Code 自身のモデルが Skill を適用します。
