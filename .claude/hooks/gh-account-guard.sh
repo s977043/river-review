@@ -14,7 +14,8 @@
 #   exit 2 : block the tool call; stderr is fed back to Claude
 #
 # Behavior:
-#   - Non-gh commands and `gh auth ...`: exit 0 without calling gh.
+#   - Non-gh commands and `gh auth ...`: exit 0 without calling gh. `gh` text
+#     inside quotes or a `#` comment is not a gh call (`"$( ... )"` is code).
 #   - Each gh call (segment) that names another owner explicitly — the
 #     `--repo`/`-R owner/repo` value, or a `repos/<owner>/` endpoint as the
 #     first positional argument of `gh api` — is dropped, so work-repo calls are
@@ -91,6 +92,86 @@ OWNER_TOKEN='[A-Za-z0-9][A-Za-z0-9_.-]*'
 REPO_FLAG_RE="(^|[[:space:]])(--repo|-R)(=|[[:space:]]*)[\"']?${OWNER_TOKEN}/"
 API_PATH_RE="^[;&|([:space:]]?gh[[:space:]]+${GH_OPT}api[[:space:]]+${GH_OPT}[\"']?/?repos/${OWNER_TOKEN}/"
 EXPECTED_LOWER="$(printf '%s' "$EXPECTED_ACCOUNT" | tr '[:upper:]' '[:lower:]')"
+
+# --- Find gh calls outside quoted text ---------------------------------------
+# `git commit -m "... gh pr merge ..."` and `grep "gh pr create" docs/` are not
+# gh calls. The awk program masks quoted text and `#` comments, looks for a `gh`
+# word start in what is left, and prints each segment from the raw line. Code
+# inside `"$( ... )"` is not masked. If the quotes do not balance, it prints a
+# marker and the unmasked search below is used, so a parse failure never hides a
+# call.
+SQ="'"
+UNBALANCED='__GH_ACCOUNT_GUARD_UNBALANCED__'
+# shellcheck disable=SC2016  # awk program: $0 must not be expanded by the shell
+GH_SEGMENTS='
+BEGIN { st = 0; sp = 0 }
+{
+  line = $0
+  n = length(line)
+  m = ""
+  i = 1
+  while (i <= n) {
+    c = substr(line, i, 1)
+    if (st == 0) {
+      if (c == "\\") { m = m "x"; if (i < n) { m = m "x" }; i += 2; continue }
+      if (c == Q) { st = 1; m = m c; i++; continue }
+      if (c == "\"") { st = 2; m = m c; i++; continue }
+      if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[[:space:]]/)) {
+        while (i <= n) { m = m "x"; i++ }
+        continue
+      }
+      if (sp > 0 && c == "(") { pd[sp]++ }
+      if (sp > 0 && c == ")") {
+        if (pd[sp] == 0) { sp--; st = 2; m = m c; i++; continue }
+        pd[sp]--
+      }
+      m = m c
+      i++
+      continue
+    }
+    if (st == 1) {
+      if (c == Q) { st = 0; m = m c } else { m = m "x" }
+      i++
+      continue
+    }
+    if (c == "\\") { m = m "x"; if (i < n) { m = m "x" }; i += 2; continue }
+    if (c == "\"") { st = 0; m = m c; i++; continue }
+    if (c == "$" && substr(line, i + 1, 1) == "(") {
+      sp++
+      pd[sp] = 0
+      st = 0
+      m = m "$("
+      i += 2
+      continue
+    }
+    m = m "x"
+    i++
+  }
+  pos = 1
+  while (pos <= n) {
+    if (!match(substr(m, pos), /(^|[;&|([:space:]])gh[[:space:]]/)) { break }
+    s = pos + RSTART - 1
+    g = s
+    if (substr(m, s, 2) != "gh") { g = s + 1 }
+    e = n + 1
+    for (k = g + 2; k <= n; k++) {
+      ch = substr(line, k, 1)
+      if (ch == ";" || ch == "&" || ch == "|") { e = k; break }
+    }
+    print substr(line, s, e - s)
+    pos = e
+  }
+}
+END { if (st != 0 || sp > 0) { print U } }
+'
+SEGMENTS="$UNBALANCED"
+if command -v awk >/dev/null 2>&1; then
+  SEGMENTS="$(printf '%s\n' "$COMMAND" | awk -v Q="$SQ" -v U="$UNBALANCED" "$GH_SEGMENTS")"
+fi
+case "$SEGMENTS" in
+  *"$UNBALANCED"*) SEGMENTS="$(printf '%s\n' "$COMMAND" | grep -oE "${G}[^;&|]*" || true)" ;;
+esac
+
 HAS_GUARDED=0
 IS_WRITE=0
 EXCERPT=''
@@ -116,7 +197,7 @@ while IFS= read -r SEG; do
     [ "$IS_WRITE" = 1 ] || EXCERPT="$WORDS"
     IS_WRITE=1
   fi
-done < <(printf '%s\n' "$COMMAND" | grep -oE "${G}[^;&|]*" || true)
+done < <(printf '%s\n' "$SEGMENTS")
 
 if [ "$HAS_GUARDED" = 0 ]; then
   exit 0
