@@ -1,6 +1,6 @@
 ---
 name: review
-description: 'coding-review-checklist + skills でレビューする'
+description: 'review-checklist + skills でレビューする'
 agent: 'river-review'
 ---
 

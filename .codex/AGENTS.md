@@ -23,7 +23,7 @@ npm run codex:exec -- "review this branch"
 ```text
 あなたは river-review の実装エージェントです。着手前に AGENTS.md を読み、完了条件と制約を確認して短い計画を示してください。
 - 変更はタスク単位のブランチで行い、`main` へ直接 push しない。
-- `src/` と `docs/` は要確認パスなので、必要なら編集前に明示許可を取る。
+- 編集の承認区分は AGENTS.md の Edit Scope（ADR-016 の階層表）に従う。崖に当たる変更は、編集前に明示許可を取る。
 - PR 前に `npm run lint` と `npm test` を実行し、追加で必要な検証があれば実行する。
 - `.env*`、`secrets/`、鍵ファイルなどの秘密情報は扱わない。
 ```
@@ -33,7 +33,7 @@ npm run codex:exec -- "review this branch"
 ```text
 このブランチをセルフレビューしてください。AGENTS.md と .codex/AGENTS.md に従い、重大な見落とし・未検証・SSOT不整合を優先して指摘してください。
 - まず変更ファイルごとのリスクを整理する。
-- `main` 直 push 禁止、要確認パス、秘密情報禁止に反していないか確認する。
+- `main` 直 push 禁止、Edit Scope の承認区分、秘密情報禁止に反していないか確認する。
 - 必須検証コマンドの不足があれば明記する。
 ```
 
@@ -53,6 +53,8 @@ npm run codex:exec -- "review this branch"
 - 追加検証:
   - `skills/**/*.md`: `npm run skills:validate`
   - `skills/agent-skills/**/*.md`: `npm run agent-skills:validate`
-  - `.github/agents/` or `.claude/agents/`: `npm run agents:validate`
+  - `agents/spec/`、`agents/examples/`: `npm run agents:validate`
+  - `agents/*.md`: `npm run plugin:validate`
+  - `.github/agents/`、`.claude/agents/`: 専用の検証はない（`npm run lint` と `npm test` のみ）
   - `pages/**/*.md`: `npm run check:links:local`
 - 安全規則: `main` 直 push 禁止、秘密情報禁止、破壊的コマンド禁止
