@@ -179,7 +179,7 @@ Finding は以下のフィールドを満たすこと。詳細条件は [VERIFIC
 | `review-qa-only`      | `qa-only-review`         | 確定した受け入れ条件に対する QA の証拠で、コードレビューなしにこの Task を DONE と宣言できるか       | —                                 |
 | `review-qa`           | `qa-review`              | 変更のレビューと、確定した受け入れ条件に対する QA の証拠を合わせて、この Task を DONE と宣言できるか | —                                 |
 
-- 入口名と Flow id / version の正本は `flows/entry-map.json` であり、上表はその写しにあたる
+- 入口名と Flow id / version の正本は `flows/entry-map.json` であり、上表はその写しにあたる。`flows/` はリポジトリ本体のパスで、配布パッケージでは `<plugin root>/runners/github-action/dist/flows/` にある
 - 起動 trigger 列の正本は同じ `flows/entry-map.json` の `triggers` である（#2054 PR-1）。trigger は host 名を持たない中立の工程イベント名であり、`after-change` は入口を起動しない（`entries: []`）ため上表に行を持たない
 - QA の 2 入口（`review-qa-only` / `review-qa`）はどの trigger からも起動されないため、起動 trigger 列を `—` とする
 - QA の 2 入口は Beta である（ADR-017 D6）。QA の完了判定（`evaluate-completion`）が動くのは、`river run` に `--qa-evidence` と `--qa-audit-output` を付け、`--entry` でこの入口を指定したときだけである。それ以外の入口では判定は動かない。`river review plan` / `river review exec` の `--entry` は pin を記録するだけである。GitHub Action は `river run` を実行するが、QA の入力（`--qa-evidence` / `--qa-audit-output` / `--entry`）を渡さないので、判定は動かない（`entry` を指定した Action は `river review plan --plan-only` を実行する）。`review-qa-only` はコードレビューを行わない

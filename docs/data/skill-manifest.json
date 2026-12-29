@@ -624,7 +624,7 @@
     {
       "id": "river-review",
       "path": "skills/agent-skills/river-review",
-      "checksum": "sha256:e843d856236f43af81c8439e4ce05b2262f7856a65aa5e7aea8b39b25337f192",
+      "checksum": "sha256:2667b829c6ed6e762b96d4e644d375b0a7530fd5df0ec2b17eeb1d27e1df8a12",
       "files": 11
     },
     {
@@ -666,7 +666,7 @@
     {
       "id": "river-review-security-audit",
       "path": "skills/agent-skills/river-review-security-audit",
-      "checksum": "sha256:b38ae14b5dbc1805203759733087d3d8cb4b3aedb6668c48a614d9247178a35a",
+      "checksum": "sha256:496b7068cedaa9bded9066b9ea3cff66c92c8c79f4c317a68f5f0643e7bef78f",
       "files": 2
     },
     {
