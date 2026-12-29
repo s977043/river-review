@@ -102,6 +102,12 @@ account before write ops") deterministic.
 
 1. Reads the PreToolUse stdin JSON and extracts `.tool_input.command`.
 2. Non-gh commands and `gh auth ...` exit 0 immediately (no gh call).
+   Quoted text and `#` comments are masked before the search for a `gh` word,
+   so `git commit -m "... gh pr merge ..."` and `grep "gh pr create" docs/` are
+   not gh calls. Code inside `"$( ... )"` is not masked. If the quotes do not
+   balance, the unmasked command is searched instead. Known limitation: a gh
+   call inside an interpreter string (`bash -c "cd x && gh pr merge 1"`) is not
+   detected.
 3. The command is split into gh calls (segments). A segment that explicitly
    names another owner — the `--repo`/`-R owner/repo` value, or a
    `repos/<owner>/` endpoint as the first positional argument of `gh api` — is
