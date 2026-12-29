@@ -71,7 +71,7 @@ codex plugin add river-review@river-review-marketplace
 
 hook の動作条件は [更新・無効化・アンインストール](https://river-review.the3396.com/guides/plugin/update-and-uninstall/)、レビュー対象の条件は [プラグインを導入する](https://river-review.the3396.com/guides/plugin/install/) を参照してください。
 
-実際に動かした記録は [v1.151.0 の初回実走の記録](docs/evidence/first-run-v1.151.0/README.md) にあります。最小の fixture を作るスクリプト、実測の出力、版と実行条件、確かめていない範囲を載せています。Claude Code で各ケースを 1 回ずつ試した記録で、マーケットプレイス経由の導入と Codex での実走は含みません。
+実際に動かした記録は [v1.151.0 の初回実走の記録](docs/evidence/first-run-v1.151.0/README.md) にあります。最小の fixture を作るスクリプト、実測の出力、版と実行条件、確かめていない範囲を載せています。各ケースを 1 回ずつ試した記録です（Gate 0 は同梱 CLI のオフライン実行、ほかは Claude Code）。マーケットプレイス経由の導入と Codex での実走は含みません。
 
 <!-- x-release-please-start-version -->
 

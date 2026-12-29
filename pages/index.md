@@ -24,7 +24,7 @@ flowchart LR
 **PR 前にローカルでノイズを落とし、PR 後にチーム共通の基準で再確認する。**  
 AI は findings と判断材料を出し、GO / NO-GO や最終承認は人間・呼び出し側が担います。
 
-- **まず 5 分で試す**: [クイックスタート](./guides/quickstart.md)
+- **まず試す**: [クイックスタート](./guides/quickstart.md)
 - **既存のレビュー観点から始める**: [Starter Cookbook](./guides/starter-cookbook.md)
 - **OSSの開発・貢献方針を知る**: [実践進化方針](./guides/governance/practice-evolution.md)
 - **PR 前 + PR 後の 2 段構えで運用する**: [2 段構えレビューゲート](./guides/two-stage-review-gate.md)

@@ -23,7 +23,7 @@ flowchart LR
 **Remove noise locally before the PR, then re-check the PR with shared team standards.**  
 AI produces findings and decision inputs; the caller or a human keeps ownership of GO / NO-GO and final approval.
 
-- **Try River Review in five minutes**: [Quickstart](./guides/quickstart.en.md)
+- **Try River Review**: [Quickstart](./guides/quickstart.en.md)
 - **Start from reusable review knowledge**: [Starter Cookbook](./guides/starter-cookbook.en.md)
 - **Run the pre-PR + post-PR two-stage pattern**: [Two-stage review gate](./guides/two-stage-review-gate.en.md)
 - **Compare with other AI review tools**: [AI code review comparison](/comparison/ai-code-review-tools-en/)
