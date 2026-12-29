@@ -11765,8 +11765,8 @@ const esm_path = {
     win32: { sep: '\\' },
     posix: { sep: '/' },
 };
-const sep = defaultPlatform === 'win32' ? esm_path.win32.sep : esm_path.posix.sep;
-minimatch.sep = sep;
+const esm_sep = defaultPlatform === 'win32' ? esm_path.win32.sep : esm_path.posix.sep;
+minimatch.sep = esm_sep;
 const GLOBSTAR = Symbol('globstar **');
 minimatch.GLOBSTAR = GLOBSTAR;
 const filter = (pattern, options) => {
@@ -14241,10 +14241,15 @@ function codeForSchemaError(error) {
   return 'QA_EVIDENCE_MALFORMED';
 }
 
+// §3.5: the code points HFS+ ignores when it compares file names, so a name holding one can still
+// open the file without it.
+const HFS_IGNORED = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
+const comparablePath = (path) => promotion_candidates_nfc(path.replace(HFS_IGNORED, ''));
+
 /** §3.5: true when the relative artifact path must be rejected before any read. */
 function isArtifactPathRejected(path) {
   if (typeof path !== 'string' || path === '') return true;
-  const normalized = promotion_candidates_nfc(path);
+  const normalized = comparablePath(path);
   if (normalized.startsWith('/') || normalized.includes('\\') || normalized.includes('\0')) {
     return true;
   }
@@ -14779,6 +14784,31 @@ function aliasIdsInCopy(original, redactedCopy, outId) {
   return copy;
 }
 
+// Stands in for a restricted artifact's path in `revision.changedFiles` (§3.5).
+const RESTRICTED_FILE = '<restricted-artifact>';
+
+// Case is folded because the volume may ignore it (upper case first, so `ß` meets `ss` as on APFS).
+const fileKey = (path) => comparablePath(path.split(sep).join('/')).toUpperCase().toLowerCase();
+
+/** The `fileKey` of the repository file a ref names, or null when the roots do not tell. */
+function repositoryFileKey(ref, roots) {
+  if (ref.root === 'repository') return fileKey(ref.path);
+  if (!roots?.repository || !roots.artifacts) return null;
+  const repository = `${fileKey(roots.repository)}/`;
+  const file = fileKey(join(roots.artifacts, ref.path));
+  return file.startsWith(repository) ? file.slice(repository.length) : null;
+}
+
+/** The real path of `dir`; the missing end of a path that no longer exists is kept as given. */
+async function realpathOfExisting(dir) {
+  try {
+    return await realpath(dir);
+  } catch {
+    const parent = dirname(dir);
+    return parent === dir ? dir : join(await realpathOfExisting(parent), basename(dir));
+  }
+}
+
 /**
  * Stage 5 (§5) and the projection (§8.1). Pure.
  *
@@ -14790,6 +14820,8 @@ function aliasIdsInCopy(original, redactedCopy, outId) {
  * @param {string} [input.independence] - only `known` satisfies §5 condition 8
  * @param {Iterable<string>} [input.trustedSourceIds] - artifact ids the host found in a trusted tree
  * @param {(text: string) => { text: string, count: number }} [input.redact] - for `changedFiles`
+ * @param {{ repository?: string, artifacts?: string }} [input.roots] - real paths; they tell which
+ *   changed file an `artifacts` ref names when that root lies inside the repository
  */
 function judgeQaEvidence({
   checked,
@@ -14799,6 +14831,7 @@ function judgeQaEvidence({
   independence = PRODUCTION_INDEPENDENCE,
   trustedSourceIds = [],
   redact = defaultRedact,
+  roots,
 }) {
   const projectionFor = (verified) =>
     population.determined
@@ -14920,11 +14953,14 @@ function judgeQaEvidence({
     }
     return entry;
   });
+  const restrictedFiles = new Set(
+    refs.filter((ref) => ref.sensitivity !== 'public').map((ref) => repositoryFileKey(ref, roots))
+  );
   let changedFiles;
   try {
     changedFiles = asArray(observed?.changedFiles)
       .filter((file) => typeof file === 'string')
-      .map((file) => redact(file).text);
+      .map((file) => (restrictedFiles.has(fileKey(file)) ? RESTRICTED_FILE : redact(file).text));
   } catch {
     changedFiles = null;
   }
@@ -14974,6 +15010,10 @@ async function evaluateQaEvidence({
   const artifactResolutions = checked.accepted
     ? await resolveQaArtifacts(checked.evidence.artifacts?.refs, { roots, limits, onBeforeOpen })
     : new Map();
+  const realRoots = {};
+  for (const [name, dir] of Object.entries(roots ?? {})) {
+    if (typeof dir === 'string') realRoots[name] = await realpathOfExisting(dir);
+  }
   return judgeQaEvidence({
     checked,
     population: settled,
@@ -14981,6 +15021,7 @@ async function evaluateQaEvidence({
     artifactResolutions,
     independence,
     trustedSourceIds,
+    roots: realRoots,
     ...(redact ? { redact } : {}),
   });
 }

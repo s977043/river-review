@@ -576,6 +576,7 @@ node "<plugin root>/scripts/plugin-river.mjs" run . \
 - `globalReasonCodes`: reasons that apply to the whole evidence (such as `QA_AC_POPULATION_UNKNOWN`).
 - `skillFindings`: added only when a skill that reads `qaEvidence` finished reading the evidence. A run that calls no LLM, such as `--dry-run`, has no such field.
 - The audit result can replace a long path or similar text with `<REDACTED:highEntropy>` because it looks like a secret. The `security.redact.allowlist` setting does not prevent this. Your own evidence file is not rewritten.
+- `<restricted-artifact>` in `revision.changedFiles` means that a `restricted` artifact has an uncommitted change. Use `git status` to see which file it is.
 
 ### Completion assessment (stderr and `--qa-completion-output`)
 
