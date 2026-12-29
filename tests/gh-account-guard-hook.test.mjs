@@ -322,6 +322,49 @@ test('gh api with explicit GET is treated as read', () => {
   assert.match(r.stderr, /WARNING/);
 });
 
+test('gh text inside quotes or a comment is not a gh call', () => {
+  for (const cmd of [
+    'git commit -m "docs: explain the gh pr merge steps"',
+    'grep -rn "gh pr create" docs/',
+    "echo 'run gh issue create --title t'",
+    'rg -n "gh api repos/s977043/river-review/issues -X PUT" .',
+    'echo done # gh pr merge 1',
+    'git commit -m "first line\nthen gh pr merge 1"',
+  ]) {
+    const r = runHook(cmd, { login: 'kominem-unilabo', switchExit: 1 });
+    assert.equal(r.status, 0, cmd);
+    assert.equal(r.calls, '', cmd);
+  }
+});
+
+test('a real gh write next to or inside quoted text stays guarded', () => {
+  for (const cmd of [
+    'URL="$(gh pr create --fill)"',
+    'echo "$(gh pr merge 1 --squash)"',
+    'X="$(echo "$(gh pr merge 1)")"',
+    'gh pr create --title "use gh pr view" --body "x"',
+    'echo "it is done" && gh pr merge 1',
+    "echo 'a' ; gh pr merge 1",
+    'git commit -m "first line\nsecond line"\ngh pr create --fill',
+    'echo "unterminated && gh pr merge 1',
+    "echo it's && gh pr merge 1",
+  ]) {
+    const r = runHook(cmd, { login: 'kominem-unilabo', switchExit: 1 });
+    assert.equal(r.status, 2, cmd);
+    assert.match(r.stderr, /BLOCKED/, cmd);
+  }
+});
+
+// 既知の限界: 引用符の中はデータとして扱うので、インタプリタに渡す文字列の中の gh は検出しない。
+test('gh inside an interpreter string is not detected (known limitation)', () => {
+  const r = runHook('bash -c "cd x && gh pr merge 1"', {
+    login: 'kominem-unilabo',
+    switchExit: 1,
+  });
+  assert.equal(r.status, 0);
+  assert.equal(r.calls, '');
+});
+
 test('empty or malformed stdin payload passes', () => {
   for (const input of ['', '{not json']) {
     const res = spawnSync('bash', [HOOK], {
