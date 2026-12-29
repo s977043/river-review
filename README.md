@@ -59,7 +59,7 @@ codex plugin add river-review@river-review-marketplace
 
 通常のプラグイン利用では、**River Review 専用の LLM API キーは不要**です。GitHub Actions や standalone `river run` のヘッドレス実行では、設定した LLM プロバイダーの API キーが必要です。
 
-導入手順の詳細は [プラグインを導入する](https://river-review.the3396.com/guides/plugin/install/)、GitHub Actions 設定は [5分クイックスタート](https://river-review.the3396.com/guides/quickstart/) を参照してください。npm パッケージの公開は配布方針に含まれず、リポジトリ内の開発用 CLI は `npm run river -- ...` で実行します。
+導入手順の詳細は [プラグインを導入する](https://river-review.the3396.com/guides/plugin/install/)、GitHub Actions 設定は [クイックスタート](https://river-review.the3396.com/guides/quickstart/) を参照してください。npm パッケージの公開は配布方針に含まれず、リポジトリ内の開発用 CLI は `npm run river -- ...` で実行します。
 
 導入前に確認すること（Claude Code 版）:
 
@@ -70,6 +70,8 @@ codex plugin add river-review@river-review-marketplace
 - **`/river-review:review-local` の対象**: 追跡中のファイルの未コミットの変更である。未追跡のファイルは `git add` するまで対象外になる。未コミットの変更が無いときだけ、`git fetch` を実行してから `origin/<デフォルトブランチ>...HEAD` の差分を対象にする。
 
 hook の動作条件は [更新・無効化・アンインストール](https://river-review.the3396.com/guides/plugin/update-and-uninstall/)、レビュー対象の条件は [プラグインを導入する](https://river-review.the3396.com/guides/plugin/install/) を参照してください。
+
+実際に動かした記録は [v1.151.0 の初回実走の記録](docs/evidence/first-run-v1.151.0/README.md) にあります。最小の fixture を作るスクリプト、実測の出力、版と実行条件、確かめていない範囲を載せています。各ケースを 1 回ずつ試した記録です（Gate 0 は同梱 CLI のオフライン実行、ほかは Claude Code）。マーケットプレイス経由の導入と Codex での実走は含みません。観測が期待どおりだったかの判定は AI の一次判定で、一部は未判定です。人による確認はまだです。v1.151.0 より後の版では再実走していません。
 
 <!-- x-release-please-start-version -->
 

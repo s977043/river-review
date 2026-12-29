@@ -59,7 +59,7 @@ Start a new Codex session in that repository and ask “Use `$river-review:river
 
 Normal plugin usage **does not need an additional River Review LLM API key**. Headless GitHub Actions and standalone `river run` require a configured LLM provider API key.
 
-For installation options and pinning, see [Install the plugin](https://river-review.the3396.com/guides/plugin/install.en/); for GitHub Actions setup, see the [five-minute Quickstart](https://river-review.the3396.com/guides/quickstart.en/). River Review is distributed via plugins and GitHub Actions, not npm publication. Contributors can run the in-repo CLI with `npm run river -- ...`.
+For installation options and pinning, see [Install the plugin](https://river-review.the3396.com/guides/plugin/install.en/); for GitHub Actions setup, see the [Quickstart](https://river-review.the3396.com/guides/quickstart.en/). River Review is distributed via plugins and GitHub Actions, not npm publication. Contributors can run the in-repo CLI with `npm run river -- ...`.
 
 Before you install (Claude Code plugin):
 
@@ -70,6 +70,8 @@ Before you install (Claude Code plugin):
 - **What `/river-review:review-local` reviews**: uncommitted changes to tracked files. Untracked files are excluded until you `git add` them. Only when nothing is uncommitted, it runs `git fetch` and then reviews the diff of `origin/<default branch>...HEAD`.
 
 For the conditions under which the hooks run, see [Update, disable, and uninstall](https://river-review.the3396.com/guides/plugin/update-and-uninstall.en/); for the review target, see [Install the plugin](https://river-review.the3396.com/guides/plugin/install.en/).
+
+A record of an actual run is in [First-run record for v1.151.0](docs/evidence/first-run-v1.151.0/README.md) (Japanese). It has the scripts that build the minimal fixtures, the observed output, the version and run conditions, and what was not checked. Each case was run once: Gate 0 with the bundled CLI offline, the others in Claude Code. Installing from the marketplace and running in Codex are not covered. Whether each observation matched the expectation is an AI agent's first-pass judgment, and some cases are still undecided. No person has confirmed these judgments yet. The run has not been repeated on versions after v1.151.0.
 
 <!-- x-release-please-start-version -->
 

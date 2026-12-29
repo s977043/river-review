@@ -4,7 +4,7 @@ River Review を最小構成で試すなら、**まずローカルの AI エー�
 
 Claude Code または Codex にログインします。Git リポジトリで追跡中のファイルを編集し、`git diff` で差分を確認してください。スラッシュコマンドは Claude Code 内で、`codex plugin` はターミナルで実行します。
 
-## Path A: Claude Code で 5 分で試す（推奨）
+## Path A: Claude Code で試す（推奨）
 
 導入手順の詳細（ターミナルからの導入、Codex、版の固定）は [プラグインを導入する](./plugin/install.md) にまとめています。
 

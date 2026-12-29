@@ -4,7 +4,7 @@ The shortest way to try River Review is to **start from a local AI agent**. You 
 
 Sign in to Claude Code or Codex. In a Git repository, edit a tracked file and check the changes with `git diff`. Run slash commands inside Claude Code and `codex plugin` commands in your terminal.
 
-## Path A: Try with Claude Code in five minutes (recommended)
+## Path A: Try with Claude Code (recommended)
 
 Full install details (terminal install, Codex, version pinning) are in [Install the plugin](./plugin/install.en.md).
 
