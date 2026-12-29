@@ -37,6 +37,8 @@ git log --format='%s' <from>..<to> | grep -oE '\(#[0-9]+\)$' | tr -d '(#)' | sor
 
 Agent ツールで 3 本を **1 メッセージで同時に**起動する。`subagent_type: general-purpose`、全て**読み取り専用**の指示で走らせる。各 agent に渡すプロンプトは、下の「共通規律」ブロックの後ろに視点別ブロックを 1 つ足したものである。共通規律は 3 本とも省略せず全文入れる。
 
+並列の 3 本が行うのは、読解と、使い捨て repo での CLI 実行までである。`npm ci` / `npm test` / `npm run build:action` を要する確認（変異注入、dist の再現）は 3 本には実行させず、「実行依頼」として出力させ、Step 2.5 の 1 本がまとめて直列に実行する。3 本が各自の worktree で同時に `npm ci` と `npm test` を走らせると、メモリが逼迫して background task が kill されるためである（次節の記録）。
+
 #### 3 本が同時に立ち上がらないとき: Codex CLI で直列に回す
 
 並列起動は失敗する日がある。2026-09-04 から 09-08 までの 5 日連続で、メモリ逼迫による background task の kill とレート上限がログに残っている。**視点を減らして 2 本で済ませてはならない**（後掲「禁止事項」）。並列が通らないなら、同じプロンプトを Codex CLI へ渡して 1 本ずつ直列に回す。
@@ -53,7 +55,7 @@ EOF
 cat "$R/common.txt" "$R/pa-body.txt" > "$R/pa.txt"
 ```
 
-各視点はこの形で起動する。`--sandbox workspace-write` は変異注入（規律 3）に要る。
+各視点はこの形で起動する。`--sandbox workspace-write` は Step 2.5 の変異注入に要る（並列の 3 視点は `--sandbox read-only` でよい）。
 
 ```bash
 export PATH=/opt/homebrew/opt/node@22/bin:$PATH
@@ -64,7 +66,7 @@ codex exec -C "$R/wt" --sandbox workspace-write --skip-git-repo-check - < "$R/pa
 
 - **Codex のサンドボックスはネットワークを持たない。** `npm ci` は `ENOTCACHED` で落ちるので、起動前にオーガナイザーが worktree で `npm ci` を済ませておく。
 - **Codex は commit できない**（`index.lock` が拒否される）。finding に基づく修正 PR はオーガナイザーが作る。
-- 3 本が終わったら `git worktree remove --force "$R/wt"` で撤去する。
+- 3 本と Step 2.5 が終わったら `git worktree remove --force "$R/wt"` で撤去する。
 - 直列で回した事実と、その理由（並列が落ちた／レート上限）を報告に書く。
 
 #### 共通規律（3 本すべてのプロンプト冒頭に貼る）
@@ -81,21 +83,17 @@ codex exec -C "$R/wt" --sandbox workspace-write --skip-git-repo-check - < "$R/pa
 2. CLI（`node src/cli.mjs` / `river`）を実行するときは、必ず `mktemp -d` で作った使い捨て git repo の中で行う。
    `skills import` / `feedback add` / `suppression add` は作業ツリーへファイルを書くため、対象リポジトリ内で実行してはならない。
    使い捨て repo の作り方: `d=$(mktemp -d) && cd "$d" && git init -q && git commit -q --allow-empty -m init`
-3. 変異注入（既存テストの検出力を測るために実装を一時的に壊す）を行う場合は、
-   `git worktree add --detach <mktemp -d の path> <to>` で自分専用の worktree を作り、その中だけで行う。
-   終了前に `git worktree remove --force <path>` で必ず消す。対象リポジトリ本体の作業ツリーには一切触れない。
-   その worktree で `npm test` や `npm run build:action` を走らせるなら、`node_modules` は
-   **その worktree の中で `npm ci` して用意する**。対象リポジトリの `node_modules` を symlink してはならない。
-   親の `node_modules` はレビュー対象の版の lockfile と一致している保証が無く、`npm run build:action` の
-   出力が committed dist とズレて「dist が再現しない」という偽の finding になる（2026-09-07、v1.104.0 の
-   範囲レビューで視点 B が major として報告し、隔離 worktree の `npm ci` 後は
-   `git diff --exit-code runners/github-action/dist/` が exit 0 で再現したため反証した）。
+3. `npm ci` / `npm test` / `npm run build:action` を自分では実行しない。変異注入（既存テストの検出力を測るために
+   実装を一時的に壊す）や dist の再現で確かめたいことは、出力の「実行依頼」節に 1 件ずつ書く。
+   別の agent が 1 本で直列に実行する。書く内容: 壊す箇所の `file:line` と壊し方 / 走らせるコマンド /
+   期待する結果（赤くなるはず、差分が出ないはず など）/ 外れた場合に何が言えるか。
 4. 破棄系 git コマンド（`reset --hard` / `checkout -- <file>` / `clean` / `stash drop` / `push --force`）と `rm -rf` を対象リポジトリで実行しない。
 5. 修正は提案に留める。ファイル編集・commit・push・issue / PR コメントの投稿を行わない。
 6. 差分に無いコードへの推測、一般論だけの指摘、範囲の目的と無関係な指摘は書かない。
-7. 出力は 1500 tokens 以内。次の 3 節で構成する:
+7. 出力は次の 4 節で構成する。探索の経過は書かず、結論と再現に要る情報だけを残す:
    - 判定: PASS / FINDINGS（blocker・major・minor の件数）
    - finding: 1 件ごとに「重大度 / file:line / 再現手順（実行したコマンドと出力の要点、exit code）/ 提案」
+   - 実行依頼: 規律 3 の形式で 1 件ずつ。無ければ「なし」
    - no-finding の根拠: 調べたが問題なしと判断した箇所を、確認方法つきで箇条書き
 8. 途中で副作用（意図しない書き込み、前提の誤り）を起こしたら、隠さず出力末尾の「規律違反の自己申告」に書く。
 ```
@@ -110,8 +108,8 @@ codex exec -C "$R/wt" --sandbox workspace-write --skip-git-repo-check - < "$R/pa
 - SSoT の二重実装: 既存の SSoT（CLAUDE.md「Import the SSoT, never re-derive it」の一覧、およびこの範囲で新設された関数）と
   同じ知識を別の場所に手書きしていないか。例: ある関数が返す候補列を、エラーメッセージや doc が独自の順序で書き直している。
 - 境界条件: 空入力・空白のみ・NFC 未正規化・先頭ハイフン・引数の前後順など、この範囲の変更が新たに受け付けた入力の端。
-- 変異注入: この範囲で追加・変更されたテストが実装の変化を本当に検出するか、規律 3 の worktree で実装を 1 箇所壊して
-  `npm test -- <対象テスト>` を走らせ、赤くなるかを確かめる。緑のままなら finding。
+- 変異注入: この範囲で追加・変更されたテストが実装の変化を本当に検出するかを確かめたい箇所を、規律 3 の「実行依頼」に書く
+  （実装を 1 箇所壊して `npm test -- <対象テスト>` が赤くなるか。緑のままなら finding）。
 ```
 
 #### 視点 B: 公開契約
@@ -127,7 +125,8 @@ codex exec -C "$R/wt" --sandbox workspace-write --skip-git-repo-check - < "$R/pa
 - semver: 契約の変更（受理範囲の縮小、出力の変更、既定値の変更）が Conventional Commits の type（fix / feat / BREAKING）と釣り合っているか。
 - 移行情報: CHANGELOG.md と `gh release view <tag>` の本文に、利用者が知るべき変更が漏れていないか。
 - bilingual parity: ja と en の該当ページ（`pages/**` と `pages/i18n/**` または `*.en.md`）で主張が一致しているか。
-- GitHub Action 経路: `runners/github-action/` を経由したときも同じ契約が成り立つか（dist の再ビルド漏れを含む）。
+- GitHub Action 経路: `runners/github-action/` を経由したときも同じ契約が成り立つか。dist の再ビルド漏れを疑うなら、
+  規律 3 の「実行依頼」に書く（`npm run build:action` の後に `git diff --exit-code runners/github-action/dist/` が exit 0 か）。
 - `.claude/commands/*.md` / `docs/**` に書かれた手順で、この範囲で挙動が変わったコマンドを使うものがあれば、
   その手順を実行して文書どおりの結果になるか確かめる（例: jq のフィルタが新しい入力形を落とさないか）。
 ```
@@ -143,13 +142,42 @@ codex exec -C "$R/wt" --sandbox workspace-write --skip-git-repo-check - < "$R/pa
   fixture ではなく実リポジトリのファイルや `git log` の結果を期待値にしていると、無関係な変更で落ちるか、逆に何も検出しない。
 - 1 層内側を呼ぶテスト: テスト名は配線（CLI → ハンドラ → ライブラリ）を検査しているように読めるのに、
   実際にはライブラリ関数を直接呼んでいて、配線層（オプションの受け渡し、既定値の適用）が無検査になっていないか。
-  疑わしければ規律 3 の worktree で配線層を 1 箇所壊し、テストが緑のままか確かめる。
+  疑わしければ規律 3 の「実行依頼」に書く（配線層を 1 箇所壊し、テストが緑のままか）。
 - テストの pin 範囲: `tests/cli-usage-error-exit-codes.test.mjs` のような「受理形 / 拒否形」の pin に、
   この範囲で受理・拒否が変わった入力形の行が追加されているか（CLAUDE.md「Check what the previous change pinned」）。
 - 設計: 新設した関数の責務が既存モジュールと重なっていないか、エラーメッセージが実装の内部事情を利用者に押し付けていないか。
 ```
 
-3 本が返ったら、各出力末尾の「規律違反の自己申告」を先に読む。副作用の申告があれば `git status --short` で対象リポジトリの作業ツリーが汚れていないかを確認してから Step 3 に進む。
+3 本が返ったら、各出力末尾の「規律違反の自己申告」を先に読む。副作用の申告があれば `git status --short` で対象リポジトリの作業ツリーが汚れていないかを確認してから Step 2.5 に進む。
+
+### Step 2.5. 実行依頼の直列実行
+
+3 本の「実行依頼」を 1 つの一覧にまとめ、同じ箇所を指すものは 1 件に畳む。一覧が空ならこの Step を飛ばす。1 件以上あれば、Agent ツールで 1 本だけ起動し（`subagent_type: general-purpose`）、次のプロンプトの後ろに一覧を貼って渡す。**並列にはしない。**
+
+```text
+あなたは変異注入の実行 agent です。対象リポジトリ: <repo path>。レビュー対象: git 範囲 <from>..<to>。
+下の「実行依頼」を 1 件ずつ、順番に実行して結果を報告する。
+
+## 規律（厳守）
+1. `git worktree add --detach <mktemp -d の path> <to>` で専用の worktree を 1 つ作り、すべてその中で行う。
+   対象リポジトリ本体の作業ツリーには一切触れない。終了前に `git worktree remove --force <path>` で必ず消す。
+2. `node_modules` は**その worktree の中で `npm ci` を 1 回実行して用意する**。対象リポジトリの `node_modules` を
+   symlink してはならない。親の `node_modules` はレビュー対象の版の lockfile と一致している保証が無く、
+   `npm run build:action` の出力が committed dist とズレて「dist が再現しない」という偽の finding になる
+   （2026-09-07、v1.104.0 の範囲レビューで視点 B が major として報告し、隔離 worktree の `npm ci` 後は
+   `git diff --exit-code runners/github-action/dist/` が exit 0 で再現したため反証した）。
+3. `npm test` / `npm run build:action` は 1 つずつ実行する。同時に 2 つ走らせない。
+4. 1 件ごとに、壊した箇所を `git checkout -- <file>`（worktree の中だけ）で戻してから次へ進む。
+5. exit code はパイプを外して測り、転記する。
+6. 依頼に無い変異は足さない。commit・push・issue / PR コメントの投稿を行わない。
+7. 出力は 1 件ごとに「依頼の要約 / 実行したコマンド / exit code と出力の要点 / 期待どおりか / 期待と違うなら finding の重大度案」。
+   途中で副作用を起こしたら、隠さず末尾の「規律違反の自己申告」に書く。
+
+## 実行依頼
+<3 本の実行依頼をまとめた一覧>
+```
+
+返ってきたら、期待と違った件を finding として Step 3 の表に加える（視点の列には依頼を出した視点を書く）。
 
 ### Step 3. 統合と再現
 
@@ -193,7 +221,7 @@ Step 2 の自己申告、または Step 3 の再現中に見つけたワーカ�
 
 ### A. PASS
 
-条件: 3 本とも FINDINGS が 0 件、または全 finding をオーガナイザーが反証した。
+条件: 3 本とも FINDINGS が 0 件で Step 2.5 に期待と違う結果が無い、または全 finding をオーガナイザーが反証した。
 
 対応: 3 本の「no-finding の根拠」を要約して報告する。反証した finding があれば、その反証手順も残す。
 
@@ -207,6 +235,7 @@ Step 2 の自己申告、または Step 3 の再現中に見つけたワーカ�
 
 - 3 視点のいずれかを省略してはならない。2 回の実走（v1.99.2 / v1.99.3 の範囲）で major を出したのはいずれも視点 B であり、視点を減らすと再現性が落ちる
 - 共通規律を省いたプロンプトで agent を起動してはならない（省いた 1 回目の実走で、読み取り専用のはずの agent が `skills import` により作業ツリーへ 141 件書き込んだ）
+- 並列の 3 本に `npm ci` / `npm test` / `npm run build:action` を実行させてはならない。これらは Step 2.5 の 1 本が直列に行う
 - agent の finding を再現せずに disposition 表へ載せてはならない
 - 本コマンドから issue 作成・PR 作成・コメント投稿を行ってはならない。起動した agent にも行わせない
 - 範囲に無い変更への指摘を採用してはならない
