@@ -460,6 +460,69 @@ pytest tests/test_login.py -o junit_suite_name=test_login --junit-xml=junit-logi
 
 この場合の照合キーは `test_login > <テスト名>` です。1 回の変換が読むレポートは 1 つなので、証拠もレポートごとに分かれます。
 
+### CI の JUnit XML を使う
+
+手元でテストを実行できないときは、GitHub Actions が出した JUnit XML を取得して証拠にできます。CI のログからテストの結果を書き写して JUnit XML を作ることはしません。
+
+**テストしたコミットを確かめる**: `pull_request` で動く CI は、既定では PR の head ではなく、head をベースブランチに合わせたマージコミットをテストします。`gh` や画面に出る head の SHA は、テストしたコミットとは別です。その SHA を `--revision` に書くと、テストしていないコミットの証拠になります。
+
+そこで、PR の head を checkout してテストし、記録と JUnit XML を 1 つの成果物に保存する job を用意します。次は pytest の例です。
+
+```yaml
+steps:
+  - uses: actions/checkout@v7
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+  # ここで Python と依存パッケージをインストールする
+  - name: Test
+    run: |
+      mkdir -p qa-ci
+      git rev-parse HEAD > qa-ci/revision.txt
+      date -u +%Y-%m-%dT%H:%M:%SZ > qa-ci/started-at.txt
+      set +e
+      pytest --junit-xml=qa-ci/junit.xml
+      code=$?
+      echo "$code" > qa-ci/exit-code.txt
+      exit "$code"
+  - uses: actions/upload-artifact@v7
+    if: ${{ !cancelled() }}
+    with:
+      name: qa-junit
+      path: qa-ci/
+```
+
+- `ref` を指定した job は、ベースブランチと合わせた状態をテストしない。その確認が要るなら、既定の checkout の job も残す
+- `pull_request_target` の workflow では使わない。PR のコードを、書き込み権限や secrets のある環境で実行するおそれがある
+- matrix の job では、成果物の名前を `qa-junit-<OS 名>` のように job ごとに変える
+- `started-at.txt` はテストの直前に、`exit-code.txt` はテストコマンドの直後に書く。後から推測で補わない
+
+CI が終わったら、PR の head を checkout した作業ツリーで取得します。`-D` には、リポジトリの外の新しいディレクトリを指定します。
+
+```bash
+gh run list --workflow <workflow-file> --commit "$(git rev-parse HEAD)" \
+  --json databaseId,event,attempt,createdAt,conclusion
+gh run download <run-id> -n qa-junit -D ../qa-ci &&
+  diff <(git rev-parse HEAD) ../qa-ci/revision.txt
+```
+
+取得が成功し、`diff` が何も出力しなければ、テストしたコミットは手元の HEAD と同じです。違うときは、その成果物を使いません。`junit.xml` が無ければ、テストが結果を出す前に止まっています。CI のログで原因を確かめて直します。
+
+成功した実行だけを選ばないでください。同じコミットで失敗した実行や、再実行（`attempt` が 2 以上）があれば、変換した証拠に、失敗した試行も含めて `startedAt` の古い順に書き足します。記録を取得できない試行は、そのことを `gaps.items` に書きます。試行を省いても、監査では見つけられません。
+
+変換は次のとおりです。`--command`・`--runner`・`--os` は、workflow の内容に合わせて書き換えます。
+
+```bash
+node "<plugin root>/bundles/qa-evidence-from-junit/index.mjs" --map ./map.json \
+  --junit ../qa-ci/junit.xml --artifact-root artifacts --artifact-path junit.xml \
+  --repository owner/name --revision "$(cat ../qa-ci/revision.txt)" \
+  --started-at "$(cat ../qa-ci/started-at.txt)" --command 'pytest --junit-xml=qa-ci/junit.xml' \
+  --exit-code="$(cat ../qa-ci/exit-code.txt)" --runner pytest --os linux --output ./qa-evidence.json
+```
+
+監査では、[実行する](#実行する)のコマンドに `--qa-artifacts ../qa-ci` を加えます。`/river-review:qa` を使うときは、`--junit ../qa-ci/junit.xml` を渡し、開始時刻と終了コードはファイルの中の値を書きます。`--command`・`--runner`・`--os` も、上の変換と同じ値を渡します。
+
+CI が JUnit XML を保存していないときは、上のように保存する設定を足して CI を実行し直します。CI で成功した事実だけでは、どのテストが AC を確かめたか分からないので、証拠には書きません。CI の結果も利用者の申告として扱われ、verified には数えません。
+
 ## `/river-review:qa` でまとめて実行する（Claude Code）
 
 Claude Code では、証拠の作成から監査・完了判定・要約までを 1 つのコマンドで実行できます。テストは先に自分で実行し、JUnit XML を用意しておきます（コマンドはテストを実行しません）。
