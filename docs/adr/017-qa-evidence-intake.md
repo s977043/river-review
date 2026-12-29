@@ -198,6 +198,25 @@ Experimental の間は、予告なく形式を変えることがあります。
 Review Only の出力・Gate・終了コードは変えません。
 QA 証拠の渡し方（CLI の引数か、ファイルの規定位置か）は、入力の配線を行う PR で決めます。
 
+#### Stable へ上げる条件
+
+次の 5 つをすべて満たしたときに、Stable への昇格を別の PR で提案します。満たしても自動では上がらず、人が承認します。
+
+1. 監査結果のパスの表示と artifact のパスの拒否判定を直す PR #3256 と、変換器の `--skeleton` で `--map` を受け取る PR #3249 が、リリースに含まれている（置き換えた PR がある場合は、その PR を含む）
+2. 条件 1 を満たしたリリースの後、4 週間以上かつ 2 リリース以上の間、QA 証拠の schema と、証拠を受理・拒否する基準に、後方互換でない変更が入っていない。入った場合は、その変更を含むリリースから数え直す。受理する範囲を狭める変更は、セキュリティ修正でも数え直しの対象とする
+3. `pages/reference/stable-interfaces.md`（ja / en）に、次の 2 つが書かれている
+   - 受理する範囲を狭めるセキュリティ修正を、メジャーバンプの対象にするかどうか
+   - CLI 全体が Internal のまま、一部のフラグだけを Stable にするときの保証の範囲
+4. River Review のメンテナ以外の人が QA 証拠の監査を 1 回以上実行し、証拠が受理されて（`accepted: true`）監査結果ファイルが出力されている。あわせて、`review-qa` の entry を実際の変更で 1 回以上動かしている。どちらも、記録へのリンクを昇格の PR に載せる
+5. 次の 2 つの制限を、文書に書いた制限として Stable でも許容するか、先に解消するかを、人が決めている。先に解消すると決めた制限は、解消したリリースが出るまで、この条件を満たさない
+   - QA 証拠だけでは verified が常に 0 である
+   - artifact を読めるのは macOS 11 以降だけである（`docs/development/qa-evidence-contract.md` §3.5）
+
+最初に Stable の候補とするのは、QA 証拠の schema と、`--qa-evidence`・`--qa-artifacts`・`--qa-audit-output` の 3 つのフラグだけです。
+QA の entry、`--qa-completion-output`、`/river-review:qa` は Beta のまま、上で Experimental とした形式と skill は Experimental のままとします。
+
+上の 5 条件は、独立性を `unknown` 以外にするための前提（D5）とは別のものです。
+
 ## Ownership matrix
 
 | 責務                                           | Owner                                                  |
@@ -299,7 +318,7 @@ Claude Code と Codex の両方で使えるようにするため、手順 5 で�
 - 利用者が証拠を公開契約の形で出力する手間が増える。初版は verified が常に 0 なので、得られる価値（不足・stale・矛盾の指摘）がこの手間に見合わないおそれがある。必須欄の重さは手順 6 の PoC で手間を実測し、Experimental の範囲で見直す
 - 初版では独立性が常に `unknown` で、QA 証拠からは verified の AC が生まれない。得られるのは不足・矛盾・stale の指摘と残余リスクである
 - host が base 側の AC 一覧を渡す経路を配線するまでは、AC の母集団は信頼できず、件数の投影も行われない
-- 新しい公開 schema が 1 つ増え、Experimental から Stable へ昇格させる判断が後で必要になる
+- 新しい公開 schema が 1 つ増え、Experimental から Stable へ昇格させる判断が後で必要になる（条件は D6）
 
 ## Non-goals
 
