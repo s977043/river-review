@@ -82,7 +82,7 @@ Flow 文書は skill id を 1 つも持ちません。到達は Flow -> Agent ->
 | `review-task`   | `task-completion-review` |
 | `review-final`  | `final-review`           |
 
-入口 skill は新設せず、両 runtime で共有済みのエントリ skill（`skills/agent-skills/river-review/SKILL.md`）へ入口表を追記する形で配線します。エントリ skill は Flow id を引くだけであり、判断ロジックを持ちません。
+入口 skill は新設せず、両 runtime で共有済みのエントリ skill（`skills/agent-skills/river-review/SKILL.md`）から配線します。SKILL.md は入口名を挙げ、入口表は同じ skill の `references/FLOW_ENTRY.md` に置きます（入口名で依頼されたときだけ読むため）。エントリ skill は Flow id を引くだけであり、判断ロジックを持ちません。
 
 ## selection reason / provenance
 
