@@ -4,7 +4,7 @@ River Review を最小構成で試すなら、**まずローカルの AI エー�
 
 Claude Code または Codex にログインします。Git リポジトリで追跡中のファイルを編集し、`git diff` で差分を確認してください。スラッシュコマンドは Claude Code 内で、`codex plugin` はターミナルで実行します。
 
-## Path A: Claude Code で 5 分で試す（推奨）
+## Path A: Claude Code で試す（推奨）
 
 導入手順の詳細（ターミナルからの導入、Codex、版の固定）は [プラグインを導入する](./plugin/install.md) にまとめています。
 
@@ -32,6 +32,8 @@ Claude Code 版を入れると、ファイル編集の後に導入先プロジ�
 ```
 
 対象は追跡中のファイルの未コミットの変更で、未追跡のファイルは `git add` するまで対象外です。未コミットの変更が無いときの動作と通信は、[プラグインを導入する](./plugin/install.md) の「動作を確認する」で説明しています。
+
+v1.151.0 を使い捨てのリポジトリで動かしたときの入力、実測の出力、実行条件、確かめていない範囲は、[初回実走の記録](https://github.com/s977043/river-review/blob/main/docs/evidence/first-run-v1.151.0/README.md) にあります。
 
 より専門的な観点が必要なら、`river-review-security` / `river-review-performance` / `river-review-architecture` / `river-review-testing` などの同梱 Skill を利用できます。
 

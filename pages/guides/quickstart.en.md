@@ -4,7 +4,7 @@ The shortest way to try River Review is to **start from a local AI agent**. You 
 
 Sign in to Claude Code or Codex. In a Git repository, edit a tracked file and check the changes with `git diff`. Run slash commands inside Claude Code and `codex plugin` commands in your terminal.
 
-## Path A: Try with Claude Code in five minutes (recommended)
+## Path A: Try with Claude Code (recommended)
 
 Full install details (terminal install, Codex, version pinning) are in [Install the plugin](./plugin/install.en.md).
 
@@ -32,6 +32,8 @@ Pin the release tag available at the time when you need a reproducible installat
 ```
 
 The target is uncommitted changes to tracked files; untracked files are excluded until you `git add` them. For what happens, and what is contacted, when nothing is uncommitted, see "Check that it works" in [Install the plugin](./plugin/install.en.md).
+
+The inputs, observed output, run conditions, and what was not checked for a run of v1.151.0 in throwaway repositories are in the [first-run record](https://github.com/s977043/river-review/blob/main/docs/evidence/first-run-v1.151.0/README.md) (Japanese).
 
 For focused review, bundled Skills include `river-review-security`, `river-review-performance`, `river-review-architecture`, and `river-review-testing`.
 
