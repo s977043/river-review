@@ -11,7 +11,7 @@
 //   - the entry map resolves to a Flow id AND version that exists
 //   - the Review Intent artifact vocabulary is a subset of the Agent Contract
 //     `inputKind` vocabulary (#2014), not a parallel ledger
-//   - the SKILL.md entry table stays in sync with the entry map it declares SSoT
+//   - the FLOW_ENTRY.md entry table stays in sync with the entry map it declares SSoT
 //   - observe mode, lifted by one module (#2054 PR-3): `src/lib/flow-loader.mjs`
 //     is the ONLY runtime module that loads `flows/`, so adding these documents
 //     still cannot change an existing gate or decision. The scan behind that claim
@@ -41,7 +41,10 @@ const REPO_ROOT = resolve(HERE, '..');
 const FLOWS_DIR = resolve(REPO_ROOT, 'flows');
 const INTENTS_DIR = resolve(FLOWS_DIR, 'intents');
 const SCHEMAS_DIR = resolve(REPO_ROOT, 'schemas');
-const SKILL_MD = resolve(REPO_ROOT, 'skills/agent-skills/river-review/SKILL.md');
+const FLOW_ENTRY_MD = resolve(
+  REPO_ROOT,
+  'skills/agent-skills/river-review/references/FLOW_ENTRY.md'
+);
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
@@ -410,13 +413,13 @@ describe('flow entry map (#2016)', () => {
     assert.deepEqual(offenders, []);
   });
 
-  test('the SKILL.md entry table matches entry-map.json (SSoT sync)', () => {
-    // skills/agent-skills/river-review/SKILL.md declares entry-map.json as the
-    // SSoT and carries a copy of the table. Without this assertion the copy
-    // silently goes stale whenever the map changes.
-    const skillText = readFileSync(SKILL_MD, 'utf8');
+  test('the FLOW_ENTRY.md entry table matches entry-map.json (SSoT sync)', () => {
+    // skills/agent-skills/river-review/references/FLOW_ENTRY.md declares
+    // entry-map.json as the SSoT and carries a copy of the table. Without this
+    // assertion the copy silently goes stale whenever the map changes.
+    const skillText = readFileSync(FLOW_ENTRY_MD, 'utf8');
     const section = skillText.split(/^## /m).find((part) => part.startsWith('Flow Entry'));
-    assert.ok(section, 'SKILL.md has no "## Flow Entry" section');
+    assert.ok(section, 'FLOW_ENTRY.md has no "## Flow Entry" section');
 
     const table = {};
     for (const line of section.split('\n')) {
@@ -731,7 +734,7 @@ describe('observe mode (#2016)', () => {
 // reads it (the observe-mode test above stays the pin for that). What is
 // asserted here is what JSON Schema cannot state on its own — that every
 // resolved entry exists, that the evidence a trigger demands is the selected
-// Flow's own required input set, that the SKILL.md copy of the trigger column
+// Flow's own required input set, that the FLOW_ENTRY.md copy of the trigger column
 // stays in sync — plus the schema rejections the registry relies on, each
 // exercised by mutating a clone rather than by trusting the schema text.
 describe('trigger registry (#2054 PR-1)', () => {
@@ -985,10 +988,10 @@ describe('trigger registry (#2054 PR-1)', () => {
     );
   });
 
-  test('the SKILL.md trigger column matches entry-map.json triggers (SSoT sync)', () => {
-    const skillText = readFileSync(SKILL_MD, 'utf8');
+  test('the FLOW_ENTRY.md trigger column matches entry-map.json triggers (SSoT sync)', () => {
+    const skillText = readFileSync(FLOW_ENTRY_MD, 'utf8');
     const section = skillText.split(/^## /m).find((part) => part.startsWith('Flow Entry'));
-    assert.ok(section, 'SKILL.md has no "## Flow Entry" section');
+    assert.ok(section, 'FLOW_ENTRY.md has no "## Flow Entry" section');
 
     const table = {};
     for (const line of section.split('\n')) {

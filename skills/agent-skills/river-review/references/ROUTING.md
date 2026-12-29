@@ -85,7 +85,7 @@ repository / subsystem / bounded source surface を対象にした security audi
 
 判定は CLI の `review route` に任せ、パスの語を手で照合しない（語彙の正本は `src/lib/sensitive-code-paths.mjs` の `findSensitiveCodePaths`）。
 
-1. plugin root（SKILL.md「How to Invoke」の手順で求める）の `scripts/plugin-river.mjs` で、レビュー対象と同じ base を指定して次を実行する
+1. plugin root（[INVOCATION.md](./INVOCATION.md) の手順で求める）の `scripts/plugin-river.mjs` で、レビュー対象と同じ base を指定して次を実行する
 
    ```bash
    node <plugin root>/scripts/plugin-river.mjs review route --base <base> --format json
