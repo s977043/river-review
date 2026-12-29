@@ -689,7 +689,7 @@ export const DOC_ENUMERATION_SPECS = [
   },
   {
     id: 'repo-dev-commands-table',
-    doc: '.claude/commands/README.md',
+    doc: '.claude/commands-README.md',
     summary: 'repo-dev コマンド表の File 列',
     marker: '`Command | File | Purpose` 表',
     kind: 'names',
