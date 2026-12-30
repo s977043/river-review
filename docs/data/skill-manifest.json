@@ -624,8 +624,8 @@
     {
       "id": "river-review",
       "path": "skills/agent-skills/river-review",
-      "checksum": "sha256:70d12b5072dfbe12e77833baabe81ca752e5b5cd445bfa34391ea24b7454e703",
-      "files": 13
+      "checksum": "sha256:148717fb674c7532148f228797cf1eac623c89fbb552631fc76e7e0fc0d9c726",
+      "files": 14
     },
     {
       "id": "river-review-architecture",
