@@ -1,7 +1,7 @@
 // Experimental Host-only projection. Never imported by the CLI.
 import { createHash } from 'node:crypto';
 import { monitor } from './monitor.mjs';
-import { compareMutations } from './mutation.mjs';
+import { compareMutations, diagnose } from './mutation.mjs';
 
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const hex = (value, length) =>
@@ -25,7 +25,12 @@ function mutations(input) {
       )
         throw new Error('binding');
     }
-    return compareMutations(input.base.matrix, input.head.matrix);
+    const details = diagnose(input.base.matrix, input.head.matrix);
+    try {
+      return { ...compareMutations(input.base.matrix, input.head.matrix), details };
+    } catch {
+      return { unknown: 'INVESTIGATE', details };
+    }
   } catch {
     return { unknown: 'INVESTIGATE' };
   }
