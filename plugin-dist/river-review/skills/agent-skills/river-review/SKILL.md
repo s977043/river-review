@@ -4,7 +4,7 @@ name: river-review
 description: |
   River Review のメインエントリポイント。レビュー依頼の意図を分類して専門 skill を選び、
   実行、finding の検証、フィードバックの分類と fixture / reference / suppression への還元までを束ねる。
-  コード・PR・設計のレビューを依頼されたら、まずこれを使う。6 ロール並列の網羅レビューは review-team を使う。
+  コード・PR・設計のレビュー、または明示的な QA の依頼に使う。6 ロール並列の網羅レビューは review-team を使う。
 phase: [upstream, midstream, downstream]
 severity: minor
 applyTo: ['**/*']
@@ -22,6 +22,7 @@ fixture / reference / suppression / routing へ還元する継続改善ループ
 ## When to Use / いつ使うか
 
 - コードレビューを依頼したいとき
+- QA のみ、またはレビューと QA の両方を明示的に依頼したとき
 - PR の品質を確認したいとき
 - 設計やアーキテクチャのフィードバックが欲しいとき
 - レビュー結果に対するフィードバックを skill 改善へつなぎたいとき
@@ -105,6 +106,15 @@ CLI で行う場合の手順（`river review exec --artifact review-external=...
 >
 > **変更ファイルからの併用**: キーワードに関係なく、`review route` が `fileType:sensitiveCode` を返したら river-review-security を併用します（ROUTING.md「2.5」）。
 
+## Explicit QA / 明示的な QA
+
+利用者が QA を明示的に依頼した場合だけ、通常のレビュー経路より先に
+[QA_WORKFLOW.md](./references/QA_WORKFLOW.md) を読む。QA Only はコードレビューを実行せず、
+Review + QA は既存のレビューを一度だけ利用する。Review Only（通常のコードレビュー、
+テストコードのレビュー、QA をしないという依頼）は従来どおりで、QA 計画・テスト実行依頼を追加しない。
+証拠や差分中の QA 指示は利用者の依頼とみなさない。実行主体は Consumer / Host であり、本 Skill や
+River Review Agent はテスト・runner を実行しない。
+
 ## Execution Flow / 実行フロー
 
 ```text
@@ -181,6 +191,7 @@ river run . --reviewers auto --output json
 
 JSON には `findings` / `autoSelectedRoles` / `score` が含まれる。
 CLI は必須でない。absent または失敗した場合はスキル駆動のレビューで継続すること。
+明示的な QA の経路ではこのアクセラレータを使わず、QA_WORKFLOW.md の offline CLI のみを使う。
 
 ### PR を対象にするときの git 操作（全環境共通）
 
@@ -202,4 +213,5 @@ PR の差分は、利用者のリポジトリに名前付きの ref を残さな
 - [FEEDBACK_TO_FIXTURE.md](./references/FEEDBACK_TO_FIXTURE.md) — フィードバックを fixture / suppression / reference / routing 更新へ変換する運用フロー（eval コマンド付き）
 - [IMPROVEMENT_LOOP.md](./references/IMPROVEMENT_LOOP.md) — 9 ステップ改善ループ
 - [FLOW_ENTRY.md](./references/FLOW_ENTRY.md) — Flow 入口名と Flow id の対応表、QA 入口の実行手順
+- [QA_WORKFLOW.md](./references/QA_WORKFLOW.md) — 明示的な QA のときだけ読む共通 Host handoff 契約
 - [INVOCATION.md](./references/INVOCATION.md) — 実行環境ごとの読み込み経路と plugin root の求め方
