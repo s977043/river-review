@@ -1,0 +1,88 @@
+// #3182: synthetic offline join only. No QA status, trust decision or external I/O.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+const fields = [
+  'repo',
+  'revision',
+  'planVersion',
+  'acId',
+  'operationId',
+  'attemptId',
+  'logRef',
+  'sha256',
+];
+
+function complete(row) {
+  return (
+    fields.every(
+      (key) => typeof row?.[key] === 'string' && row[key].trim() === row[key] && row[key],
+    ) &&
+    /^[a-f0-9]{40}$/.test(row.revision) &&
+    /^[a-f0-9]{64}$/.test(row.sha256)
+  );
+}
+
+// Caller supplies the expected binding independently from the observed projection.
+// A matching reference says nothing about the behavior or the log's authenticity.
+function observe(binding, records) {
+  if (!complete(binding) || !Array.isArray(records) || !records.every(complete)) return 'unknown';
+  const related = records.filter(
+    (row) =>
+      row.repo === binding.repo &&
+      row.acId === binding.acId &&
+      row.operationId === binding.operationId &&
+      row.attemptId === binding.attemptId,
+  );
+  if (!related.length) return 'missing';
+  if (related.length > 1) return 'ambiguous';
+  const [row] = related;
+  if (row.planVersion !== binding.planVersion || row.revision !== binding.revision) return 'stale';
+  if (row.logRef !== binding.logRef || row.sha256 !== binding.sha256) return 'mismatch';
+  return 'linked';
+}
+
+const binding = Object.freeze({
+  repo: 'synthetic/demo',
+  revision: 'a'.repeat(40),
+  planVersion: 'v2',
+  acId: 'AC-1',
+  operationId: 'restore',
+  attemptId: 'try-2',
+  logRef: 'log-2',
+  sha256: 'b'.repeat(64),
+});
+
+test('a matching reference remains observational even if the action failed', () => {
+  assert.equal(observe(binding, [{ ...binding, status: 'FAIL' }]), 'linked');
+});
+
+for (const key of fields) {
+  test('missing ' + key + ' on both sides cannot match', () => {
+    const incomplete = { ...binding, [key]: undefined };
+    assert.equal(observe(incomplete, [incomplete]), 'unknown');
+  });
+}
+
+for (const [key, value, reason] of [
+  ['repo', 'synthetic/other', 'missing'],
+  ['revision', 'c'.repeat(40), 'stale'],
+  ['planVersion', 'v1', 'stale'],
+  ['acId', 'AC-2', 'missing'],
+  ['operationId', 'save', 'missing'],
+  ['attemptId', 'try-1', 'missing'],
+  ['logRef', 'log-1', 'mismatch'],
+  ['sha256', 'd'.repeat(64), 'mismatch'],
+  ['revision', 'short', 'unknown'],
+  ['sha256', ' ', 'unknown'],
+]) {
+  test(key + ' substitution yields ' + reason, () => {
+    assert.equal(observe(binding, [{ ...binding, [key]: value }]), reason);
+  });
+}
+
+test('conflicting bindings cannot be resolved by picking the first row', () => {
+  const stale = { ...binding, planVersion: 'v1' };
+  assert.equal(observe(binding, [binding, stale]), 'ambiguous');
+  assert.equal(observe(binding, [stale, binding]), 'ambiguous');
+});
