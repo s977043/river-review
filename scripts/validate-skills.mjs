@@ -115,21 +115,32 @@ export function isAgentSkillsPath(relativePath) {
   return relativePath.split(path.sep).includes('agent-skills');
 }
 
-function warnMissingGuardsAndNonGoals(skill, relativePath) {
+// `\b` never matches right after a CJK character (JS word boundaries are ASCII
+// only), so the Japanese heading uses a Unicode letter/number lookahead instead.
+export function findMissingGuardsAndNonGoals(skill) {
   const tags = skill?.metadata?.tags ?? [];
   const excludedTags = ['sample', 'hello', 'policy', 'process'];
-  if (Array.isArray(tags) && tags.some((t) => excludedTags.includes(t))) return;
-  const body = skill.body ?? '';
-  const hasNonGoals = hasSection(body, [/^##\s+Non-goals\b/m, /^##\s+非目的\b/m, /扱わないこと/m]);
+  if (Array.isArray(tags) && tags.some((t) => excludedTags.includes(t))) return [];
+  const body = skill?.body ?? '';
+  const hasNonGoals = hasSection(body, [
+    /^##\s+Non-goals\b/m,
+    /^##\s+非目的(?![\p{L}\p{N}])/mu,
+    /扱わないこと/m,
+  ]);
   const hasGuards = hasSection(body, [
     /^##\s+False-positive guards\b/m,
     /抑制条件/m,
     /誤検知ガード/m,
   ]);
-  if (hasNonGoals && hasGuards) return;
   const missing = [];
   if (!hasNonGoals) missing.push('Non-goals');
   if (!hasGuards) missing.push('False-positive guards');
+  return missing;
+}
+
+function warnMissingGuardsAndNonGoals(skill, relativePath) {
+  const missing = findMissingGuardsAndNonGoals(skill);
+  if (!missing.length) return;
   console.warn(`⚠️  ${relativePath}: Missing section(s): ${missing.join(', ')}`);
 }
 
