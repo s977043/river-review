@@ -17,7 +17,7 @@ RR は保存済みの観測だけを読む。ADR-017 の入力や出力を変更
 
 管理者用ファイルの SHA-256
 
-```
+```text
 3e2392148fd4847f1cc5067f1be2f5ac69e461172a164840070761faf7886e51  cases.json
 4d7a41e19e77d1c9ba9ee1777f8612d1e0f2bab86ec3df5f1d55010e0633ed40  evidence.json
 ecdbf785735f90c687a0045e130d1e6652fd5b17b8001bf5d7bcad8b5bf2d64c  key.json
