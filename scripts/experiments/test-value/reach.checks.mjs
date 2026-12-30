@@ -53,3 +53,10 @@ test('one hit remains visible with unrelated non-reaching tests', () => {
   );
   assert.deepEqual(r.lost, []);
 });
+test('reach loss includes formerly surviving mutants', () => {
+  const base = side(),
+    head = side();
+  base.mutants[0].results = [{ test: 't', status: 'PASS', reached: true }];
+  head.mutants[0].results = [{ test: 't', status: 'PASS', reached: false }];
+  assert.deepEqual(diagnose(base, head).reachLost, ['a']);
+});
