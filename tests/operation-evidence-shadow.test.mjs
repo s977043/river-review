@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 const fields = [
+  'runId',
+  'workRef',
   'repo',
   'revision',
   'planVersion',
@@ -30,6 +32,8 @@ function observe(binding, records) {
   const related = records.filter(
     (row) =>
       row.repo === binding.repo &&
+      row.runId === binding.runId &&
+      row.workRef === binding.workRef &&
       row.acId === binding.acId &&
       row.operationId === binding.operationId &&
       row.attemptId === binding.attemptId,
@@ -43,6 +47,8 @@ function observe(binding, records) {
 }
 
 const binding = Object.freeze({
+  runId: 'run-2',
+  workRef: 'work-2',
   repo: 'synthetic/demo',
   revision: 'a'.repeat(40),
   planVersion: 'v2',
@@ -86,3 +92,20 @@ test('conflicting bindings cannot be resolved by picking the first row', () => {
   assert.equal(observe(binding, [binding, stale]), 'ambiguous');
   assert.equal(observe(binding, [stale, binding]), 'ambiguous');
 });
+
+for (const key of ['runId', 'workRef']) {
+  test(key + ' isolates attempts even when the artifact and all other fields match', () => {
+    const foreign = { ...binding, [key]: 'other' };
+    assert.equal(observe(binding, [foreign]), 'missing');
+    assert.equal(observe(binding, [foreign, binding]), 'linked');
+    assert.equal(observe(binding, [binding, foreign]), 'linked');
+  });
+
+  test(key + ' must be present and canonical on both sides', () => {
+    for (const value of [undefined, null, '', ' ', ' padded', 1]) {
+      const invalid = { ...binding, [key]: value };
+      assert.equal(observe(binding, [invalid]), 'unknown');
+      assert.equal(observe(invalid, [binding]), 'unknown');
+    }
+  });
+}
