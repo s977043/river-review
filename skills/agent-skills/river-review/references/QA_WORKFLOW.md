@@ -41,11 +41,16 @@ Consumer / Host（呼び出し元）が自分の権限でテストを実行す�
   `acceptanceCriteria: [{id, required?}]`、`findings?: [{id, severity?, criterionRefs?}]` のみ。
   本文・実行コマンド・秘密・信頼性の自己申告を入力に含めない。Host が内容を検査してから新規に
   JSON.stringify 相当で作成する。任意 JSON を信頼せず、重複 property も writer が拒否する。
-- 開発用ソース経路（P0-1〜P0-3）では、正規の River Review リポジトリであることを
-  INVOCATION.md の手順で確認し、依存が既に利用できる場合のみ、Node 22 で
+- インストール済み Plugin では、INVOCATION.md の手順で確認した同じ root の
+  `bundles/qa-plan/index.mjs` を Node 22 で実行する。配布物に含まれる依存・schema を使う。
+
+  `node "<plugin root>/bundles/qa-plan/index.mjs" --input "<input.json>" --output "<qa-plan.json>"`
+
+- 正規の source checkout では、既に依存が利用できる場合に限り、Node 22 で
   `node "<plugin root>/scripts/qa-plan.mjs" --input "<input.json>" --output "<qa-plan.json>"`
-  を実行する。配布版への bundle 登録と cold install は後続 P0-4。現在のインストール済み
-  Plugin にこの writer が無い場合は取得・install・推測フォールバックせず、未提供と報告する。
+  を実行する。どちらも正規 root・writer・必要な配布ファイルを確認し、入出力は確認済み絶対パスを使う。
+  writer または必要ファイルがない場合は計画未生成と報告し、取得・install・別 root や source への
+  推測フォールバックを行わない。
 - writer は既存 `buildQaPlan` と `qa-plan.schema.json` を再利用する。空/不正/重複/上限超過や
   既存出力を拒否する。重複先 (`duplicateOf`) があっても項目を消さない。出力がない、不正、
   exit が非 0 なら計画未生成として Host 実行を始めない。追加の QA 候補は人が決める。
