@@ -60,3 +60,67 @@ export function compareMutations(base, head) {
     headUnique: after.unique,
   };
 }
+
+// Diagnostic projection only. Keep the original strict comparison available.
+function indexSide(side) {
+  for (const flag of ['revisionMatched', 'baselinePassed', 'historyKnown', 'evidenceVerified'])
+    check(side?.[flag] === true);
+  check(Array.isArray(side.tests) && side.tests.length && side.tests.every(label));
+  const tests = new Set(side.tests);
+  check(tests.size === side.tests.length && Array.isArray(side.mutants) && side.mutants.length);
+  const byId = new Map();
+  for (const m of side.mutants) {
+    check(label(m?.id) && !byId.has(m.id));
+    byId.set(m.id, m);
+  }
+  return { tests, byId };
+}
+
+function classify(m, tests) {
+  if (!Array.isArray(m.results) || m.results.length !== tests.size) return 'UNKNOWN';
+  let reached = false,
+    killed = false;
+  const seen = new Set();
+  for (const r of m.results) {
+    if (!tests.has(r?.test) || seen.has(r.test) || typeof r.reached !== 'boolean') return 'UNKNOWN';
+    seen.add(r.test);
+    if (r.status === 'FAIL' && r.reached && r.reason === m.reason) killed = true;
+    else if (r.status !== 'PASS' || Object.hasOwn(r, 'reason')) return 'UNKNOWN';
+    reached ||= r.reached;
+  }
+  return killed ? 'KILLED' : reached ? 'SURVIVED' : 'NOT_REACHED';
+}
+
+export function diagnose(base, head) {
+  for (const k of ['implementation', 'environment', 'scope', 'mutantSet'])
+    check(label(base?.[k]) && base[k] === head?.[k]);
+  const a = indexSide(base),
+    b = indexSide(head);
+  const ids = [...new Set([...a.byId.keys(), ...b.byId.keys()])].sort();
+  const rows = [],
+    lost = [],
+    gained = [],
+    reachLost = [];
+  let comparable = 0;
+  for (const id of ids) {
+    const x = a.byId.get(id),
+      y = b.byId.get(id);
+    const aligned = label(x?.reason) && x.reason === y?.reason;
+    const old = aligned ? classify(x, a.tests) : 'UNKNOWN';
+    const next = aligned ? classify(y, b.tests) : 'UNKNOWN';
+    rows.push({ id, base: old, head: next });
+    if ((old === 'KILLED' || old === 'SURVIVED') && next === 'NOT_REACHED') reachLost.push(id);
+    if ([old, next].some((v) => v === 'UNKNOWN' || v === 'NOT_REACHED')) continue;
+    comparable++;
+    if (old === 'KILLED' && next === 'SURVIVED') lost.push(id);
+    if (old === 'SURVIVED' && next === 'KILLED') gained.push(id);
+  }
+  return {
+    rows,
+    comparable,
+    lost,
+    gained,
+    reachLost,
+    ...(comparable < rows.length ? { unknown: 'INVESTIGATE' } : {}),
+  };
+}
