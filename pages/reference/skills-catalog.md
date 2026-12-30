@@ -1017,7 +1017,7 @@ before a major release or when a single-perspective review is not enough.`
 
 - 名前: `river-review`
 - 概要: `River Review のメインエントリポイント。レビュー依頼の意図を分類して専門 skill を選び、 実行、finding の検証、フィードバックの分類と fixture / reference /
-suppression への還元までを束ねる。 コード・PR・設計のレビューを依頼されたら、まずこれを使う。6 ロール並列の網羅レビューは review-team を使う。`
+suppression への還元までを束ねる。 コード・PR・設計のレビュー、または明示的な QA の依頼に使う。6 ロール並列の網羅レビューは review-team を使う。`
 - 対象:
   - `**/*`
 - 重要度: minor
@@ -2185,7 +2185,7 @@ before a major release or when a single-perspective review is not enough.`
 
 - 名前: `river-review`
 - 概要: `River Review のメインエントリポイント。レビュー依頼の意図を分類して専門 skill を選び、 実行、finding の検証、フィードバックの分類と fixture / reference /
-suppression への還元までを束ねる。 コード・PR・設計のレビューを依頼されたら、まずこれを使う。6 ロール並列の網羅レビューは review-team を使う。`
+suppression への還元までを束ねる。 コード・PR・設計のレビュー、または明示的な QA の依頼に使う。6 ロール並列の網羅レビューは review-team を使う。`
 - 対象:
   - `**/*`
 - 重要度: minor
@@ -2667,7 +2667,7 @@ before a major release or when a single-perspective review is not enough.`
 
 - 名前: `river-review`
 - 概要: `River Review のメインエントリポイント。レビュー依頼の意図を分類して専門 skill を選び、 実行、finding の検証、フィードバックの分類と fixture / reference /
-suppression への還元までを束ねる。 コード・PR・設計のレビューを依頼されたら、まずこれを使う。6 ロール並列の網羅レビューは review-team を使う。`
+suppression への還元までを束ねる。 コード・PR・設計のレビュー、または明示的な QA の依頼に使う。6 ロール並列の網羅レビューは review-team を使う。`
 - 対象:
   - `**/*`
 - 重要度: minor
