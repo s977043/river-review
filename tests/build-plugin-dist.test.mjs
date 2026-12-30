@@ -16,10 +16,12 @@ test('the plugin dist ships no package.json and keeps the manifest', async () =>
   assert.ok(!PLUGIN_INPUTS.includes('package.json'));
 });
 
-test('the plugin dist ships /qa and the bundled JUnit converter it runs', async () => {
+test('the plugin dist ships /qa, the bundled JUnit converter and shared QA Skill writer', async () => {
   const expected = await buildExpected();
   assert.ok(expected.has('commands/qa.md'));
   assert.ok(expected.has('bundles/qa-evidence-from-junit/index.mjs'));
+  assert.ok(expected.has('bundles/qa-plan/index.mjs'));
+  assert.ok(expected.has('skills/agent-skills/river-review/references/QA_WORKFLOW.md'));
   assert.ok(expected.has('scripts/plugin-river.mjs'));
 });
 

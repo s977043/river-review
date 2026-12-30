@@ -62,9 +62,10 @@ export const PLUGIN_INPUTS = [
 
 // Scripts whose imports reach node_modules (ajv) are not copied but bundled with
 // ncc into <output>/index.mjs plus the assets it reads, so the plugin still
-// needs no node_modules. commands/qa.md runs the JUnit converter from here.
+// needs no node_modules. The shared QA Skill runs the plan writer and JUnit converter from here.
 export const PLUGIN_BUNDLES = [
   { entry: 'scripts/qa-evidence-from-junit.mjs', output: 'bundles/qa-evidence-from-junit' },
+  { entry: 'scripts/qa-plan.mjs', output: 'bundles/qa-plan' },
 ];
 
 const SKIPPED_NAMES = new Set(['.DS_Store']);
