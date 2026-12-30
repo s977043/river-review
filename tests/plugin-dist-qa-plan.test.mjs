@@ -38,7 +38,8 @@ function fixture(t) {
 function runNode(script, args, cwd) {
   // Avoid inherited Node resolution hooks and River source-checkout override.
   const env = { ...process.env };
-  for (const key of ['NODE_PATH', 'NODE_OPTIONS', 'RIVER_REPO_ROOT']) delete env[key];
+  for (const key of ['NODE_PATH', 'NODE_OPTIONS', 'NODE_TEST_CONTEXT', 'RIVER_REPO_ROOT'])
+    delete env[key];
   return spawnSync(process.execPath, [script, ...args], {
     cwd,
     env,
