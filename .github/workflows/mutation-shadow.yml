@@ -1,0 +1,35 @@
+name: Mutation shadow
+on:
+  schedule:
+    - cron: '23 18 * * 0'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mutation-shadow.yml'
+      - '.github/mutation_shadow.py'
+      - 'tests/self-dismissal-shadow-eval.test.mjs'
+      - 'src/lib/self-dismissal-shadow-eval.mjs'
+      - 'src/lib/reviewer-independence.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  observe:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/mutation_shadow.py
+            /tests/self-dismissal-shadow-eval.test.mjs
+            /src/lib/self-dismissal-shadow-eval.mjs
+            /src/lib/reviewer-independence.mjs
+      - name: Observe synthetic mutations
+        run: python3 .github/mutation_shadow.py
