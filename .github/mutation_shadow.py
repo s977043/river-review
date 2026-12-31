@@ -40,7 +40,7 @@ def trial(files):
                 r"^# (tests|pass|fail|skipped|cancelled|todo) (\d+)$", log, re.M)}
             total = counts.get("tests", 0)
             failed = counts.get("fail", -1)
-            if not total or counts.get("pass", -1) + failed != total:
+            if total < 8 or counts.get("pass", -1) + failed != total:
                 return "error"
             clean = failed == 0
             assertion = failed > 0 and log.count("code: 'ERR_ASSERTION'") == failed
