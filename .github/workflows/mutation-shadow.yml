@@ -31,5 +31,8 @@ jobs:
             /tests/self-dismissal-shadow-eval.test.mjs
             /src/lib/self-dismissal-shadow-eval.mjs
             /src/lib/reviewer-independence.mjs
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
       - name: Observe synthetic mutations
         run: python3 .github/mutation_shadow.py
