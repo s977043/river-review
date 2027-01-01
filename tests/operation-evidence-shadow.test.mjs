@@ -1,4 +1,6 @@
 // #3182: synthetic join and local child process. No QA or trust decision.
+import { spawnSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -18,7 +20,7 @@ const fields = [
 function complete(row) {
   return (
     fields.every(
-      (key) => typeof row?.[key] === 'string' && row[key].trim() === row[key] && row[key],
+      (key) => typeof row?.[key] === 'string' && row[key].trim() === row[key] && row[key]
     ) &&
     /^[a-f0-9]{40}$/.test(row.revision) &&
     /^[a-f0-9]{64}$/.test(row.sha256)
@@ -36,7 +38,7 @@ function observe(binding, records) {
       row.workRef === binding.workRef &&
       row.acId === binding.acId &&
       row.operationId === binding.operationId &&
-      row.attemptId === binding.attemptId,
+      row.attemptId === binding.attemptId
   );
   if (!related.length) return 'missing';
   if (related.length > 1) return 'ambiguous';
@@ -110,10 +112,7 @@ for (const key of ['runId', 'workRef']) {
   });
 }
 
-
 // Host-local shadow probe. The subject and plan are fixtures, not provenance claims.
-import { spawnSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
 
 function captureAttempt(run, exitCode) {
   const attemptId = randomUUID();
@@ -128,9 +127,13 @@ function captureAttempt(run, exitCode) {
   // Fixed local operation. The parent owns the attempt identity and captures exit separately.
   const child = spawnSync(
     process.execPath,
-    ['-e', 'console.log(process.argv[1]); process.exitCode = Number(process.argv[2]);',
-      attemptId, String(exitCode)],
-    { env: {}, timeout: 10000, maxBuffer: 4096 },
+    [
+      '-e',
+      'console.log(process.argv[1]); process.exitCode = Number(process.argv[2]);',
+      attemptId,
+      String(exitCode),
+    ],
+    { env: {}, timeout: 10000, maxBuffer: 4096 }
   );
   assert.ifError(child.error);
   assert.equal(child.signal, null);
@@ -152,7 +155,10 @@ test('host capture keeps a failed retry distinct from a successful attempt', () 
   assert.equal(observe(retry.expected, [first.record]), 'missing');
   const relabeled = { ...first.record, attemptId: retry.execution.attemptId };
   assert.equal(observe(retry.expected, [relabeled]), 'mismatch');
-  assert.equal(observe(retry.expected, [{ ...relabeled, logRef: retry.record.logRef }]), 'mismatch');
+  assert.equal(
+    observe(retry.expected, [{ ...relabeled, logRef: retry.record.logRef }]),
+    'mismatch'
+  );
   assert.equal(observe(retry.expected, [{ ...retry.record, runId: null }]), 'unknown');
   assert.equal(observe(retry.expected, [retry.record, retry.record]), 'ambiguous');
   assert.equal(first.execution.exitCode, 0);
