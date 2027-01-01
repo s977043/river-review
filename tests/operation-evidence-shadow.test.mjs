@@ -1,4 +1,4 @@
-// #3182: synthetic offline join only. No QA status, trust decision or external I/O.
+// #3182: synthetic join and local child process. No QA or trust decision.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -109,3 +109,52 @@ for (const key of ['runId', 'workRef']) {
     }
   });
 }
+
+
+// Host-local shadow probe. The subject and plan are fixtures, not provenance claims.
+import { spawnSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+
+function captureAttempt(run, exitCode) {
+  const attemptId = randomUUID();
+  const logRef = 'stdout/' + attemptId;
+  const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  const expected = Object.freeze({
+    ...run,
+    attemptId,
+    logRef,
+    sha256: digest(attemptId + '\n'),
+  });
+  // Fixed local operation. The parent owns the attempt identity and captures exit separately.
+  const child = spawnSync(
+    process.execPath,
+    ['-e', 'console.log(process.argv[1]); process.exitCode = Number(process.argv[2]);',
+      attemptId, String(exitCode)],
+    { env: {}, timeout: 10000, maxBuffer: 4096 },
+  );
+  assert.ifError(child.error);
+  assert.equal(child.signal, null);
+  assert.equal(child.stderr.length, 0);
+  const execution = Object.freeze({ attemptId, pid: child.pid, exitCode: child.status });
+  const record = Object.freeze({ ...run, attemptId, logRef, sha256: digest(child.stdout) });
+  return { expected, execution, record };
+}
+
+test('host capture keeps a failed retry distinct from a successful attempt', () => {
+  const run = { ...binding, runId: randomUUID(), workRef: randomUUID(), operationId: 'echo' };
+  const first = captureAttempt(run, 0);
+  const retry = captureAttempt(run, 7);
+  assert.notEqual(first.execution.attemptId, retry.execution.attemptId);
+  for (const pair of [first, retry]) {
+    assert.equal(pair.execution.attemptId, pair.record.attemptId);
+    assert.equal(observe(pair.expected, [first.record, retry.record]), 'linked');
+  }
+  assert.equal(observe(retry.expected, [first.record]), 'missing');
+  const relabeled = { ...first.record, attemptId: retry.execution.attemptId };
+  assert.equal(observe(retry.expected, [relabeled]), 'mismatch');
+  assert.equal(observe(retry.expected, [{ ...relabeled, logRef: retry.record.logRef }]), 'mismatch');
+  assert.equal(observe(retry.expected, [{ ...retry.record, runId: null }]), 'unknown');
+  assert.equal(observe(retry.expected, [retry.record, retry.record]), 'ambiguous');
+  assert.equal(first.execution.exitCode, 0);
+  assert.equal(retry.execution.exitCode, 7);
+});
