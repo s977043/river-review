@@ -164,3 +164,26 @@ test('host capture keeps a failed retry distinct from a successful attempt', () 
   assert.equal(first.execution.exitCode, 0);
   assert.equal(retry.execution.exitCode, 7);
 });
+
+// Supplemental view only. The full batch observation remains authoritative.
+function observeRun(expected, records) {
+  if (!complete(expected) || !Array.isArray(records)) return 'unknown';
+  const scoped = [];
+  for (const row of records) {
+    const id = row?.runId;
+    if (typeof id !== 'string' || !id || id.trim() !== id) return 'unknown';
+    if (id === expected.runId) scoped.push(row);
+  }
+  return observe(expected, scoped);
+}
+
+test('isolate missing data only across explicit run boundaries', () => {
+  const foreign = { ...binding, runId: 'other', sha256: null };
+  assert.equal(observe(binding, [binding, foreign]), 'unknown');
+  assert.equal(observeRun(binding, [binding, foreign]), 'linked');
+  assert.equal(observeRun(binding, [foreign, binding]), 'linked');
+  assert.equal(observeRun(binding, [foreign]), 'missing');
+  for (const runId of [null, '', ' other', binding.runId]) {
+    assert.equal(observeRun(binding, [binding, { ...foreign, runId }]), 'unknown');
+  }
+});
